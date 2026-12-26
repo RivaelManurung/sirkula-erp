@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GET, POST } from "../app/api/[...path]/route.ts";
 import {
+  buildPaymentAllocations,
+  buildPaymentDeductions,
+  isZeroDecimalString,
+} from "../lib/purchasing.ts";
+import {
   addDecimal,
   calculateDocumentTotals,
   calculateLineAmounts,
@@ -54,6 +59,24 @@ test("parseIdrAmount menerima format Indonesia secara ketat dan menolak bentuk a
   assert.equal(parseIdrAmount("150..000"), null);
   assert.equal(parseIdrAmount("1.23,45"), null);
   assert.equal(parseIdrAmount("1000000000000000000"), null);
+});
+
+test("payload pembayaran F2: potongan PPh/biaya bank dan alokasi tagihan", () => {
+  assert.equal(isZeroDecimalString(undefined), true);
+  assert.equal(isZeroDecimalString(""), true);
+  assert.equal(isZeroDecimalString("0"), true);
+  assert.equal(isZeroDecimalString("0.00"), true);
+  assert.equal(isZeroDecimalString("0.50"), false);
+  assert.equal(isZeroDecimalString("20000.00"), false);
+
+  assert.deepEqual(buildPaymentDeductions({ pphAmount: "0.00", bankFeeAmount: "" }), []);
+  assert.deepEqual(buildPaymentDeductions({ pphAmount: "20000.00", withholdingTypeId: "wt-1", bankFeeAmount: "5000.00" }), [
+    { type: "pph", amount: "20000.00", withholdingTypeId: "wt-1" },
+    { type: "bank_fee", amount: "5000.00", accountId: "acc-5-9000" },
+  ]);
+  assert.deepEqual(buildPaymentAllocations("payment", "bill-1", "1000000.00"), [{ billId: "bill-1", amount: "1000000.00" }]);
+  assert.deepEqual(buildPaymentAllocations("advance", "bill-1", "1000000.00"), []);
+  assert.deepEqual(buildPaymentAllocations("payment", "", "1000000.00"), []);
 });
 
 test("proxy membaca alamat upstream saat runtime dan meneruskan sesi & idempotensi", async (t) => {

@@ -41,6 +41,15 @@ import {
   OpenItemsScreen,
   TrialBalanceReportScreen,
 } from "@/features/accounting";
+import {
+  APAgingScreen,
+  ApprovalRulesScreen,
+  ApprovalsScreen,
+  BankAccountsScreen,
+  PurchaseListScreen,
+  PurchasingReportScreen,
+  WithholdingTypesScreen,
+} from "@/features/purchasing";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
@@ -59,6 +68,23 @@ const content = {
   "/persediaan/laporan-stok": StockValuationReportScreen,
   "/persediaan/satuan": UomsScreen,
   "/persediaan/kategori": ItemCategoriesScreen,
+  "/pembelian/permintaan": () => <PurchaseListScreen path="/pembelian/permintaan" />,
+  "/pembelian/pesanan": () => <PurchaseListScreen path="/pembelian/pesanan" />,
+  "/pembelian/penerimaan": () => <PurchaseListScreen path="/pembelian/penerimaan" />,
+  "/pembelian/tagihan": () => <PurchaseListScreen path="/pembelian/tagihan" />,
+  "/pembelian/pembayaran": () => <PurchaseListScreen path="/pembelian/pembayaran" />,
+  "/pembelian/retur": () => <PurchaseListScreen path="/pembelian/retur" />,
+  "/pembelian/nota-koreksi": () => <PurchaseListScreen path="/pembelian/nota-koreksi" />,
+  "/pembelian/permintaan-transfer": () => <PurchaseListScreen path="/pembelian/permintaan-transfer" />,
+  "/pembelian/template-syarat": () => <PurchaseListScreen path="/pembelian/template-syarat" />,
+  "/pembelian/persetujuan": () => <ApprovalsScreen path="/pembelian/persetujuan" />,
+  "/pembelian/aturan-persetujuan": () => <ApprovalRulesScreen path="/pembelian/aturan-persetujuan" />,
+  "/pembelian/aging-utang": () => <APAgingScreen path="/pembelian/aging-utang" />,
+  "/pembelian/laporan": () => <PurchasingReportScreen path="/pembelian/laporan" />,
+  "/keuangan/rekening": () => <BankAccountsScreen path="/keuangan/rekening" />,
+  "/keuangan/transfer-kas": () => <PurchaseListScreen path="/keuangan/transfer-kas" />,
+  "/keuangan/transaksi-kas": () => <PurchaseListScreen path="/keuangan/transaksi-kas" />,
+  "/keuangan/jenis-pph": () => <WithholdingTypesScreen path="/keuangan/jenis-pph" />,
   "/kontak/daftar": PartiesScreen,
   "/kontak/termin": PaymentTermsScreen,
   "/kontak/grup": PartyGroupsScreen,

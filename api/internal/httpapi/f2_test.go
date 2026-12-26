@@ -483,6 +483,19 @@ func TestPhaseF2_Acceptance(t *testing.T) {
 			t.Fatalf("bill after release: %+v", billNow)
 		}
 		f2InvariantsOK(t, env, admin)
+		// Alokasi ulang setelah pelepasan memakai uang muka yang dikembalikan.
+		realloc := f2Post(t, env, "/api/payments/"+f2Field(t, pay, "id")+"/allocate", map[string]any{
+			"version": f2Int(t, payAfter, "version"),
+			"allocations": []map[string]any{{"billId": f2Field(t, bill, "id"), "amount": "1000000"}},
+		}, finance)
+		if f2Field(t, realloc, "unallocatedAmount") != "0.00" {
+			t.Fatalf("payment after reallocate: %+v", realloc)
+		}
+		billNow = mustDataMap(t, doF1Req(t, env.router, http.MethodGet, vbBase+"/"+f2Field(t, bill, "id"), nil, finance, nil), http.StatusOK)
+		if f2Field(t, billNow, "outstandingAmount") != "0.00" || f2Field(t, billNow, "paymentStatus") != "lunas" {
+			t.Fatalf("bill after reallocate: %+v", billNow)
+		}
+		f2InvariantsOK(t, env, admin)
 	})
 
 	t.Run("AC10_SelfApprovalRejected", func(t *testing.T) {
@@ -684,5 +697,206 @@ func TestPhaseF2_FlowAndPermissions(t *testing.T) {
 		if len(out.Data) != 1 || out.Data[0]["bankName"] != "Bank Contoh" {
 			t.Fatalf("bank account after approval: %s", rec.Body.String())
 		}
+	})
+}
+
+func TestPhaseF2_AdditionalFlows(t *testing.T) {
+	env := setupF2TestEnv(t)
+	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)
+	pembelian := f2CreateUser(t, env, admin, "Staf Pembelian", "pembelian.f2x@sirkula.local", "BeliPass123!", []string{"role-pembelian"}, []string{"branch-jkt", "branch-sby"})
+	gudang := f2CreateUser(t, env, admin, "Staf Gudang", "gudang.f2x@sirkula.local", "GudangPass123!", []string{"role-gudang"}, []string{"branch-jkt", "branch-sby"})
+	finance := f2CreateUser(t, env, admin, "Staf Finance", "finance.f2x@sirkula.local", "FinPass123!", []string{"role-finance"}, []string{"branch-jkt", "branch-sby"})
+	akuntan := f2CreateUser(t, env, admin, "Akuntan", "akuntan.f2x@sirkula.local", "AkunPass123!", []string{"role-akuntan"}, []string{"branch-jkt", "branch-sby"})
+
+	item := f2PostCreated(t, env, "/api/items", map[string]any{"sku": "SKU-F2X-A", "name": "Barang Tambahan F2", "itemType": "stock", "baseUomId": "uom-pcs"}, admin)["id"].(string)
+	vendor := f2PostCreated(t, env, "/api/parties", map[string]any{"code": "PEM-F2X", "name": "PT Pemasok Tambahan", "isSupplier": true}, admin)["id"].(string)
+
+	createPO := func(t *testing.T, qty, price string, extra map[string]any) map[string]any {
+		t.Helper()
+		body := map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
+			"paymentTermId": "term-net30", "warehouseId": "wh-jkt-utama",
+			"lines": []map[string]any{{"itemId": item, "uomId": "uom-pcs", "qty": qty, "unitPrice": price}},
+		}
+		for k, v := range extra {
+			body[k] = v
+		}
+		return f2PostCreated(t, env, "/api/purchase-orders", body, pembelian)
+	}
+
+	t.Run("TermsTemplate_Snapshot", func(t *testing.T) {
+		tpl := f2PostCreated(t, env, "/api/terms-templates", map[string]any{"code": "TT-F2X", "name": "Syarat F2", "content": "Barang tidak dapat dikembalikan tanpa surat jalan."}, admin)
+		po := createPO(t, "1", "10000", map[string]any{"termsTemplateId": f2Field(t, tpl, "id")})
+		if f2Field(t, po, "termsText") != "Barang tidak dapat dikembalikan tanpa surat jalan." {
+			t.Fatalf("terms snapshot: %+v", po)
+		}
+		// Mengubah template tidak mengubah dokumen lama.
+		f2Expect(t, env, http.MethodPut, "/api/terms-templates/"+f2Field(t, tpl, "id"), map[string]any{"code": "TT-F2X", "name": "Syarat F2", "content": "Isi baru"}, admin, http.StatusOK)
+		poNow := mustDataMap(t, doF1Req(t, env.router, http.MethodGet, "/api/purchase-orders/"+f2Field(t, po, "id"), nil, pembelian, nil), http.StatusOK)
+		if f2Field(t, poNow, "termsText") != "Barang tidak dapat dikembalikan tanpa surat jalan." {
+			t.Fatalf("terms must stay snapshot: %+v", poNow)
+		}
+	})
+
+	t.Run("PO_Copy_ShortClose_Reopen_LastPrice", func(t *testing.T) {
+		po := createPO(t, "3", "25000", nil)
+		po = f2DocPost(t, env, "/api/purchase-orders", po, pembelian, "po-f2x")
+		copied := f2PostCreated(t, env, "/api/purchase-orders/"+f2Field(t, po, "id")+"/copy", map[string]any{}, pembelian)
+		if f2Field(t, copied, "status") != "draft" || f2Field(t, copied, "id") == f2Field(t, po, "id") {
+			t.Fatalf("copy PO: %+v", copied)
+		}
+		sc := f2Post(t, env, "/api/purchase-orders/"+f2Field(t, po, "id")+"/short-close", map[string]any{"version": f2Int(t, po, "version"), "reason": "sisa tidak diterima"}, pembelian)
+		if sc["shortClosed"] != true {
+			t.Fatalf("short close: %+v", sc)
+		}
+		ro := f2Post(t, env, "/api/purchase-orders/"+f2Field(t, po, "id")+"/reopen", map[string]any{"version": f2Int(t, sc, "version"), "reason": "dibuka lagi"}, pembelian)
+		if ro["shortClosed"] != false {
+			t.Fatalf("reopen: %+v", ro)
+		}
+		lp := mustDataMap(t, doF1Req(t, env.router, http.MethodGet, "/api/purchase-orders/last-price?vendorId="+vendor+"&itemId="+item, nil, pembelian, nil), http.StatusOK)
+		if lp["found"] != true || lp["unitPrice"] != "25000.00" {
+			t.Fatalf("last price: %+v", lp)
+		}
+	})
+
+	t.Run("GR_Inspect_Quarantine", func(t *testing.T) {
+		po := createPO(t, "3", "12000", nil)
+		po = f2DocPost(t, env, "/api/purchase-orders", po, pembelian, "po-insp")
+		poLine := f2List(t, po, "lines")[0].(map[string]any)["id"].(string)
+		gr := f2PostCreated(t, env, "/api/goods-receipts", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
+			"poId": f2Field(t, po, "id"), "warehouseId": "wh-jkt-utama", "inspectionRequired": true, "inspectionWarehouseId": "wh-jkt-karantina",
+			"lines": []map[string]any{{"poLineId": poLine, "qtyReceived": "3"}},
+		}, gudang)
+		gr = f2DocPost(t, env, "/api/goods-receipts", gr, gudang, "gr-insp")
+		balQ := f2Balance(t, env, finance, item, "wh-jkt-karantina")
+		if balQ == nil || balQ["qty"] != "3.000000" {
+			t.Fatalf("quarantine stock after GR: %+v", balQ)
+		}
+		lineID := f2List(t, gr, "lines")[0].(map[string]any)["id"].(string)
+		insp := f2Post(t, env, "/api/goods-receipts/"+f2Field(t, gr, "id")+"/inspect", map[string]any{
+			"version": f2Int(t, gr, "version"), "postingDate": "2026-12-15",
+			"lines": []map[string]any{{"lineId": lineID, "decision": "lulus", "reason": "sesuai"}},
+		}, gudang)
+		if f2Field(t, insp, "status") != "posted" {
+			t.Fatalf("inspect: %+v", insp)
+		}
+		balU := f2Balance(t, env, finance, item, "wh-jkt-utama")
+		if balU == nil || balU["qty"] != "3.000000" {
+			t.Fatalf("stock after inspect: %+v", balU)
+		}
+		balQ = f2Balance(t, env, finance, item, "wh-jkt-karantina")
+		if balQ != nil && balQ["qty"] != "0.000000" {
+			t.Fatalf("quarantine must be empty: %+v", balQ)
+		}
+		f2InvariantsOK(t, env, admin)
+	})
+
+	t.Run("Bill_Hold_DebitNote", func(t *testing.T) {
+		po := createPO(t, "2", "50000", nil)
+		po = f2DocPost(t, env, "/api/purchase-orders", po, pembelian, "po-dn")
+		poLine := f2List(t, po, "lines")[0].(map[string]any)["id"].(string)
+		gr := f2PostCreated(t, env, "/api/goods-receipts", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
+			"poId": f2Field(t, po, "id"), "warehouseId": "wh-jkt-utama",
+			"lines": []map[string]any{{"poLineId": poLine, "qtyReceived": "2"}},
+		}, gudang)
+		gr = f2DocPost(t, env, "/api/goods-receipts", gr, gudang, "gr-dn")
+		bill := f2PostCreated(t, env, "/api/vendor-bills", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
+			"vendorBillNo": "VB-F2X-DN", "poId": f2Field(t, po, "id"),
+			"lines": []map[string]any{{"itemId": item, "uomId": "uom-pcs", "qty": "2", "unitPrice": "50000", "poLineId": poLine, "receiptLineId": f2List(t, gr, "lines")[0].(map[string]any)["id"].(string)}},
+		}, finance)
+		bill = f2DocPost(t, env, "/api/vendor-bills", bill, finance, "vb-dn")
+		held := f2Post(t, env, "/api/vendor-bills/"+f2Field(t, bill, "id")+"/hold", map[string]any{"version": f2Int(t, bill, "version"), "hold": true, "reason": "cek mutu"}, finance)
+		if held["paymentHold"] != true {
+			t.Fatalf("bill hold: %+v", held)
+		}
+		// Tagihan ditahan tidak dapat dialokasikan.
+		pay := f2PostCreated(t, env, "/api/payments", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
+			"kind": "payment", "bankAccountId": "bank-JKT-bank", "amount": "100000",
+			"allocations": []map[string]any{{"billId": f2Field(t, bill, "id"), "amount": "100000"}},
+		}, finance)
+		if f2Field(t, pay, "status") == "" {
+			t.Fatalf("payment draft: %+v", pay)
+		}
+		// Lepas tahan lalu posting tagihan sudah terposting; debit note mengurangi utang.
+		dn := f2PostCreated(t, env, "/api/debit-notes", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
+			"billId": f2Field(t, bill, "id"), "direction": "debit", "reason": "koreksi harga",
+			"lines": []map[string]any{{"description": "Koreksi harga", "qty": "1", "unitPrice": "10000"}},
+		}, finance)
+		dn = f2DocPost(t, env, "/api/debit-notes", dn, finance, "dn-f2x")
+		if f2Field(t, dn, "grandTotal") != "10000.00" {
+			t.Fatalf("debit note: %+v", dn)
+		}
+		billNow := mustDataMap(t, doF1Req(t, env.router, http.MethodGet, "/api/vendor-bills/"+f2Field(t, bill, "id"), nil, finance, nil), http.StatusOK)
+		if f2Field(t, billNow, "outstandingAmount") != "90000.00" {
+			t.Fatalf("bill after debit note: %+v", billNow)
+		}
+		f2InvariantsOK(t, env, admin)
+	})
+
+	t.Run("SupplierBlock_Payments", func(t *testing.T) {
+		st := mustDataMap(t, doF1Req(t, env.router, http.MethodPut, "/api/parties/"+vendor+"/supplier-setting", map[string]any{
+			"requirePo": true, "requireReceipt": true, "matchTolerance": "0.00", "blockType": "payments", "blockReason": "tunggu klarifikasi", "blockUntil": "",
+		}, admin, nil), http.StatusOK)
+		if f2Field(t, st, "blockType") != "payments" {
+			t.Fatalf("supplier setting: %+v", st)
+		}
+		pay := f2PostCreated(t, env, "/api/payments", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
+			"kind": "advance", "bankAccountId": "bank-JKT-bank", "amount": "50000",
+		}, finance)
+		f2Expect(t, env, http.MethodPost, "/api/payments/"+f2Field(t, pay, "id")+"/post", map[string]any{"version": f2Int(t, pay, "version")}, finance, http.StatusConflict)
+		f2Expect(t, env, http.MethodPut, "/api/parties/"+vendor+"/supplier-setting", map[string]any{
+			"requirePo": true, "requireReceipt": true, "matchTolerance": "0.00", "blockType": "none", "blockReason": "", "blockUntil": "",
+		}, admin, http.StatusOK)
+		f2PostIdem(t, env, "/api/payments/"+f2Field(t, pay, "id")+"/post", map[string]any{"version": f2Int(t, pay, "version")}, finance, "pay-block")
+		f2InvariantsOK(t, env, admin)
+	})
+
+	t.Run("CashAndTransferRequest", func(t *testing.T) {
+		ct := f2PostCreated(t, env, "/api/cash-transfers", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15",
+			"fromBankAccountId": "bank-JKT-kas", "toBankAccountId": "bank-JKT-bank", "amount": "100000", "fee": "0", "feeAccountId": "", "description": "setor kas",
+		}, finance)
+		ct = f2DocPost(t, env, "/api/cash-transfers", ct, finance, "ct-f2x")
+		if f2Field(t, ct, "status") != "posted" {
+			t.Fatalf("cash transfer: %+v", ct)
+		}
+		cx := f2PostCreated(t, env, "/api/cash-transactions", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15",
+			"bankAccountId": "bank-JKT-bank", "direction": "masuk", "amount": "50000", "offsetAccountId": "acc-4-9000", "description": "pendapatan lain",
+		}, finance)
+		cx = f2DocPost(t, env, "/api/cash-transactions", cx, finance, "cx-f2x")
+		if f2Field(t, cx, "status") != "posted" {
+			t.Fatalf("cash transaction: %+v", cx)
+		}
+		tr := f2PostCreated(t, env, "/api/transfer-requests", map[string]any{
+			"requesterBranchId": "branch-jkt", "sourceBranchId": "branch-jkt", "fromWarehouseId": "wh-jkt-utama", "toWarehouseId": "wh-jkt-karantina",
+			"docDate": "2026-12-15", "lines": []map[string]any{{"itemId": item, "uomId": "uom-pcs", "qty": "1"}},
+		}, gudang)
+		tr = f2DocPost(t, env, "/api/transfer-requests", tr, gudang, "tr-f2x")
+		if f2Field(t, tr, "status") != "posted" {
+			t.Fatalf("transfer request: %+v", tr)
+		}
+		st := f2PostCreated(t, env, "/api/transfer-requests/"+f2Field(t, tr, "id")+"/create-transfer", map[string]any{}, gudang)
+		if f2Field(t, st, "status") != "draft" {
+			t.Fatalf("stock transfer from request: %+v", st)
+		}
+		f2InvariantsOK(t, env, admin)
+	})
+
+	t.Run("ApprovalRule_Update", func(t *testing.T) {
+		rule := f2PostCreated(t, env, "/api/approval-rules", map[string]any{"docType": "cash_transfer", "minAmount": "1000000000", "roleId": "role-pemilik"}, admin)
+		updated := mustDataMap(t, doF1Req(t, env.router, http.MethodPut, "/api/approval-rules/"+f2Field(t, rule, "id"), map[string]any{
+			"docType": "cash_transfer", "minAmount": "2000000000", "roleId": "role-pemilik", "active": true,
+		}, admin, nil), http.StatusOK)
+		if f2Field(t, updated, "minAmount") != "2000000000.00" {
+			t.Fatalf("approval rule update: %+v", updated)
+		}
+		_ = akuntan
 	})
 }

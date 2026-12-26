@@ -829,7 +829,7 @@ func (s *Service) AllocatePayment(ctx context.Context, actor *auth.Actor, paymen
 	}
 	// Available advance open item balance for this payment.
 	var advBalStr string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount),0)::text FROM open_item_entry WHERE kind = 'advance' AND source_type = 'payment' AND source_id = $1 AND target_type = 'advance'`, paymentID).Scan(&advBalStr); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount),0)::text FROM open_item_entry WHERE kind = 'advance' AND target_type = 'advance' AND target_id = $1`, paymentID).Scan(&advBalStr); err != nil {
 		return nil, shared.Internal("Gagal menghitung saldo uang muka pembayaran.", err)
 	}
 	if total.GreaterThan(mustDec(advBalStr)) {

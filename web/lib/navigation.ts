@@ -40,6 +40,22 @@ export const inventoryScreens: Screen[] = [
   { path: "/persediaan/kategori", title: "Kategori Barang", description: "Pengelompokan barang dan jasa.", feature: "MD-03", icon: Tags, permissions: ["items:view"] },
 ];
 
+export const purchasingScreens: Screen[] = [
+  { path: "/pembelian/permintaan", title: "Permintaan Pembelian", description: "Permintaan pembelian per cabang dan status dipesan.", feature: "PUR-01", icon: ClipboardList, permissions: ["purchase_orders:view"] },
+  { path: "/pembelian/pesanan", title: "Pesanan Pembelian", description: "Pesanan pembelian, revisi baris, tutup sisa, dan salin draft.", feature: "PUR-02, 14, 17", icon: Package, permissions: ["purchase_orders:view"] },
+  { path: "/pembelian/penerimaan", title: "Penerimaan Barang", description: "Penerimaan barang dengan batch, kedaluwarsa, dan nomor seri.", feature: "PUR-03, INV-27", icon: ClipboardCheck, permissions: ["goods_receipts:view"] },
+  { path: "/pembelian/tagihan", title: "Tagihan Pemasok", description: "Tagihan pemasok, cocok 3 arah, potongan PPh, dan tahan bayar.", feature: "PUR-04, 05, 08, 15", icon: ReceiptText, permissions: ["invoices_payments:view"] },
+  { path: "/pembelian/pembayaran", title: "Pembayaran Pemasok", description: "Pembayaran tagihan, uang muka pemasok, dan alokasi pembayaran.", feature: "FIN-06, PUR-07", icon: Wallet, permissions: ["invoices_payments:view"] },
+  { path: "/pembelian/retur", title: "Retur Pembelian", description: "Retur pembelian merujuk penerimaan asal.", feature: "PUR-06", icon: ArrowLeftRight, permissions: ["invoices_payments:view"] },
+  { path: "/pembelian/nota-koreksi", title: "Nota Koreksi Harga", description: "Koreksi harga beli tanpa pergerakan stok.", feature: "PUR-19", icon: FileStack, permissions: ["invoices_payments:view"] },
+  { path: "/pembelian/permintaan-transfer", title: "Permintaan Transfer", description: "Permintaan transfer antar cabang dan pembuatan transfer stok.", feature: "INV-23", icon: ArrowLeftRight, permissions: ["inventory:view"] },
+  { path: "/pembelian/template-syarat", title: "Template Syarat & Ketentuan", description: "Template syarat yang disalin ke dokumen pembelian.", feature: "DOC-09", icon: ScrollText, permissions: ["documents:view"] },
+  { path: "/pembelian/persetujuan", title: "Persetujuan", description: "Inbox persetujuan: setujui atau tolak permintaan.", feature: "APR-02", icon: ShieldCheck },
+  { path: "/pembelian/aturan-persetujuan", title: "Aturan Persetujuan", description: "Aturan persetujuan satu level per jenis dokumen dan nilai.", feature: "APR-01", icon: SlidersHorizontal, permissions: ["admin_settings:view"] },
+  { path: "/pembelian/aging-utang", title: "Umur Utang", description: "Umur utang usaha per pemasok.", feature: "FIN-07", icon: Scale, permissions: ["financial_reports:view"] },
+  { path: "/pembelian/laporan", title: "Laporan Pembelian", description: "Laporan pembelian, diterima belum ditagih, dan dipesan belum diterima.", feature: "RPT-03, 11", icon: FileSpreadsheet, permissions: ["financial_reports:view"] },
+];
+
 export const contactScreens: Screen[] = [
   { path: "/kontak/daftar", title: "Kontak", description: "Master pelanggan dan pemasok.", feature: "MD-06", icon: Users, permissions: ["contacts:view"] },
   { path: "/kontak/termin", title: "Termin Pembayaran", description: "Jadwal jatuh tempo dan porsi pembayaran.", feature: "MD-07", icon: CalendarRange, permissions: ["contacts:view", "accounting:view"] },
@@ -64,6 +80,10 @@ export const financeScreens: Screen[] = [
   { path: "/keuangan/neraca-saldo", title: "Neraca Saldo", description: "Neraca saldo per tanggal potong dan cabang.", feature: "FIN-03", icon: Scale, permissions: ["accounting:view", "financial_reports:view"] },
   { path: "/keuangan/dimensi", title: "Dimensi", description: "Master departemen dan proyek.", feature: "MD-11", icon: Tag, permissions: ["accounting:view"] },
   { path: "/keuangan/pemetaan-akun", title: "Pemetaan Akun", description: "Akun default per transaksi, kategori, dan kontak.", feature: "MD-09", icon: FolderTree, permissions: ["accounting:view"] },
+  { path: "/keuangan/rekening", title: "Rekening Kas & Bank", description: "Rekening kas dan bank per cabang.", feature: "FIN-05", icon: Landmark, permissions: ["invoices_payments:view"] },
+  { path: "/keuangan/transfer-kas", title: "Transfer Kas/Bank", description: "Transfer antar rekening kas dan bank.", feature: "FIN-05", icon: ArrowLeftRight, permissions: ["invoices_payments:view"] },
+  { path: "/keuangan/transaksi-kas", title: "Transaksi Kas/Bank", description: "Penerimaan dan pengeluaran kas atau bank.", feature: "FIN-05", icon: Wallet, permissions: ["invoices_payments:view"] },
+  { path: "/keuangan/jenis-pph", title: "Jenis Potongan PPh", description: "Tarif potongan PPh bertanggal berlaku.", feature: "TAX-03", icon: Percent, permissions: ["tax:view", "accounting:view", "invoices_payments:view"] },
 ];
 
 export const taxScreens: Screen[] = [
@@ -86,6 +106,7 @@ export const settings: Screen[] = [
 export const modules = [
   { title: "Ruang kerja", icon: House, screens: [home, documents] },
   { title: "Persediaan", icon: Boxes, screens: inventoryScreens },
+  { title: "Pembelian", icon: Package, screens: purchasingScreens },
   { title: "Kontak", icon: Users, screens: contactScreens },
   { title: "Keuangan", icon: Landmark, screens: financeScreens },
   { title: "Pajak", icon: Percent, screens: taxScreens },
