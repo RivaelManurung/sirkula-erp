@@ -1,0 +1,303 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { CircleAlert, Ellipsis, List, Plus, RefreshCw, SearchX, X } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
+import type { Screen } from "@/lib/navigation";
+import { DocumentForm, type Field } from "./document-form";
+import { FilterBar, type Filter } from "./filter-bar";
+import { PageHeader } from "./page-header";
+import { StructuredValue } from "./structured-value";
+import { DataTable, EmptyState, type Column } from "./table";
+
+export type Row = { id: string; [key: string]: unknown };
+export type Pair = { key: string; label: string; numeric?: boolean; render?: (row: Row) => ReactNode };
+export type Edit = {
+  title: string;
+  path: string;
+  method?: "POST" | "PUT";
+  description?: string;
+  label?: string;
+  fields: Field[];
+  extra?: Record<string, unknown>;
+  idempotent?: boolean;
+  versioned?: boolean;
+  mapValues?: (values: Record<string, unknown>) => Record<string, unknown>;
+};
+type Action = { label: string; href: string; newTab?: boolean } | { label: string; edit: () => Edit | Promise<Edit> };
+export type ListConfig = {
+  endpoint: string;
+  item: string;
+  columns: Pair[];
+  details?: Pair[];
+  detailEndpoint?: (row: Row) => string;
+  detailHref?: (row: Row) => string;
+  filters?: Filter[];
+  searchKeys?: string[];
+  paged?: boolean;
+  single?: boolean;
+  read?: (result: unknown) => { rows: Row[]; total?: number };
+  create?: () => Edit | Promise<Edit>;
+  createHref?: string;
+  createLabel?: string;
+  actions?: (row: Row) => Action[];
+  headerAction?: (filters: URLSearchParams) => ReactNode;
+  toolbar?: ReactNode;
+};
+
+export function str(row: Row, key: string) {
+  const value = row[key];
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+export function display(value: unknown): ReactNode {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Ya" : "Tidak";
+  if (typeof value === "object") return <StructuredValue value={value} />;
+  return String(value);
+}
+
+export function labelOf(row: Row) {
+  return str(row, "name") || str(row, "number") || str(row, "code") || str(row, "docType") || row.id;
+}
+
+function readData(result: unknown, single?: boolean): { rows: Row[]; total?: number } {
+  const response = result as { data?: Row | Row[] | null; total?: number };
+  if (response.data == null && "data" in response) return { rows: [], total: response.total };
+  if (single && response.data && !Array.isArray(response.data)) return { rows: [response.data] };
+  if (Array.isArray(response.data)) return { rows: response.data, total: response.total };
+  throw new Error("Format data yang diterima tidak sesuai.");
+}
+
+const pageSize = 50;
+const collator = new Intl.Collator("id", { numeric: true, sensitivity: "base" });
+
+export function ResourceList({ screen, config }: { screen: Screen; config: ListConfig }) {
+  const params = useSearchParams();
+  const filters = config.filters ?? [];
+  const filterValues = Object.fromEntries(filters.map((filter) => [filter.key, params.get(filter.key) ?? ""]));
+  const filtersActive = Object.values(filterValues).some(Boolean);
+  const sort = params.get("urut") ?? "";
+  const compact = params.get("tampilan") === "ringkas";
+  const rawOffset = params.get("offset") ?? "";
+  const offset = /^\d{1,8}$/.test(rawOffset) ? Math.floor(parseInt(rawOffset, 10) / pageSize) * pageSize : 0;
+  const query = new URLSearchParams();
+  if (config.paged) {
+    for (const [key, value] of Object.entries(filterValues)) if (value.trim()) query.set(key, value.trim());
+    query.set("limit", String(pageSize));
+    query.set("offset", String(offset));
+  }
+  const endpoint = config.endpoint + (query.size ? `?${query}` : "");
+  const configRef = useRef(config);
+  useEffect(() => { configRef.current = config; }, [config]);
+  const [revision, setRevision] = useState(0);
+  const [loaded, setLoaded] = useState<{ endpoint: string; revision: number; rows: Row[]; total?: number; error?: Error }>();
+  const [detail, setDetail] = useState<Row>();
+  const [edit, setEdit] = useState<Edit>();
+  const [notice, setNotice] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pendingDetail = useRef<AbortController | null>(null);
+  const retry = useRef<{ payload: string; key: string } | null>(null);
+  const newButton = useRef<HTMLElement | null>(null);
+  const opening = useRef(false);
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        (event.code !== "KeyN" && event.key.toLowerCase() !== "n") || event.repeat ||
+        !newButton.current || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      newButton.current.click();
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      try {
+        const result = await api<unknown>(endpoint, { signal: controller.signal });
+        const current = configRef.current;
+        const data = current.read ? current.read(result) : readData(result, current.single);
+        if (!controller.signal.aborted) setLoaded({ endpoint, revision, ...data });
+      } catch (error) {
+        if (!controller.signal.aborted) setLoaded({ endpoint, revision, rows: [], error: error as Error });
+      }
+    }, config.paged ? 160 : 0);
+    return () => { window.clearTimeout(timeout); controller.abort(); };
+  }, [endpoint, revision, config.paged]);
+
+  useEffect(() => () => pendingDetail.current?.abort(), []);
+  useEffect(() => {
+    if (detail && !edit && !dialog.current?.open) dialog.current?.showModal();
+  }, [detail, edit]);
+
+  function update(values: Record<string, string>, replace = true) {
+    const next = new URLSearchParams(window.location.search);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    const url = window.location.pathname + (next.size ? `?${next}` : "");
+    if (replace) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+  }
+
+  function clear() {
+    update({ ...Object.fromEntries(filters.map((filter) => [filter.key, ""])), offset: "" });
+  }
+
+  function refresh() {
+    setRevision((current) => current + 1);
+  }
+
+  async function openDetail(row: Row) {
+    setNotice("");
+    pendingDetail.current?.abort();
+    if (!config.detailEndpoint) {
+      setDetail(row);
+      return;
+    }
+    const controller = new AbortController();
+    pendingDetail.current = controller;
+    try {
+      const result = await api<{ data: Row }>(config.detailEndpoint(row), { signal: controller.signal });
+      if (!controller.signal.aborted) setDetail(result.data);
+    } catch (error) {
+      if (!controller.signal.aborted) setNotice((error as Error).message);
+    }
+  }
+
+  async function openEdit(factory: () => Edit | Promise<Edit>) {
+    if (opening.current) return;
+    opening.current = true;
+    setNotice("");
+    try {
+      const next = await factory();
+      retry.current = null;
+      setEdit(next);
+    } catch (error) {
+      setNotice((error as Error).message);
+    } finally {
+      opening.current = false;
+    }
+  }
+
+  const current = loaded?.endpoint === endpoint && loaded.revision === revision ? loaded : undefined;
+  const rows = (current?.rows ?? []).filter((row) => {
+    if (config.paged) return true;
+    return filters.every((filter) => {
+      const value = filterValues[filter.key].trim().toLocaleLowerCase("id");
+      if (!value) return true;
+      const target = filter.key === "q" ? (config.searchKeys ?? ["name", "code"]).map((key) => str(row, key)).join(" ") : String(row[filter.key] ?? "");
+      return filter.options ? target.toLocaleLowerCase("id") === value : target.toLocaleLowerCase("id").includes(value);
+    });
+  });
+  if (sort === "asc" || sort === "desc") {
+    rows.sort((first, second) => collator.compare(labelOf(first), labelOf(second)) * (sort === "asc" ? 1 : -1));
+  }
+  const create = config.create;
+  const createButton = (primary: boolean) => {
+    const style = `button ${primary ? "primary" : ""}`;
+    const label = <><Plus /> {config.createLabel ?? `${primary ? "Tambah" : "Buat"} ${config.item}`}</>;
+    const shortcut = primary ? {
+      ref: (element: HTMLElement | null) => { newButton.current = element; },
+      "aria-keyshortcuts": "Alt+N",
+    } : {};
+    if (config.createHref) return <Link className={style} href={config.createHref} {...shortcut}>{label}</Link>;
+    return create && <button className={style} {...shortcut} onClick={() => void openEdit(create)}>{label}</button>;
+  };
+  const columns: Column<Row>[] = config.columns.map((column, index) => ({
+    ...column,
+    render: (row) => {
+      const value = column.render ? column.render(row) : display(row[column.key]);
+      if (index !== 0) return value;
+      if (config.detailHref) return <Link className="cell-action" href={config.detailHref(row)}>{value}</Link>;
+      return <button className="cell-action" onClick={() => void openDetail(row)}>{value}</button>;
+    },
+  }));
+  const denied = current?.error instanceof ApiError && current.error.status === 403;
+
+  return <>
+    <PageHeader title={screen.title}>
+      {!config.single && <label className="view-picker button outline"><List />
+        <select aria-label="Tampilan daftar" value={compact ? "ringkas" : ""}
+          onChange={(event) => update({ tampilan: event.target.value })}>
+          <option value="">Daftar</option><option value="ringkas">Ringkas</option>
+        </select>
+      </label>}
+      <button className="button icon-button" aria-label="Segarkan" title="Segarkan" onClick={refresh}><RefreshCw /></button>
+      {config.headerAction?.(query)}
+      <details className="menu">
+        <summary className="button icon-button" aria-label="Opsi halaman" title="Opsi halaman"><Ellipsis /></summary>
+        <div className="popover">
+          <button onClick={async (event) => {
+            event.currentTarget.closest("details")?.removeAttribute("open");
+            try { await navigator.clipboard.writeText(window.location.href); setNotice("Tautan disalin."); }
+            catch { setNotice("Tautan gagal disalin. Salin alamat dari bilah peramban."); }
+          }}>Salin tautan halaman</button>
+        </div>
+      </details>
+      {createButton(true)}
+    </PageHeader>
+    {config.toolbar}
+    {!config.single && <FilterBar filters={filters} values={filterValues}
+      onChange={(key, value) => update({ [key]: value, offset: "" })} onClear={clear}
+      sort={sort} onSort={(value) => update({ urut: value })} />}
+    {notice && <p className="notice" role="status">{notice}</p>}
+    {!current ? <EmptyState icon={screen.icon} title="Memuat data…" />
+      : current.error ? <EmptyState icon={CircleAlert} title={denied ? "Akses ditolak" : "Data gagal dimuat"}
+        description={current.error.message} action={!denied && <button className="button" onClick={refresh}>Coba lagi</button>} />
+      : rows.length ? <DataTable rows={rows} columns={columns} title={screen.title} compact={compact}
+        total={config.paged ? current.total : undefined} offset={offset} pageSize={pageSize}
+        onPage={(next) => update({ offset: next ? String(next) : "" }, false)} />
+      : <EmptyState icon={filtersActive ? SearchX : screen.icon} title={filtersActive ? "Tidak ada hasil" : `Belum ada ${config.item.toLocaleLowerCase("id")}`}
+        description={filtersActive ? "Ubah atau hapus filter untuk melihat data lain." : offset ? "Kembali ke halaman pertama untuk melihat data." : screen.description}
+        action={filtersActive ? <button className="button" onClick={clear}>Hapus filter</button>
+          : offset ? <button className="button" onClick={() => update({ offset: "" }, false)}>Halaman pertama</button>
+          : createButton(false)} />}
+    {detail && !edit && <dialog className="dialog" ref={dialog} aria-label={labelOf(detail)} onClose={() => setDetail(undefined)}>
+      <header className="form-header">
+        <h2>{labelOf(detail)}</h2>
+        <button className="button icon-button" aria-label="Tutup" onClick={() => dialog.current?.close()}><X /></button>
+      </header>
+      <dl className="detail-grid">
+        {(config.details ?? config.columns).map((column) => (
+          <div key={column.key} className={typeof detail[column.key] === "object" && detail[column.key] !== null ? "wide" : undefined}>
+            <dt>{column.label}</dt><dd>{column.render ? column.render(detail) : display(detail[column.key])}</dd>
+          </div>
+        ))}
+      </dl>
+      {!!config.actions?.(detail).length && <footer className="form-footer inline-actions">
+        {config.actions(detail).map((action) => "href" in action
+          ? <a key={action.label} className="button" href={action.href} target={action.newTab ? "_blank" : undefined}
+            rel={action.newTab ? "noopener noreferrer" : undefined}>{action.label}</a>
+          : <button key={action.label} className="button" onClick={() => void openEdit(action.edit)}>{action.label}</button>)}
+      </footer>}
+    </dialog>}
+    {edit && <DocumentForm title={edit.title} description={edit.description} fields={edit.fields} submitLabel={edit.label}
+      onClose={() => setEdit(undefined)} onReload={edit.versioned ? () => {
+        setEdit(undefined);
+        if (detail) void openDetail(detail);
+        refresh();
+      } : undefined}
+      onSave={async (values) => {
+        const body = JSON.stringify({ ...(edit.mapValues?.(values) ?? values), ...edit.extra });
+        let key: string | undefined;
+        if (edit.idempotent) {
+          if (retry.current?.payload !== body) retry.current = { payload: body, key: crypto.randomUUID() };
+          key = retry.current.key;
+        }
+        const result = await api<{ warnings?: { label: string }[] }>(edit.path, {
+          method: edit.method ?? "POST", body, headers: key ? { "Idempotency-Key": key } : undefined,
+        });
+        setNotice(result.warnings?.length ? result.warnings.map((warning) => warning.label).join(" · ") : "Perubahan tersimpan.");
+        setEdit(undefined);
+        setDetail(undefined);
+        refresh();
+      }} />}
+  </>;
+}

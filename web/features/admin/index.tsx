@@ -1,0 +1,195 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Download } from "lucide-react";
+import { api, has, type Named } from "@/lib/api";
+import { settings } from "@/lib/navigation";
+import { choices, dateColumn, field, idPath, ids, names, options, pairs, q, reason, statusColumn, withValues } from "@/lib/screen-fields";
+import { ResourceList, str, type Row } from "@/components/resource-list";
+import { useSession } from "@/components/session";
+import { AccessSelection, RiskWarnings, RoleList, type Role, type RoleCatalog } from "./roles";
+import { AuditDetails, auditActions, auditEntities, auditLabel } from "./audit";
+import { useActorName } from "@/lib/use-actor-name";
+import "./admin.css";
+
+const [company, , users, numbering, audit] = settings;
+
+export function CompanyScreen() {
+  const user = useSession();
+  const canEdit = has(user, "admin_settings:create");
+  const fullProfile = canEdit || has(user, "admin_settings:view");
+  const columns = pairs({ name: "Nama", legalName: "Nama badan usaha", baseCurrency: "Mata uang dasar" });
+  const companyFields = [
+    field("name", "Nama", { required: true }), field("legalName", "Nama badan usaha", { required: true }),
+    field("npwp", "NPWP"), field("isPkp", "Pengusaha Kena Pajak", { kind: "check" }), field("taxRegime", "Rezim PPh"),
+    field("address", "Alamat", { kind: "textarea" }), field("phone", "Telepon"), field("email", "Email", { kind: "email" }),
+    field("logoUrl", "URL logo"), field("letterhead", "Kop surat", { kind: "textarea" }),
+    field("fiscalYearStartMonth", "Bulan awal tahun buku", { kind: "integer", min: 1, max: 12 }), reason(),
+  ];
+  return <ResourceList screen={company} config={{
+    endpoint: "/company", item: "Profil perusahaan", single: true, columns,
+    details: fullProfile ? [...columns, ...pairs({
+      npwp: "NPWP", isPkp: "PKP", taxRegime: "Rezim PPh", address: "Alamat", phone: "Telepon", email: "Email",
+      fiscalYearStartMonth: "Bulan awal tahun buku", logoUrl: "URL logo", letterhead: "Kop surat",
+    }), dateColumn("updatedAt", "Terakhir diubah (WIB)", true)] : columns,
+    actions: (row) => canEdit ? [{ label: "Ubah profil", edit: () => ({
+      title: "Ubah profil perusahaan", path: "/company", method: "PUT", fields: withValues(companyFields, row),
+    }) }] : [],
+  }} />;
+}
+
+export { BranchesScreen, BranchPage } from "./branches";
+
+export function ScreenTabs({ path, tabs, active }: { path: string; tabs: { value: string; label: string }[]; active: string }) {
+  return <nav className="tab-strip" aria-label="Bagian halaman">
+    {tabs.map(({ value, label }) => <Link key={value} className="button outline"
+      href={`${path}?bagian=${value}`} aria-current={active === value ? "page" : undefined}>{label}</Link>)}
+  </nav>;
+}
+
+export function UsersScreen() {
+  const user = useSession();
+  const canEdit = has(user, "admin_settings:create");
+  const canRevoke = canEdit || has(user, "admin_settings:cancel");
+  const active = useSearchParams().get("bagian") === "peran" ? "peran" : "pengguna";
+  const toolbar = <ScreenTabs path={users.path} active={active} tabs={[
+    { value: "pengguna", label: "Pengguna" }, { value: "peran", label: "Peran" },
+  ]} />;
+  const accountStatuses = { active: "Aktif", inactive: "Nonaktif", locked: "Terkunci" };
+  const columns = [
+    ...pairs({ name: "Nama", email: "Email" }),
+    { key: "roles", label: "Peran", render: (row: Row) => names(row.roles) },
+    { key: "branches", label: "Cabang", render: (row: Row) => names(row.branches) },
+    statusColumn("accountStatus", "Status", accountStatuses, ["active"], ["locked"], ["inactive"]),
+  ];
+  async function accessFields(row?: Row) {
+    const [roles, allowedBranches, catalog] = await Promise.all([
+      api<{ data: Role[] | null }>("/roles"),
+      has(user, "branches:view") ? api<{ data: Named[] | null }>("/branches").then(({ data }) => data ?? []) : Promise.resolve(user.branches),
+      api<RoleCatalog>("/roles/resources"),
+    ]);
+    const branchOptions = options(allowedBranches);
+    const currentBranches = Array.isArray(row?.branches) ? row.branches as Named[] : [];
+    for (const branch of currentBranches) {
+      if (!branchOptions.some((option) => option.value === branch.id)) branchOptions.push(...options([branch]));
+    }
+    return [
+      field("roleIds", "Peran", { kind: "multi", render: () =>
+        <AccessSelection roles={roles.data ?? []} catalog={catalog} assigned={ids(row?.roles)} /> }),
+      field("branchIds", "Cabang", { kind: "multi", options: branchOptions, value: ids(row?.branches) }),
+      reason(!!row),
+    ];
+  }
+
+  if (active === "peran") return <RoleList screen={users} toolbar={toolbar} canEdit={canEdit} />;
+
+  return <ResourceList key="pengguna" screen={users} config={{
+    endpoint: "/users", item: "Pengguna", columns, toolbar,
+    read: (result) => {
+      const { data } = result as { data: Row[] | null };
+      const now = Date.now();
+      return { rows: (data ?? []).map((row) => ({
+        ...row, accountStatus: !row.active ? "inactive" : Date.parse(str(row, "lockedUntil")) > now ? "locked" : "active",
+      })) };
+    },
+    details: [...columns, dateColumn("lockedUntil", "Terkunci hingga (WIB)", true), ...pairs({ failedLoginAttempts: "Percobaan masuk gagal" }),
+      { key: "riskyPairs", label: "Pasangan hak berisiko", render: (row) => <RiskWarnings pairs={row.riskyPairs} /> }],
+    filters: [q("Cari nama atau email"), { key: "accountStatus", label: "Semua status", options: choices(accountStatuses) }],
+    searchKeys: ["name", "email"],
+    create: canEdit ? async () => ({
+      title: "Tambah pengguna", path: "/users", fields: [
+        field("name", "Nama", { required: true }), field("email", "Email", { kind: "email", required: true }),
+        field("password", "Kata sandi awal", { kind: "password", required: true }), ...await accessFields(),
+      ],
+    }) : undefined,
+    actions: (row) => {
+      const path = idPath("/users", row);
+      return [
+        ...(canEdit ? [{ label: "Ubah akses", edit: async () => ({
+          title: "Ubah akses pengguna", path: `${path}/access`, method: "PUT" as const,
+          fields: [field("active", "Akun aktif", { kind: "check", value: row.active === true }), ...await accessFields(row)],
+        }) }] : []),
+        ...(canRevoke ? [{ label: "Cabut sesi", edit: () => ({
+          title: "Cabut sesi pengguna", label: "Cabut sesi", path: `${path}/revoke-sessions`,
+          description: "Semua sesi aktif pengguna ini akan berakhir.", fields: [reason()],
+        }) }] : []),
+        ...(canEdit && (row.lockedUntil || Number.isInteger(row.failedLoginAttempts) && row.failedLoginAttempts !== 0) ? [{ label: "Buka kunci", edit: () => ({
+          title: "Buka kunci pengguna", label: "Buka kunci", path: `${path}/unlock`, fields: [reason()],
+        }) }] : []),
+      ];
+    },
+  }} />;
+}
+
+export function NumberingScreen() {
+  const user = useSession();
+  const branchOptions = options(user.branches);
+  const canEdit = has(user, "admin_settings:create");
+  const columns = [...pairs({ docType: "Jenis dokumen", branchCode: "Cabang", period: "Periode", prefix: "Awalan" }),
+    { key: "nextSeq", label: "Urutan berikutnya", numeric: true }, ...pairs({ format: "Format" })];
+  const fields = [
+    field("docType", "Jenis dokumen", { value: "DOC_TEST", required: true }),
+    field("branchId", "Cabang", { kind: "select", options: branchOptions, required: true, value: branchOptions.length === 1 ? branchOptions[0].value : "" }),
+    field("period", "Periode", { required: true, hint: "Gunakan format YYMM." }), field("prefix", "Awalan", { required: true }),
+    field("padding", "Panjang urutan", { kind: "integer", min: 1, max: 10, value: 4, required: true }),
+    field("format", "Format", { required: true, value: "{PREFIX}-{SERIES}-{PERIOD}-{SEQ}",
+      hint: "Sertakan {SERIES}, {PERIOD}, dan {SEQ}." }),
+  ];
+  const form = (row?: Row) => ({
+    title: row ? "Ubah penomoran" : "Tambah penomoran", path: "/numbering", method: "PUT" as const,
+    description: row ? `${str(row, "docType")} / ${str(row, "branchCode")} / ${str(row, "period")}`
+      : "Konfigurasi berlaku untuk satu jenis dokumen, cabang, dan periode.",
+    fields: withValues(row ? fields.slice(3) : fields, row),
+    extra: row ? { docType: row.docType, branchId: row.branchId, period: row.period } : undefined,
+  });
+  return <ResourceList screen={numbering} config={{
+    endpoint: "/numbering", item: "Penomoran", columns, details: [...columns, ...pairs({ padding: "Panjang urutan" })],
+    filters: [{ key: "docType", label: "Jenis dokumen" }, { key: "branchId", label: "Semua cabang", options: branchOptions }, { key: "period", label: "Periode" }],
+    create: canEdit && branchOptions.length ? () => form() : undefined,
+    actions: (row) => canEdit && branchOptions.some((branch) => branch.value === row.branchId) ? [{ label: "Ubah", edit: () => form(row) }] : [],
+  }} />;
+}
+
+export function AuditScreen() {
+  const user = useSession();
+  const actorName = useActorName();
+  const branchName = (id: unknown) => user.branches.find((branch) => branch.id === id)?.name ?? "Cabang terkait";
+  const columns = [
+    dateColumn("at", "Waktu (WIB)", true),
+    { key: "action", label: "Aksi", render: (row: Row) => auditLabel(auditActions, str(row, "action")) },
+    { key: "entity", label: "Entitas", render: (row: Row) => auditLabel(auditEntities, str(row, "entity")) },
+    { key: "actorEmail", label: "Pelaku", render: (row: Row) => str(row, "actorId") || str(row, "actorEmail")
+      ? actorName(row.actorId, row.actorEmail) : "Sistem" },
+    ...pairs({ reason: "Alasan" }),
+  ];
+  return <ResourceList screen={audit} config={{
+    endpoint: "/audit", item: "Catatan audit", paged: true, columns,
+    details: [...columns,
+      { key: "branchId", label: "Cabang", render: (row) => row.branchId
+        ? branchName(row.branchId) : "—" },
+      ...pairs({ requestId: "Referensi permintaan" }),
+      { key: "entityId", label: "Data terkait", render: (row) => {
+        const id = str(row, "entityId");
+        if (!id) return "—";
+        if (row.entity === "doc_record" && has(user, "documents:view")) return <Link
+          className="button outline" href={`/dokumen/${encodeURIComponent(id)}`}>Buka dokumen</Link>;
+        if (row.entity === "app_user" || row.entity === "auth") return actorName(id, row.entity === "auth" ? row.actorEmail : undefined);
+        return id;
+      } },
+      { key: "after", label: "Perubahan", render: (row) => <AuditDetails before={row.before} after={row.after}
+        actorName={actorName} branchName={branchName} /> }],
+    filters: [
+      { key: "entity", label: "Semua entitas", options: choices(auditEntities) },
+      { key: "action", label: "Semua aksi", options: choices(auditActions) },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
+      { key: "entityId", label: "Referensi entitas", advanced: true }, { key: "actorId", label: "Referensi pengguna", advanced: true },
+    ],
+    headerAction: has(user, "audit_log:export") ? (query) => {
+      const filter = new URLSearchParams(query);
+      filter.delete("offset");
+      filter.delete("limit");
+      return <a className="button" href={`/api/audit/export?${filter}`}><Download /> Unduh CSV</a>;
+    } : undefined,
+  }} />;
+}

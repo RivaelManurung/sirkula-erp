@@ -1,0 +1,149 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import type { Option } from "./filter-bar";
+
+export type Field = {
+  name: string;
+  label: string;
+  kind?: "text" | "email" | "password" | "url" | "date" | "integer" | "decimal" | "textarea" | "check" | "select" | "multi";
+  required?: boolean;
+  value?: string | number | boolean | string[] | null;
+  options?: Option[];
+  hint?: string;
+  min?: number;
+  max?: number;
+  render?: () => ReactNode;
+};
+
+export function DocumentForm({ title, description, fields, submitLabel = "Simpan", onClose, onSave, onReload }: {
+  title: string;
+  description?: string;
+  fields: Field[];
+  submitLabel?: string;
+  onClose: () => void;
+  onSave: (values: Record<string, unknown>) => Promise<void>;
+  onReload?: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const titleId = useId();
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
+
+  function close() {
+    if (!busy && (!dirty || window.confirm("Buang perubahan yang belum disimpan?"))) onClose();
+  }
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  useEffect(() => {
+    function keyboard(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!busy) form.current?.requestSubmit();
+      }
+    }
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (dirty) event.preventDefault();
+    }
+    window.addEventListener("keydown", keyboard);
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      window.removeEventListener("keydown", keyboard);
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, [busy, dirty]);
+
+  return <dialog className="dialog" ref={dialog} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
+    <form ref={form} onChange={() => setDirty(true)} onSubmit={async (event) => {
+      event.preventDefault();
+      if (busy) return;
+      setBusy(true);
+      setError("");
+      const body = readFormValues(event.currentTarget, fields);
+      try {
+        await onSave(body);
+      } catch (failure) {
+        const problem = failure as Error & { status?: number };
+        setError(problem.message);
+        setConflict(problem.status === 409 && !!onReload);
+        setBusy(false);
+      }
+    }}>
+      <header className="form-header">
+        <h2 id={titleId}>{title}</h2>
+        <button type="button" className="button icon-button" onClick={close} aria-label="Tutup" disabled={busy}><X /></button>
+      </header>
+      <div className="form-fields">
+        {description && <p className="muted wide">{description}</p>}
+        {error && <div className="form-message" role="alert">{error}
+          {conflict && <div><button type="button" className="button" onClick={onReload}>Muat ulang data</button></div>}
+        </div>}
+        <FormFields fields={fields} onChange={() => setDirty(true)} />
+      </div>
+      <footer className="form-footer">
+        {dirty && <span className="muted">Belum disimpan</span>}
+        <button type="button" className="button outline" disabled={busy} onClick={close}>Batal</button>
+        <button type="submit" className="button primary" disabled={busy}>{busy ? "Memproses…" : submitLabel}</button>
+      </footer>
+    </form>
+  </dialog>;
+}
+
+export function readFormValues(form: HTMLFormElement, fields: Field[]): Record<string, unknown> {
+  const values = new FormData(form);
+  return Object.fromEntries(fields.map((field) => {
+    const value = String(values.get(field.name) ?? "");
+    switch (field.kind) {
+      case "check": return [field.name, values.has(field.name)];
+      case "integer": return [field.name, value ? Number.parseInt(value, 10) : undefined];
+      case "multi": return [field.name, values.getAll(field.name)];
+      case "password": return [field.name, value];
+      default: return [field.name, value.trim()];
+    }
+  }));
+}
+
+export function FormFields({ fields, onChange }: { fields: Field[]; onChange?: () => void }) {
+  return <>{fields.map(({ name, label, kind, value, options, required, hint, min, max, render }) => {
+    if (render) return <div className="wide" key={name}>{render()}</div>;
+    const text = value === null || value === undefined ? "" : String(value);
+    if (kind === "multi") return <div key={name} className="form-field wide" role="group" aria-label={label}>
+      <span>{label}</span>
+      <div className="form-choices">
+        {options?.length ? options.map((item) => <label key={item.value} className="form-choice">
+          <input type="checkbox" name={name} value={item.value} defaultChecked={Array.isArray(value) && value.includes(item.value)} />
+          {item.label}
+        </label>) : <span className="muted">Tidak ada pilihan tersedia.</span>}
+      </div>
+    </div>;
+    return <label key={name} className={`form-field ${kind === "textarea" ? "wide" : ""}`}>
+      <span>{label}{required && " *"}</span>
+      {kind === "textarea" ? <textarea name={name} defaultValue={text} required={required} rows={3} />
+        : kind === "check" ? <input name={name} type="checkbox" defaultChecked={value === true} />
+        : kind === "select" ? <select name={name} required={required} defaultValue={text}>
+          <option value="">Pilih {label.toLocaleLowerCase("id")}</option>
+          {options?.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
+        </select> : <input name={name} type={kind === "integer" ? "number" : kind === "decimal" ? "text" : kind ?? "text"}
+          min={min} max={max} inputMode={kind === "decimal" ? "decimal" : undefined}
+          pattern={kind === "decimal" ? "-?[0-9]+([.][0-9]+)?" : undefined}
+          autoComplete={kind === "password" ? "new-password" : undefined}
+          defaultValue={text} required={required} onKeyDown={(event) => {
+            if (kind === "date" && event.key.toLowerCase() === "t" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+              event.preventDefault();
+              const today = new Date();
+              today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
+              event.currentTarget.value = today.toISOString().slice(0, 10);
+              onChange?.();
+            }
+          }} />}
+      {hint && <span className="form-note">{hint}</span>}
+    </label>;
+  })}</>;
+}

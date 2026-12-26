@@ -1,0 +1,66 @@
+.dialog:has(.role-matrix, .audit-snapshots) {
+  width: min(840px, calc(100% - 24px));
+}
+.permissions-field {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.permissions-field legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+.role-matrix-scroll {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.role-matrix-scroll :is(th, td) {
+  vertical-align: middle;
+}
+.role-matrix-scroll :is(td, thead th):not(:first-child) {
+  text-align: center;
+}
+.role-matrix-scroll tbody th {
+  background: var(--canvas);
+  color: var(--text);
+}
+.role-matrix-scroll tbody tr:last-child th {
+  border-bottom: 0;
+}
+.permission-choice, .permission-state {
+  display: inline-grid;
+  min-width: 28px;
+  min-height: 24px;
+  place-items: center;
+}
+.permission-choice { cursor: pointer; }
+.permission-choice input { margin: 0; }
+.permission-state svg { color: var(--muted); }
+.permission-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.role-risk:has(ul) {
+  background: var(--amber-bg);
+  color: var(--amber);
+  padding: 8px 12px;
+  margin-top: 8px;
+  border-radius: 8px;
+}
+.audit-snapshots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.audit-snapshots h3 {
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+@media (max-width: 560px) {
+  .audit-snapshots { grid-template-columns: 1fr; }
+}
