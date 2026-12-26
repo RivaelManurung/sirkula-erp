@@ -233,6 +233,8 @@ export async function restoreEncryptedBackup(options: {
       }
     }
 
+    // Trigger deferred check immediately before altering trigger state inside same TX
+    await client.query(`SET CONSTRAINTS trg_journal_line_balanced IMMEDIATE`)
     await client.query(`ALTER TABLE "audit_log" ENABLE TRIGGER trg_audit_log_append_only`)
     await client.query(`ALTER TABLE "doc_ledger_event" ENABLE TRIGGER trg_doc_ledger_event_append_only`)
     await client.query(`ALTER TABLE "journal_entry" ENABLE TRIGGER trg_journal_entry_append_only`)
