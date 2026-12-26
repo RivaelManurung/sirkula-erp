@@ -1,28 +1,31 @@
 # Dependencies
-/node_modules
-/.pnp
-.pnp.*
-
-# Next.js
-/.next/
-/out/
-next-env.d.ts
+node_modules/
+web/node_modules/
+web/.next/
+web/out/
+web/tsconfig.tsbuildinfo
+api/bin/
 
 # Environment & secrets
 .env
 .env.*
 !.env.example
+api/.env
+web/.env
 
-# Local PostgreSQL & backups
-/.pgdata/
-/backups/
-/storage/
-*.dump
-*.sql.enc
-*.sql.gz
+# Local databases & runtime storage
+.pgdata/
+.pgdata-*/
+.pgcache/
+api/.pgdata/
+api/.pgdata-*/
+api/.pgcache/
+api/.backups-test/
+backups/
+storage/
+reports/*
+!reports/.gitkeep
 
-# Logs & misc
-npm-debug.log*
-*.tsbuildinfo
+# OS / Editor
 .DS_Store
-/tmp/
+*.log
