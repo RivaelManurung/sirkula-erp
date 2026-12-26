@@ -46,6 +46,18 @@ export const workspaces: Workspace[] = [
     chart: { title: "Faktur per bulan", empty: "Nilai faktur penjualan per bulan.", endpoint: "/sales-invoices", money: true, bars: perMonth },
   },
   {
+    slug: "crm", module: "CRM", guide: "Kejar peluang jadi penjualan",
+    steps: [
+      { title: "Catat lead", description: "Calon pelanggan beserta sumbernya.", href: "/crm/leads", action: "Buka lead", endpoint: "/crm/leads" },
+      { title: "Gerakkan peluang", description: "Pindahkan peluang antar tahap sampai menang atau kalah.", href: "/crm/pipeline", action: "Buka pipeline", endpoint: "/crm/opportunities" },
+    ],
+    stats: [
+      { label: "Lead", endpoint: "/crm/leads", href: "/crm/leads" },
+      { label: "Peluang", endpoint: "/crm/opportunities", href: "/crm/pipeline" },
+      { label: "Aktivitas", endpoint: "/crm/activities", href: "/crm/activities" },
+    ],
+  },
+  {
     slug: "inventory", module: "Persediaan", guide: "Kelola barang dan stok",
     steps: [
       { title: "Tambah barang", importable: true, description: "Tentukan satuan dan pelacakan batch atau nomor seri.", href: "/persediaan/barang", action: "Buka barang", endpoint: "/items" },

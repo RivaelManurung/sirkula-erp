@@ -3,7 +3,7 @@ import {
   ClipboardList, FileSpreadsheet, FileStack, FolderTree, GitBranch, Hash, House,
   Landmark, Layers, MapPin, Package, Percent, ReceiptText, Ruler, Scale,
   ScrollText, Settings2, ShieldCheck, ShoppingBag, SlidersHorizontal, Tag, Tags, Upload,
-  UserCheck, Users, Wallet, Warehouse, Truck, Store, Clock, FileText, Archive, Table2, KeyRound, Webhook, type LucideIcon,
+  UserCheck, Users, Wallet, Warehouse, Truck, Store, Clock, FileText, Archive, Table2, KeyRound, Webhook, SquareKanban, UserPlus, CalendarCheck, Contact, Target, TrendingUp, Handshake, type LucideIcon,
 } from "lucide-react";
 
 export type Screen = {
@@ -191,14 +191,36 @@ export const settings: Screen[] = [
   { path: "/settings/webhooks", title: "Webhook", description: "Kirim event keluar dan pantau log pengiriman.", feature: "ADM-18", icon: Webhook, permissions: ["admin_settings:view"] },
 ];
 
+export const crmScreens: Screen[] = [
+  { path: "/crm/pipeline", title: "Pipeline", description: "Papan peluang per tahap.", feature: "CRM-02, 05", icon: SquareKanban, permissions: ["sales_orders:view"] },
+  { path: "/crm/leads", title: "Lead", description: "Calon pelanggan, sumber, dan cek duplikat.", feature: "CRM-01, 05", icon: UserPlus, permissions: ["contacts:view"] },
+  { path: "/crm/activities", title: "Aktivitas", description: "Telepon, kunjungan, tugas, dan pengingat.", feature: "CRM-03", icon: CalendarCheck, permissions: ["sales_orders:view"] },
+  { path: "/crm/customers", title: "Riwayat Pelanggan", description: "Dokumen, tagihan, dan komunikasi per pelanggan.", feature: "CRM-04", icon: Contact, permissions: ["contacts:view"] },
+  { path: "/crm/targets", title: "Target & Komisi", description: "Target sales dan komisi dari faktur lunas.", feature: "CRM-07", icon: Target, permissions: ["sales_orders:view"] },
+  { path: "/crm/forecast", title: "Forecast", description: "Nilai tertimbang peluang per tahap.", feature: "CRM-08", icon: TrendingUp, permissions: ["sales_orders:view"] },
+];
+
+const hrAccess = ["hr_payroll:create", "hr_payroll:approve", "hr_payroll:post"];
+
+export const hrScreens: Screen[] = [
+  { path: "/hr/employees", title: "Karyawan", description: "Data karyawan, departemen, mutasi.", feature: "HR-01, 02", icon: Contact, permissions: hrAccess },
+  { path: "/hr/contracts", title: "Kontrak Kerja", description: "PKWT dan PKWTT.", feature: "HR-03", icon: FileText, permissions: hrAccess },
+  { path: "/hr/attendance", title: "Absensi & Shift", description: "Absensi, koreksi, kunci periode.", feature: "HR-04", icon: Clock, permissions: hrAccess },
+  { path: "/hr/leave", title: "Cuti & Izin", description: "Pengajuan dan saldo cuti.", feature: "HR-05", icon: CalendarCheck, permissions: hrAccess },
+  { path: "/hr/overtime", title: "Lembur", description: "Perintah dan persetujuan lembur.", feature: "HR-06", icon: CalendarRange },
+  { path: "/hr/settings", title: "Pengaturan SDM", description: "Hari libur dan aturan ketenagakerjaan.", feature: "HR-04–06", icon: SlidersHorizontal, permissions: hrAccess },
+];
+
 export const modules = [
   { title: "Ruang kerja", icon: House, screens: [home, documents, assignmentsScreen, relatedEntriesScreen] },
   { title: "Penjualan", icon: ShoppingBag, screens: salesScreens },
+  { title: "CRM", icon: Handshake, screens: crmScreens },
   { title: "Persediaan", icon: Boxes, screens: inventoryScreens },
   { title: "Pembelian", icon: Package, screens: purchasingScreens },
   { title: "Kontak", icon: Users, screens: contactScreens },
   { title: "Keuangan", icon: Landmark, screens: financeScreens },
   { title: "Pajak", icon: Percent, screens: taxScreens },
+  { title: "SDM", icon: UserCheck, screens: hrScreens },
   { title: "Pengaturan", icon: Settings2, screens: settings },
 ];
 

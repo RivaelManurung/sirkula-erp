@@ -111,6 +111,8 @@ import { CollectionsScreen, EmailSettingsScreen } from "@/features/collections-e
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
+import { AttendanceScreen, ContractsScreen, EmployeesScreen, HrSettingsScreen, LeaveScreen, OvertimeScreen } from "@/features/hr-f7";
+import { ActivitiesScreen, Customer360Screen, ForecastScreen, LeadsScreen, PipelineScreen, SalesTargetsScreen } from "@/features/crm-f7";
 import { ApiTokensScreen, CustomFieldsScreen, WebhooksScreen } from "@/features/platform-f6";
 import { AssetCategoriesScreen, FixedAssetsScreen } from "@/features/assets-f6";
 import { BadDebtWriteoffsScreen, BudgetsScreen, CashProjectionScreen, CurrenciesScreen, DeferredSchedulesScreen, PostDatedChequesScreen, RecurringJournalsScreen } from "@/features/finance-f6";
@@ -249,6 +251,18 @@ const content = {
   "/settings/custom-fields": () => <CustomFieldsScreen path="/settings/custom-fields" />,
   "/settings/api-tokens": () => <ApiTokensScreen path="/settings/api-tokens" />,
   "/settings/webhooks": () => <WebhooksScreen path="/settings/webhooks" />,
+  "/crm/pipeline": () => <PipelineScreen path="/crm/pipeline" />,
+  "/crm/leads": () => <LeadsScreen path="/crm/leads" />,
+  "/crm/activities": () => <ActivitiesScreen path="/crm/activities" />,
+  "/crm/customers": () => <Customer360Screen path="/crm/customers" />,
+  "/crm/targets": () => <SalesTargetsScreen path="/crm/targets" />,
+  "/crm/forecast": () => <ForecastScreen path="/crm/forecast" />,
+  "/hr/employees": () => <EmployeesScreen path="/hr/employees" />,
+  "/hr/contracts": () => <ContractsScreen path="/hr/contracts" />,
+  "/hr/attendance": () => <AttendanceScreen path="/hr/attendance" />,
+  "/hr/leave": () => <LeaveScreen path="/hr/leave" />,
+  "/hr/overtime": () => <OvertimeScreen path="/hr/overtime" />,
+  "/hr/settings": () => <HrSettingsScreen path="/hr/settings" />,
   "/settings/staging": () => <StagingStatusScreen path="/settings/staging" />,
   "/settings/email": () => <EmailSettingsScreen path="/settings/email" />,
 };
