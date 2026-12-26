@@ -328,5 +328,45 @@ func runF1Invariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCheckR
 	}
 	add("INV-T16", badT16, "Sisa open item berbalik tanda (negatif)")
 
+	// INV-T07 (F2): Saldo akun piutang/utang/uang muka = jumlah open_item_entry; saldo GRNI = penerimaan belum ditagih.
+	var hasF2 bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.goods_receipt_line') IS NOT NULL`).Scan(&hasF2); err == nil && hasF2 {
+		var badT07 int
+		if err := pool.QueryRow(ctx, `
+			SELECT count(*) FROM (
+				SELECT a.id,
+					COALESCE((
+						SELECT sum(CASE WHEN a.root_type = 'liability' THEN jl.credit - jl.debit ELSE jl.debit - jl.credit END)
+						FROM journal_line jl WHERE jl.account_id = a.id
+					), 0)::numeric(20,2) AS gl,
+					COALESCE((SELECT sum(o.amount) FROM open_item_entry o WHERE o.account_id = a.id), 0)::numeric(20,2) AS oi
+				FROM account a
+				WHERE a.account_type IN ('receivable', 'payable', 'advance')
+			) t WHERE t.gl <> t.oi
+		`).Scan(&badT07); err != nil {
+			return nil, false, err
+		}
+		add("INV-T07", badT07, "Saldo GL akun kontrol tidak sama dengan open item")
+
+		var grniBad int
+		if err := pool.QueryRow(ctx, `
+			WITH grni AS (
+				SELECT a.id,
+					COALESCE((SELECT sum(jl.credit - jl.debit) FROM journal_line jl WHERE jl.account_id = a.id), 0) AS gl
+				FROM account a WHERE a.account_type = 'grni'
+			), expected AS (
+				SELECT
+					COALESCE((SELECT sum(l.line_value) FROM goods_receipt_line l JOIN goods_receipt g ON g.id = l.receipt_id WHERE g.status = 'posted'), 0)
+					- COALESCE((SELECT sum(l.grni_amount) FROM vendor_bill_line l JOIN vendor_bill b ON b.id = l.bill_id WHERE b.status = 'posted'), 0)
+					- COALESCE((SELECT sum(l.grni_amount) FROM purchase_return_line l JOIN purchase_return r ON r.id = l.return_id WHERE r.status = 'posted'), 0) AS val
+			)
+			SELECT CASE WHEN (SELECT count(*) FROM grni) = 0 THEN 0
+				WHEN (SELECT COALESCE(sum(gl), 0) FROM grni) = (SELECT val FROM expected) THEN 0 ELSE 1 END
+		`).Scan(&grniBad); err != nil {
+			return nil, false, err
+		}
+		add("INV-T07-GRNI", grniBad, "Saldo GL akun GRNI tidak sama dengan penerimaan belum ditagih")
+	}
+
 	return checks, allOK, nil
 }
