@@ -130,7 +130,7 @@ func (s *Server) registerF7Payroll(prot *gin.RouterGroup) {
 	post(http.StatusOK, "/runs/:id/calculate", func(c *gin.Context, a *auth.Actor) (any, error) {
 		return svc.Calculate(c.Request.Context(), a, c.Param("id"), auditMeta(c))
 	})
-	for _, action := range []string{"approve", "lock", "reopen", "cancel", "post", "pay", "reverse"} {
+	for _, action := range []string{"approve", "lock", "reopen", "cancel", "post", "pay", "unpay", "reverse"} {
 		post(http.StatusOK, "/runs/:id/"+action, func(c *gin.Context, a *auth.Actor) (any, error) {
 			var in f7payroll.ActionInput
 			if c.Request.ContentLength > 0 {

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Upload } from "lucide-react";
+import { DataTable } from "@/components/table";
+import { formatDecimal } from "@/lib/decimal";
 import { DocumentForm } from "@/components/document-form";
 import { str, type Edit, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
@@ -22,6 +24,7 @@ export function ForecastsScreen() {
   const user = useSession();
   const canCreate = has(user, ["production:create", "inventory:create"]);
   const [importing, setImporting] = useState(false);
+  const [preview, setPreview] = useState<{ branchId: unknown; rows: ReturnType<typeof forecastImportRows>; names: Record<string, string> }>();
   const [summary, setSummary] = useState("");
   const [revision, setRevision] = useState(0);
   const items = useAll("/items?active=true");
@@ -51,7 +54,7 @@ export function ForecastsScreen() {
     <ProductionList key={revision} path="/production/demand-forecasts" config={{
       endpoint: forecasts, item: "prakiraan", columns, filters: [
         { key: "itemId", label: "Barang", options: picks(items ?? []) },
-        { key: "period", label: "Periode (YYYY-MM)" },
+        { key: "period", label: "Periode", month: true },
       ],
       details: [...columns, ...pairs({ branchName: "Cabang", notes: "Catatan" }), dateColumn("updatedAt", "Diperbarui", true)],
       create: canCreate ? () => edit() : undefined,
@@ -59,8 +62,8 @@ export function ForecastsScreen() {
       headerAction: () => canCreate ? <button type="button" className="button" onClick={() => setImporting(true)}><Upload /> Impor CSV</button> : null,
       toolbar: summary && <p className="notice" role="status">{summary}</p>,
     }} />
-    {importing && <DocumentForm title="Impor prakiraan permintaan" submitLabel="Impor"
-      description={'Gunakan kolom sku,periode,kuantitas,catatan. Contoh baris: FG,2027-01,30.5,"Promo Januari". Unggahan untuk barang dan periode yang sama akan memperbarui prakiraan.'}
+    {importing && <DocumentForm title="Impor prakiraan permintaan" submitLabel="Pratinjau"
+      description={'Gunakan kolom sku,periode,kuantitas,catatan. Contoh baris: FG,2027-01,"1.000,5",Promo Januari. Unggahan untuk barang dan periode yang sama akan memperbarui prakiraan.'}
       fields={[branchField, field("file", "Berkas CSV", { render: () => <label className="form-field"><span>Berkas CSV *</span>
         <input type="file" name="forecastFile" accept=".csv,text/csv" required onChange={(event) => {
           const form = event.currentTarget.form;
@@ -85,11 +88,25 @@ export function ForecastsScreen() {
       onSave={async ({ file, branchId }) => {
         const items = await itemOptions();
         const rows = forecastImportRows(String(file), new Map(items.map((item) => [str(item, "sku"), item.id])));
+        setPreview({ branchId, rows, names: Object.fromEntries(items.map((item) => [item.id, str(item, "sku")])) });
+        setImporting(false);
+      }} />}
+    {preview && <DocumentForm title="Pratinjau prakiraan permintaan" submitLabel="Simpan prakiraan"
+      description="Periksa kuantitas yang akan disimpan untuk setiap barang dan periode."
+      fields={[field("preview", "Baris impor", { render: () => <DataTable title="Pratinjau prakiraan"
+        rows={preview.rows.map((row, index) => ({ ...row, id: String(index) }))}
+        columns={[
+          { key: "itemId", label: "SKU", render: (row) => preview.names[row.itemId] },
+          { key: "period", label: "Periode", render: (row) => row.period },
+          { key: "forecastQty", label: "Kuantitas", numeric: true, render: (row) => formatDecimal(row.forecastQty) },
+        ]} /> })]}
+      onClose={() => setPreview(undefined)}
+      onSave={async () => {
         const { data } = await api<{ data: { created: number; updated: number } }>(forecasts + "/import", {
-          method: "POST", body: JSON.stringify({ branchId, rows }),
+          method: "POST", body: JSON.stringify({ branchId: preview.branchId, rows: preview.rows }),
         });
         setSummary(`Impor selesai. ${data.created} prakiraan baru, ${data.updated} diperbarui.`);
-        setImporting(false);
+        setPreview(undefined);
         setRevision((value) => value + 1);
       }} />}
   </>;
@@ -128,7 +145,7 @@ export function MrpScreen() {
   return <ProductionList path="/production/mrp" config={{
     endpoint: proposals, item: "usulan MRP", columns,
     filters: [
-      { key: "period", label: "Periode (YYYY-MM)" }, { key: "proposalType", label: "Jenis usulan", options: choices(types) },
+      { key: "period", label: "Periode", month: true }, { key: "proposalType", label: "Jenis usulan", options: choices(types) },
       { key: "status", label: "Status", options: choices({ open: "Terbuka", converted: "Dikonversi", dismissed: "Diabaikan" }) },
     ],
     details: [...columns, ...pairs({ branchName: "Cabang" })],

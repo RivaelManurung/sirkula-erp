@@ -1206,8 +1206,14 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 		if l.ReceiptLineID != nil {
 			billed := mustDec(l.BilledBaseQty)
 			if billed.IsPositive() {
-				if _, err := tx.Exec(ctx, `UPDATE goods_receipt_line SET qty_billed = qty_billed + $2::numeric WHERE id = $1`, *l.ReceiptLineID, shared.FormatQty(billed)); err != nil {
+				tag, err := tx.Exec(ctx, `UPDATE goods_receipt_line SET qty_billed = qty_billed + $2::numeric
+					WHERE id = $1 AND qty_billed + $2::numeric <= base_qty - qty_returned`,
+					*l.ReceiptLineID, shared.FormatQty(billed))
+				if err != nil {
 					return nil, shared.Internal("Gagal memperbarui qty ditagih penerimaan.", err)
+				}
+				if tag.RowsAffected() != 1 {
+					return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": qty ditagih melebihi sisa penerimaan yang belum ditagih.")
 				}
 			}
 		}
@@ -1224,8 +1230,14 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 		} else if l.POLineID != nil {
 			billed := mustDec(l.BilledBaseQty)
 			if billed.IsPositive() {
-				if _, err := tx.Exec(ctx, `UPDATE purchase_order_line SET qty_billed = qty_billed + $2::numeric WHERE id = $1`, *l.POLineID, shared.FormatQty(billed)); err != nil {
+				tag, err := tx.Exec(ctx, `UPDATE purchase_order_line SET qty_billed = qty_billed + $2::numeric
+					WHERE id = $1 AND ($3 OR qty_billed + $2::numeric <= qty * conversion_factor)`,
+					*l.POLineID, shared.FormatQty(billed), b.Status == "approved")
+				if err != nil {
 					return nil, shared.Internal("Gagal memperbarui qty ditagih PO.", err)
+				}
+				if tag.RowsAffected() != 1 {
+					return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": qty ditagih melebihi qty PO.")
 				}
 			}
 		}

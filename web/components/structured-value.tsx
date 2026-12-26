@@ -1,6 +1,9 @@
+import { showDate } from "@/lib/business-date";
 import { formatDecimal } from "@/lib/decimal";
 
 const labels: Record<string, string> = {
+  key: "Kunci", type: "Jenis", createdAt: "Dibuat pada", updatedAt: "Diperbarui pada",
+  dbRate: "Tarif saldo menurun", slRate: "Tarif garis lurus", years: "Tahun", assets: "Aset",
   active: "Aktif", address: "Alamat", amount: "Jumlah", baseCurrency: "Mata uang dasar",
   branchIds: "Cabang", cancelReason: "Alasan pembatalan", code: "Kode",
   count: "Jumlah", docDate: "Tanggal dokumen", docSeries: "Seri dokumen",
@@ -43,6 +46,8 @@ export function StructuredValue({ value }: { value: unknown }) {
       <StructuredValue value={
         typeof item !== "string" ? item :
           key === "status" && Object.hasOwn(status, item) ? status[item] :
+          /At$/.test(key) && /^\d{4}-\d{2}-\d{2}T/.test(item) ? showDate(item, true) :
+          /Date$/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(item) ? showDate(item) :
           key === "totalAmount" || key === "amount" ? formatDecimal(item) : item
       } />
     </dd>

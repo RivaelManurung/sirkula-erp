@@ -1,5 +1,6 @@
 "use client";
 
+import { today, currentMonthStart } from "@/lib/business-date";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert, Printer, ShieldAlert } from "lucide-react";
@@ -486,7 +487,7 @@ export function BatchTraceScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: { id: string; batchNo?: string; itemName?: string; expiryDate?: string }[] }>("/inventory/batches")
-      .then((r) => setBatches((r.data ?? []).map((b) => ({ value: b.id, label: `${b.batchNo ?? "Batch"} — ${b.itemName ?? ""}` }))))
+      .then((r) => setBatches([...new Map((r.data ?? []).map((b) => [b.id, { value: b.id, label: `${b.batchNo ?? "Batch"} — ${b.itemName ?? ""}` }])).values()]))
       .catch(() => undefined);
     api<{ data: { id: string; serialNo?: string; itemName?: string }[] }>("/inventory/serials")
       .then((r) => setSerials((r.data ?? []).map((s) => ({ value: s.id, label: `${s.serialNo ?? "Seri"} — ${s.itemName ?? ""}` }))))
@@ -568,7 +569,7 @@ export function BatchTraceScreen({ path }: { path: string }) {
 export function ARAgingScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const user = useSession();
-  const [asOf, setAsOf] = useState(new Date().toISOString().slice(0, 10));
+  const [asOf, setAsOf] = useState(today());
   const [branchId, setBranchId] = useState("");
   const [rows, setRows] = useState<Rec[]>([]);
   const [err, setErr] = useState("");
@@ -637,8 +638,8 @@ export function CustomerStatementScreen({ path }: { path: string }) {
   const user = useSession();
   const [customers, setCustomers] = useState<{ value: string; label: string }[]>([]);
   const [customerId, setCustomerId] = useState("");
-  const [from, setFrom] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(currentMonthStart());
+  const [to, setTo] = useState(today());
   const [branchId, setBranchId] = useState("");
   const [rows, setRows] = useState<Rec[]>([]);
   const [err, setErr] = useState("");
@@ -724,8 +725,8 @@ export function SalesReportScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const user = useSession();
   const canCost = has(user, ["costing:view"]);
-  const [from, setFrom] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(currentMonthStart());
+  const [to, setTo] = useState(today());
   const [branchId, setBranchId] = useState("");
   const [groupBy, setGroupBy] = useState("item");
   const [rows, setRows] = useState<Rec[]>([]);

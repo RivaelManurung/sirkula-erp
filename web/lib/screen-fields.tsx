@@ -1,6 +1,7 @@
 import { Status } from "@/components/table";
 import type { Field } from "@/components/document-form";
 import { str, type Pair, type Row } from "@/components/resource-list";
+import { showDate } from "./business-date";
 import type { Named } from "./api";
 
 export const options = (items: Named[]) => items.map(({ id, name }) => ({ value: id, label: name }));
@@ -46,14 +47,6 @@ export function ids(items: unknown): string[] {
 
 export const activeStatus = statusColumn("active", "Status", { true: "Aktif", false: "Nonaktif" }, ["true"], [], ["false"]);
 
-const date = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
-const timestamp = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
-
 export function dateColumn(key: string, label: string, time = false): Pair {
-  return { key, label, render: (row) => {
-    const raw = str(row, key);
-    if (!raw) return "—";
-    const parsed = new Date(raw);
-    return Number.isNaN(parsed.valueOf()) ? raw : (time ? timestamp : date).format(parsed);
-  } };
+  return { key, label, render: (row) => showDate(str(row, key), time) };
 }

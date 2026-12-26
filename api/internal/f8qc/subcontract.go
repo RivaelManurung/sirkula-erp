@@ -24,6 +24,7 @@ type SubcontractMaterial struct {
 	ID          string `json:"id"`
 	ItemID      string `json:"itemId"`
 	ItemSKU     string `json:"itemSku"`
+	ItemName    string `json:"itemName"`
 	UomID       string `json:"uomId"`
 	PlannedQty  string `json:"plannedQty"`
 	SentQty     string `json:"sentQty"`
@@ -135,7 +136,7 @@ func loadSubMats(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, subID string) ([]SubcontractMaterial, error) {
 	rows, err := q.Query(ctx, `
-		SELECT m.id, m.item_id, i.sku, m.uom_id,
+		SELECT m.id, m.item_id, i.sku, i.name, m.uom_id,
 		       m.planned_qty::text, m.sent_qty::text, m.consumed_qty::text, m.sent_cost::text
 		FROM mfg_subcontract_material m JOIN item i ON i.id = m.item_id
 		WHERE m.subcontract_order_id = $1 ORDER BY m.id ASC
@@ -147,7 +148,7 @@ func loadSubMats(ctx context.Context, q interface {
 	out := []SubcontractMaterial{}
 	for rows.Next() {
 		var m SubcontractMaterial
-		if err := rows.Scan(&m.ID, &m.ItemID, &m.ItemSKU, &m.UomID, &m.PlannedQty, &m.SentQty, &m.ConsumedQty, &m.SentCost); err != nil {
+		if err := rows.Scan(&m.ID, &m.ItemID, &m.ItemSKU, &m.ItemName, &m.UomID, &m.PlannedQty, &m.SentQty, &m.ConsumedQty, &m.SentCost); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -272,6 +273,16 @@ func (s *Service) CreateSubcontractOrder(ctx context.Context, actor *auth.Actor,
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	var isSupplier bool
+	if err := tx.QueryRow(ctx, `SELECT is_supplier FROM party WHERE id = $1`, in.VendorID).Scan(&isSupplier); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, shared.NotFound("Pemasok subkontrak tidak ditemukan.")
+		}
+		return nil, err
+	}
+	if !isSupplier {
+		return nil, shared.BadRequest("Pihak yang dipilih bukan pemasok.")
+	}
 	var outBaseUom string
 	if err := tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, in.OutputItemID).Scan(&outBaseUom); err != nil {
 		return nil, shared.NotFound("Barang hasil subkontrak tidak ditemukan.")
@@ -464,6 +475,10 @@ func (s *Service) SendSubcontractMaterials(ctx context.Context, actor *auth.Acto
 		return nil, err
 	}
 	updated.Materials, _ = loadSubMats(ctx, tx, id)
+	eid, bid := o.ID, o.BranchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "send_materials", "mfg_subcontract_order", &eid, &bid, o, updated, "", meta); err != nil {
+		return nil, err
+	}
 	if err := f8mfg.CompleteIdempotencyTx(ctx, tx, idempotencyKey, 200, updated); err != nil {
 		return nil, err
 	}
@@ -515,11 +530,16 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 	}
 	final := prevRecv.Add(recvQty).Equal(plannedOut)
 
-	svcFee, _ := decimal.NewFromString(o.ServiceFee)
+	orderSvcFee, _ := decimal.NewFromString(o.ServiceFee)
+	svcFee := orderSvcFee
 	if strings.TrimSpace(in.ServiceFee) != "" {
 		svcFee, err = parseNonNegDec(in.ServiceFee, "serviceFee")
 		if err != nil {
 			return nil, err
+		}
+		// D-05: reject service fee exceeding the subcontract order fee.
+		if svcFee.GreaterThan(orderSvcFee) {
+			return nil, shared.BadRequest("Biaya jasa penerimaan tidak boleh melebihi biaya jasa pada order subkontrak.")
 		}
 	}
 	feePortion := svcFee.Mul(ratio).Round(2)
@@ -668,6 +688,10 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 		return nil, err
 	}
 	updated.Materials, _ = loadSubMats(ctx, tx, id)
+	eid, bid := o.ID, o.BranchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "receive", "mfg_subcontract_order", &eid, &bid, o, updated, strings.TrimSpace(in.Notes), meta); err != nil {
+		return nil, err
+	}
 	if err := f8mfg.CompleteIdempotencyTx(ctx, tx, idempotencyKey, 200, updated); err != nil {
 		return nil, err
 	}
@@ -700,6 +724,10 @@ func (s *Service) CancelSubcontractOrder(ctx context.Context, actor *auth.Actor,
 		return nil, shared.Conflict("Hanya order subkontrak draft yang dapat dibatalkan.")
 	}
 	if _, err := tx.Exec(ctx, `UPDATE mfg_subcontract_order SET status = 'cancelled', cancel_reason = $2, version = version + 1, updated_at = now() WHERE id = $1`, id, reason); err != nil {
+		return nil, err
+	}
+	eid, bid := id, branchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "cancel", "mfg_subcontract_order", &eid, &bid, map[string]any{"status": status}, map[string]any{"status": "cancelled", "reason": reason}, reason, meta); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

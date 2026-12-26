@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { BellRing, CalendarClock, CircleAlert, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -129,7 +130,7 @@ export function CollectionsScreen({ path }: { path: string }) {
         title={`Catat Janji Bayar: ${String(promiseTarget.docNumber ?? "")}`}
         submitLabel="Simpan Janji"
         fields={[
-          { name: "promisedDate", label: "Tanggal janji bayar", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          { name: "promisedDate", label: "Tanggal janji bayar", kind: "date", required: true, value: today() },
           { name: "promisedAmount", label: "Nominal janji", kind: "decimal", required: true, value: String(promiseTarget.outstandingAmount ?? "0.00") },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}

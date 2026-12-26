@@ -497,11 +497,18 @@ func (s *Service) insertBankStatement(ctx context.Context, actor *auth.Actor, in
 		return nil, shared.Internal("Gagal menyimpan rekening koran.", err)
 	}
 
+	// C-16: validasi rentang tanggal mutasi dan rekonsiliasi saldo awal + mutasi = saldo akhir.
+	netSigned := decimal.Zero
 	for i, l := range in.Lines {
 		debit, credit, signed, runBal, lineHash, err := parseStatementLine(l, i+1)
 		if err != nil {
 			return nil, err
 		}
+		txDate := strings.TrimSpace(l.TxDate)
+		if txDate < in.PeriodStart || txDate > in.PeriodEnd {
+			return nil, shared.BadRequest(fmt.Sprintf("Tanggal mutasi baris %d (%s) di luar periode rekening koran (%s s.d. %s).", i+1, txDate, in.PeriodStart, in.PeriodEnd))
+		}
+		netSigned = netSigned.Add(signed)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO bank_statement_line (
 				id, statement_id, line_no, tx_date, description, reference,
@@ -512,11 +519,15 @@ func (s *Service) insertBankStatement(ctx context.Context, actor *auth.Actor, in
 				$7::numeric, $8::numeric, $9::numeric, $10::numeric, $11,
 				0.00, 'unmatched'
 			)
-		`, shared.NewID("bsl"), id, i+1, strings.TrimSpace(l.TxDate), strings.TrimSpace(l.Description), emptyToNil(l.Reference),
+		`, shared.NewID("bsl"), id, i+1, txDate, strings.TrimSpace(l.Description), emptyToNil(l.Reference),
 			shared.FormatMoney(debit), shared.FormatMoney(credit), shared.FormatMoney(signed), runBal, lineHash)
 		if err != nil {
 			return nil, shared.Internal("Gagal menyimpan baris rekening koran.", err)
 		}
+	}
+	if len(in.Lines) > 0 && !openBal.Add(netSigned).Equal(closeBal) {
+		return nil, shared.BadRequest(fmt.Sprintf("Saldo akhir rekening koran tidak sesuai (awal %s + mutasi %s = %s, tertulis %s).",
+			shared.FormatMoney(openBal), shared.FormatMoney(netSigned), shared.FormatMoney(openBal.Add(netSigned)), shared.FormatMoney(closeBal)))
 	}
 
 	if err := system.WriteAuditTx(ctx, tx, actor, auditAction, "bank_statement", &id, &in.BranchID, nil, map[string]any{"contentHash": contentHash, "lineCount": len(in.Lines)}, "Simpan rekening koran", meta); err != nil {
@@ -549,7 +560,18 @@ func (s *Service) ListMatchCandidates(ctx context.Context, actor *auth.Actor, st
 	if err := requireBranchAccess(actor, branchID); err != nil {
 		return nil, err
 	}
-	_ = lineID
+	dirFilter := ""
+	if strings.TrimSpace(lineID) != "" {
+		var signedStr string
+		if err := s.pool.QueryRow(ctx, `SELECT signed_amount::text FROM bank_statement_line WHERE id = $1 AND statement_id = $2`, strings.TrimSpace(lineID), statementID).Scan(&signedStr); err == nil {
+			sAmt, _ := decimal.NewFromString(signedStr)
+			if sAmt.IsPositive() {
+				dirFilter = " AND (jl.debit - jl.credit) > 0"
+			} else if sAmt.IsNegative() {
+				dirFilter = " AND (jl.debit - jl.credit) < 0"
+			}
+		}
+	}
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT jl.id, je.id, je.number, je.posting_date::text, je.source_type, je.source_id,
@@ -568,7 +590,7 @@ func (s *Service) ListMatchCandidates(ctx context.Context, actor *auth.Actor, st
 		WHERE jl.account_id = $1
 		  AND jl.branch_id = $2
 		  AND je.posting_date <= $3::date
-		  AND abs(jl.debit - jl.credit) > COALESCE(m.matched, 0)
+		  AND abs(jl.debit - jl.credit) > COALESCE(m.matched, 0)`+dirFilter+`
 		ORDER BY je.posting_date DESC, je.number DESC
 		LIMIT 200
 	`, glAccountID, branchID, periodEnd)
@@ -661,12 +683,25 @@ func (s *Service) MatchStatementLine(ctx context.Context, actor *auth.Actor, sta
 	}
 
 	for _, m := range in.Matches {
+		jlID := strings.TrimSpace(m.JournalLineID)
+		// C-08: tolak pencocokan bila arah jurnal berlawanan dengan mutasi bank.
+		var jlSignedStr string
+		if err := tx.QueryRow(ctx, `SELECT (debit - credit)::text FROM journal_line WHERE id = $1`, jlID).Scan(&jlSignedStr); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, shared.BadRequest("Baris jurnal tidak ditemukan.")
+			}
+			return nil, shared.Internal("Gagal memeriksa arah baris jurnal.", err)
+		}
+		jlSigned, _ := decimal.NewFromString(jlSignedStr)
+		if (signed.IsPositive() && !jlSigned.IsPositive()) || (signed.IsNegative() && !jlSigned.IsNegative()) {
+			return nil, shared.BadRequest("Arah baris jurnal tidak sesuai dengan arah mutasi rekening koran (masuk/keluar).")
+		}
 		amt, _ := shared.ParseMoney(m.MatchedAmount)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO bank_reconciliation_match (
 				id, statement_id, statement_line_id, journal_line_id, matched_amount, matched_by, active
 			) VALUES ($1, $2, $3, $4, $5::numeric, $6, true)
-		`, shared.NewID("brm"), statementID, in.StatementLineID, strings.TrimSpace(m.JournalLineID), shared.FormatMoney(amt), actor.ID)
+		`, shared.NewID("brm"), statementID, in.StatementLineID, jlID, shared.FormatMoney(amt), actor.ID)
 		if err != nil {
 			return nil, shared.Internal("Gagal menyimpan pencocokan bank.", err)
 		}

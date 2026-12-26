@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -32,7 +33,7 @@ export function VendorPriceListsScreen({ path }: { path: string }) {
   const [importVendorId, setImportVendorId] = useState("");
   const [importCode, setImportCode] = useState("");
   const [importName, setImportName] = useState("");
-  const [importFrom, setImportFrom] = useState(() => new Date().toISOString().slice(0, 10));
+  const [importFrom, setImportFrom] = useState(() => today());
   const [csvText, setCsvText] = useState("");
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
@@ -200,7 +201,7 @@ export function VendorPriceListsScreen({ path }: { path: string }) {
           { name: "minQty", label: "Min qty", kind: "decimal", required: true, value: "1.00" },
           { name: "unitPrice", label: "Harga satuan", kind: "decimal", required: true, value: "0.00" },
           { name: "leadTimeDays", label: "Lead time (hari)", kind: "integer", value: "0" },
-          { name: "effectiveFrom", label: "Berlaku dari", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          { name: "effectiveFrom", label: "Berlaku dari", kind: "date", required: true, value: today() },
           { name: "effectiveTo", label: "Berlaku sampai", kind: "date", value: "" },
         ]}
         onClose={() => setShowCreate(false)}

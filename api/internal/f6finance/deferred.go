@@ -112,8 +112,22 @@ func scanDeferredSchedule(row pgx.Row) (*DeferredSchedule, error) {
 
 const deferredSelect = `
 	SELECT d.id, d.code, d.name, d.kind, d.source_type, d.source_id, d.branch_id, b.name,
-	       d.total_amount::text, d.recognized_amount::text, d.start_date::text, d.end_date::text, d.total_periods,
-	       d.deferred_account_id, d.target_account_id, d.status, d.notes, d.created_by, d.created_at, d.updated_at
+	       d.total_amount::text,
+	       COALESCE((
+	           SELECT SUM(r.amount)
+	           FROM deferred_schedule_run r
+	           JOIN journal_draft jd ON jd.id = r.draft_id
+	           WHERE r.schedule_id = d.id AND jd.status = 'posted'
+	       ), 0.00)::numeric(20,2)::text,
+	       d.start_date::text, d.end_date::text, d.total_periods,
+	       d.deferred_account_id, d.target_account_id,
+	       CASE WHEN d.status = 'active' AND COALESCE((
+	           SELECT SUM(r.amount)
+	           FROM deferred_schedule_run r
+	           JOIN journal_draft jd ON jd.id = r.draft_id
+	           WHERE r.schedule_id = d.id AND jd.status = 'posted'
+	       ), 0) >= d.total_amount THEN 'completed' ELSE d.status END,
+	       d.notes, d.created_by, d.created_at, d.updated_at
 	FROM deferred_schedule d JOIN branch b ON b.id = d.branch_id`
 
 // ListDeferredSchedules mendaftar jadwal pada cabang pengguna (FIN-27).
@@ -252,8 +266,13 @@ func (s *Service) RecognizeDeferred(ctx context.Context, actor *auth.Actor, peri
 			if exists {
 				continue
 			}
-			total, recognized := dec(d.TotalAmount), dec(d.RecognizedAmount)
-			portion := ComputeDeferredPortion(total, recognized, d.TotalPeriods, monthIndex(d.StartDate, start))
+			total := dec(d.TotalAmount)
+			var scheduledStr string
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount), 0)::text FROM deferred_schedule_run WHERE schedule_id = $1`, d.ID).Scan(&scheduledStr); err != nil {
+				return shared.Internal("Gagal menghitung total jadwal pengakuan sebelumnya.", err)
+			}
+			scheduled := dec(scheduledStr)
+			portion := ComputeDeferredPortion(total, scheduled, d.TotalPeriods, monthIndex(d.StartDate, start))
 			if !portion.IsPositive() {
 				continue
 			}
@@ -277,15 +296,8 @@ func (s *Service) RecognizeDeferred(ctx context.Context, actor *auth.Actor, peri
 			`, run.ID, d.ID, period, postingDate, run.Amount, draftID, actor.ID).Scan(&run.CreatedAt); err != nil {
 				return writeError(err, "Periode ini sudah diakui.", "Gagal menyimpan pengakuan.")
 			}
-			newRecognized := recognized.Add(portion)
-			status := d.Status
-			if newRecognized.GreaterThanOrEqual(total) {
-				status = "completed"
-			}
-			if _, err := tx.Exec(ctx, `UPDATE deferred_schedule SET recognized_amount = $2::numeric, status = $3, updated_at = now() WHERE id = $1`,
-				d.ID, shared.FormatMoney(newRecognized), status); err != nil {
-				return shared.Internal("Gagal memperbarui total pengakuan.", err)
-			}
+			// C-17: recognized_amount dan status completed baru berubah saat jurnal benar-benar terposting.
+			// Draft tetap tercatat di deferred_schedule_run agar tidak dijalankan ganda pada periode yang sama.
 			runs = append(runs, run)
 		}
 		return nil

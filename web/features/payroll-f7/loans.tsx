@@ -31,7 +31,7 @@ export function LoansScreen({ path }: { path: string }) {
       { name: "employeeId", label: "Karyawan", kind: "select", required: true, options: (employees.rows ?? []).map((e) => ({ value: e.id, label: `${e.employeeNumber} · ${e.employeeName}` })) },
       { name: "amount", label: "Nilai kasbon", kind: "decimal", required: true },
       { name: "installment", label: "Cicilan per bulan", kind: "decimal", required: true },
-      { name: "startPeriod", label: "Mulai dipotong (tahun-bulan)", required: true, value: todayIso().slice(0, 7) },
+      { name: "startPeriod", label: "Mulai dipotong", kind: "month", required: true, value: todayIso().slice(0, 7) },
     ],
     save: async (v) => { await post("/payroll/loans", v); return "Kasbon diajukan."; },
   });

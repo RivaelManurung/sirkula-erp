@@ -173,6 +173,10 @@ func (s *Service) UpsertForecast(ctx context.Context, actor *auth.Actor, in Fore
 	if in.BranchID == "" || in.ItemID == "" || strings.TrimSpace(in.Period) == "" {
 		return nil, shared.BadRequest("branchId, itemId, dan period wajib diisi.")
 	}
+	period := strings.TrimSpace(in.Period)
+	if len(period) != 7 || period[4] != '-' {
+		return nil, shared.BadRequest("Format period tidak valid (gunakan YYYY-MM).")
+	}
 	qty, err := parseNonNegDec(in.ForecastQty, "forecastQty")
 	if err != nil {
 		return nil, err
@@ -182,8 +186,20 @@ func (s *Service) UpsertForecast(ctx context.Context, actor *auth.Actor, in Fore
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	df, _, err := upsertForecastTx(ctx, tx, actor.ID, in.BranchID, in.ItemID, strings.TrimSpace(in.Period), qty, "manual", in.Notes)
+	// D-18: pastikan item ada sebelum upsert agar tidak memicu 500 FK error.
+	var itemExists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM item WHERE id = $1)`, in.ItemID).Scan(&itemExists); err != nil {
+		return nil, err
+	}
+	if !itemExists {
+		return nil, shared.NotFound("Barang tidak ditemukan.")
+	}
+	df, _, err := upsertForecastTx(ctx, tx, actor.ID, in.BranchID, in.ItemID, period, qty, "manual", in.Notes)
 	if err != nil {
+		return nil, err
+	}
+	eid, bid := df.ID, df.BranchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "upsert", "mfg_demand_forecast", &eid, &bid, nil, df, "", meta); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -333,7 +349,7 @@ func (s *Service) RunMRP(ctx context.Context, actor *auth.Actor, in RunMRPInput,
 			    on_hand_qty = EXCLUDED.on_hand_qty,
 			    open_supply_qty = EXCLUDED.open_supply_qty,
 			    net_qty = EXCLUDED.net_qty,
-			    status = 'open',
+			    status = CASE WHEN mfg_mrp_proposal.status = 'dismissed' THEN 'dismissed' ELSE 'open' END,
 			    updated_at = now()
 			RETURNING id, run_id, branch_id, period, proposal_type, item_id, bom_id,
 			          gross_demand::text, on_hand_qty::text, open_supply_qty::text, net_qty::text, status, updated_at
@@ -355,12 +371,27 @@ func (s *Service) RunMRP(ctx context.Context, actor *auth.Actor, in RunMRPInput,
 			continue
 		}
 		var onHand decimal.Decimal
-		_ = tx.QueryRow(ctx, `
-			SELECT COALESCE(SUM(sb.qty), 0)
-			FROM stock_balance sb
-			JOIN warehouse w ON w.id = sb.warehouse_id
-			WHERE sb.item_id = $1 AND w.branch_id = $2 AND w.type = 'regular'
-		`, itemID, in.BranchID).Scan(&onHand)
+		// D-19: untuk barang ber-batch, kecualikan batch ditolak/ditahan/kedaluwarsa dari stok tersedia MRP.
+		var hasBatch bool
+		_ = tx.QueryRow(ctx, `SELECT has_batch FROM item WHERE id = $1`, itemID).Scan(&hasBatch)
+		if hasBatch {
+			_ = tx.QueryRow(ctx, `
+				SELECT COALESCE(SUM(sbb.qty), 0)
+				FROM stock_batch_balance sbb
+				JOIN batch b ON b.id = sbb.batch_id
+				JOIN warehouse w ON w.id = sbb.warehouse_id
+				WHERE sbb.item_id = $1 AND w.branch_id = $2 AND w.type = 'regular'
+				  AND b.quality_status = 'tersedia' AND b.active = true
+				  AND (b.expiry_date IS NULL OR b.expiry_date >= $3::date)
+			`, itemID, in.BranchID, shared.TodayDate(shared.DefaultTimezone)).Scan(&onHand)
+		} else {
+			_ = tx.QueryRow(ctx, `
+				SELECT COALESCE(SUM(sb.qty), 0)
+				FROM stock_balance sb
+				JOIN warehouse w ON w.id = sb.warehouse_id
+				WHERE sb.item_id = $1 AND w.branch_id = $2 AND w.type = 'regular'
+			`, itemID, in.BranchID).Scan(&onHand)
+		}
 
 		var openWO decimal.Decimal
 		_ = tx.QueryRow(ctx, `
@@ -544,6 +575,10 @@ func (s *Service) DismissMRPProposal(ctx context.Context, actor *auth.Actor, id 
 	`, id).Scan(&p.ID, &p.RunID, &p.BranchID, &p.Period, &p.ProposalType, &p.ItemID, &p.BomID,
 		&p.GrossDemand, &p.OnHandQty, &p.OpenSupplyQty, &p.NetQty, &p.Status, &p.UpdatedAt)
 	if err != nil {
+		return nil, err
+	}
+	eid, bid := p.ID, p.BranchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "dismiss", "mfg_mrp_proposal", &eid, &bid, nil, p, "", system.AuditMeta{}); err != nil {
 		return nil, err
 	}
 	_ = tx.QueryRow(ctx, `SELECT sku FROM item WHERE id = $1`, p.ItemID).Scan(&p.ItemSKU)

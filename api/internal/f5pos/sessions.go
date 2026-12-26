@@ -368,8 +368,12 @@ func (s *Service) AddCashMovement(ctx context.Context, actor *auth.Actor, sessio
 		}
 	}
 
+	mvID := shared.NewID("pcm")
 	var journalIDPtr *string
 	counterAcct := strings.TrimSpace(in.CounterAccountID)
+	if counterAcct == "" {
+		return nil, shared.BadRequest("Akun lawan wajib dipilih untuk setiap pergerakan kas sesi POS.")
+	}
 	if counterAcct != "" {
 		postingDate := strings.TrimSpace(in.PostingDate)
 		if postingDate == "" {
@@ -393,11 +397,11 @@ func (s *Service) AddCashMovement(ctx context.Context, actor *auth.Actor, sessio
 		}
 		jeID, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
 			DocType:       "JE",
-			DefaultPrefix: "POSM",
+			DefaultPrefix: "JE",
 			BranchID:      branchID,
 			PostingDate:   postingDate,
 			SourceType:    "pos_cash_movement",
-			SourceID:      sessionID,
+			SourceID:      mvID,
 			Purpose:       "cash_movement",
 			Memo:          memo,
 			Lines:         lines,
@@ -408,7 +412,6 @@ func (s *Service) AddCashMovement(ctx context.Context, actor *auth.Actor, sessio
 		journalIDPtr = &jeID
 	}
 
-	mvID := shared.NewID("pcm")
 	amtFmt := shared.FormatMoney(amount)
 	var mv POSCashMovement
 	err = tx.QueryRow(ctx, `

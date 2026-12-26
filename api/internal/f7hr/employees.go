@@ -13,7 +13,8 @@ import (
 	"sirkula/api/internal/system"
 )
 
-var ptkpPattern = regexp.MustCompile(`^(TK|K|K/I)/[0-3]$`)
+// D-04: hanya izinkan TK/0..3 dan K/0..3 agar selaras dengan tabel TER PPh 21 payroll.
+var ptkpPattern = regexp.MustCompile(`^(TK|K)/[0-3]$`)
 var digitsPattern = regexp.MustCompile(`^[0-9]{15,16}$`)
 
 type Department struct {

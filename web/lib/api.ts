@@ -4,6 +4,7 @@ export type SessionUser = {
   name: string;
   email: string;
   permissions: string[];
+  roles?: Named[];
   branches: Named[];
   branchIds: string[];
 };

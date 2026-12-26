@@ -91,7 +91,7 @@ function Source({ types }: { types: Record<string, string> }) {
   useEffect(() => {
     let current = true;
     list(pathWith(sourceEndpoint, { status: sourceType === "goods_receipt" ? "posted" : "" })).then((rows) => {
-      if (current) setDocuments({ key: sourceEndpoint, rows: rows.filter((row) => str(row, "docNo") || str(row, "number")) });
+      if (current) setDocuments({ key: sourceEndpoint, rows: rows.filter((row) => row.status !== "cancelled" && (str(row, "docNo") || str(row, "number"))) });
     }).catch((error: Error) => { if (current) setDocuments({ key: sourceEndpoint, error: error.message }); });
     return () => { current = false; };
   }, [sourceEndpoint, sourceType]);

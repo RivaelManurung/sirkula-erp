@@ -6,7 +6,7 @@ import type { Field } from "@/components/document-form";
 import { Status } from "@/components/table";
 import { api } from "@/lib/api";
 import {
-  BranchFilter, Denied, Header, Table, Tabs, employeeOptions, post, showDate, text, todayIso, useHr, useList,
+  BranchFilter, Denied, Header, Table, Tabs, employeeOptions, post, religionOptions, showDate, text, todayIso, useHr, useList,
   type Employee, type FormState,
 } from "./shared";
 
@@ -54,7 +54,7 @@ export function EmployeesScreen({ path }: { path: string }) {
       { name: "bankName", label: "Bank", value: s?.bankName },
       { name: "bankAccount", label: "Nomor rekening", value: s?.bankAccount },
       { name: "bankHolder", label: "Nama pemilik rekening", value: s?.bankHolder },
-      { name: "religion", label: "Agama", value: s?.religion, hint: "Untuk jadwal THR." },
+      { name: "religion", label: "Agama", kind: "select", options: religionOptions, value: s?.religion?.toLocaleLowerCase("id"), hint: "Untuk jadwal THR." },
     ];
     return {
       title: e ? `Ubah ${e.fullName}` : "Tambah karyawan", fields,

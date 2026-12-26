@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { actionLabel } from "@/lib/action-label";
 import { CustomFields, CustomFieldsView, useCustomFields } from "@/components/custom-fields";
 import { DateInput } from "@/components/date-input";
@@ -96,8 +97,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const custom = useCustomFields(cfg.slug === "purchase-orders" ? "purchase_order" : undefined, id);
 
   useEffect(() => {
-    loadOpts(user.branches).then(setOpts).catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Gagal memuat data master."));
-  }, [user.branches]);
+    loadOpts(user).then(setOpts).catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Gagal memuat data master."));
+  }, [user]);
 
   useEffect(() => {
     if (!id) return;
@@ -234,7 +235,30 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     setReady(true);
   }, [opts, creating, cfg, user.branches]);
 
-  const fields = useMemo(() => (opts ? cfg.header(opts) : []), [opts, cfg]);
+  const fields = useMemo(() => (opts ? cfg.header(opts).map((field) => {
+    const branch = field.name === "fromWarehouseId" ? header.fromBranchId || header.branchId
+      : field.name === "toWarehouseId" ? header.toBranchId : header.branchId;
+    if (["warehouseId", "fromWarehouseId", "toWarehouseId"].includes(field.name)) {
+      return { ...field, options: opts.warehouses.filter((warehouse) => warehouse.branchId === branch) };
+    }
+    if (["bankAccountId", "fromBankAccountId", "toBankAccountId"].includes(field.name)) {
+      return { ...field, options: opts.banks.filter((bank) => bank.branchId === header.branchId) };
+    }
+    if (field.name === "offsetAccountId" && cfg.slug === "cash-transactions") {
+      const source = opts.banks.find((bank) => bank.value === header.bankAccountId)?.accountId;
+      return { ...field, options: opts.accounts.filter((account) => account.value !== source &&
+        !["receivable", "payable", "stock", "stock_transit", "grni"].includes(account.accountType ?? "")) };
+    }
+    if (field.name === "poId") {
+      return { ...field, options: opts.pos.filter((po) =>
+        po.value === header.poId || ((!header.branchId || po.branchId === header.branchId) &&
+          (!header.vendorId || po.vendorId === header.vendorId) &&
+          (cfg.slug === "goods-receipts" ? !["penuh", "ditutup"].includes(po.receiveStatus ?? "")
+            : cfg.slug !== "vendor-bills" || po.billStatus !== "penuh"))) };
+    }
+    return field;
+  }) : []), [opts, cfg, header]);
+
 
   function docHeader(): Dict {
     if (creating || editing) return header;
@@ -267,6 +291,9 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     if (!opts) return;
     setProblem(""); setNotice(""); setSaving(true);
     try {
+      if (cfg.slug === "cash-transactions" && opts.banks.find((bank) => bank.value === header.bankAccountId)?.accountId === header.offsetAccountId) {
+        throw new Error("Pilih akun lawan yang berbeda dari rekening kas atau bank sumber.");
+      }
       const body = { ...buildPayload(), ...(custom.payload && { custom: custom.payload }) };
       if (editing && id && doc) {
         const { data } = await api<{ data: Row }>(`${cfg.apiBase}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ ...body, version: doc.version }) });
@@ -276,7 +303,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         router.replace(`/pembelian/${cfg.route}/${encodeURIComponent(String(data.id))}`);
       }
     } catch (e) {
-      setProblem(e instanceof ApiError ? e.message : "Gagal menyimpan dokumen.");
+      setProblem(e instanceof Error ? e.message : "Gagal menyimpan dokumen.");
     } finally { setSaving(false); }
   }
 
@@ -433,7 +460,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       <div className="header-actions document-actions">
         {!creating && doc && cfg.print && <a className="button outline" href={`/api/${cfg.print}/${encodeURIComponent(String(doc.id))}/print`} target="_blank" rel="noopener noreferrer"><Printer /> Cetak</a>}
         {!creating && doc && !editing && status === "draft" && canCreate && <button className="button" onClick={startEdit}>Ubah</button>}
-        {!creating && doc && !editing && (status === "draft" || status === "approved") && canCreate && <button className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>}
+        {!creating && doc && !editing && (status === "draft") && canCreate && <button className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>}
         {!creating && doc && !editing && (status === "draft" || status === "approved") && canPost && <button className="button primary" onClick={() => setAction({ key: "post", label: "Posting", idempotent: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/post` })}>Posting</button>}
         {!creating && doc && !editing && status !== "cancelled" && status !== "draft" && canCancel && <button className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>}
         {!creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && (canCreate || canPost) && <button className="button" onClick={() => setReviseOpen(true)}>Revisi baris</button>}
@@ -456,7 +483,14 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       {notice && <p className="document-notice muted" role="status">{notice}</p>}
       <section className="document-section" aria-label="Rincian dokumen">
         {editing ? <>
-          <DocTabs fields={fields} values={header} onChange={setHeader}
+          <DocTabs fields={fields} values={header} onChange={(next) => setHeader({
+            ...next,
+            ...(next.branchId !== header.branchId ? { warehouseId: "", bankAccountId: "", fromBankAccountId: "", toBankAccountId: "", poId: "" } : {}),
+            ...(next.vendorId !== header.vendorId ? { poId: "" } : {}),
+            ...(next.bankAccountId !== header.bankAccountId ? { offsetAccountId: "" } : {}),
+            ...(next.fromBranchId !== header.fromBranchId ? { fromWarehouseId: "" } : {}),
+            ...(next.toBranchId !== header.toBranchId ? { toWarehouseId: "" } : {}),
+          })}
             decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}>
           {showLines && <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="data-table">
@@ -584,7 +618,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       onSave={async (values) => { await runAction(values); }} />}
     {inspectOpen && doc && <DocumentForm title="Inspeksi barang masuk" description="Putuskan lulus atau tolak untuk baris yang menunggu inspeksi." submitLabel="Simpan inspeksi"
       fields={[
-        { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+        { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: today() },
         { name: "decision", label: "Keputusan", kind: "select", required: true, value: "lulus", options: [{ value: "lulus", label: "Lulus (pindah ke gudang tujuan)" }, { value: "tolak", label: "Tolak (keluarkan stok)" }] },
         reasonField(true),
       ]}
@@ -595,7 +629,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
           method: "POST",
           body: JSON.stringify({
             version: Number(doc.version ?? 1),
-            postingDate: String(values.postingDate ?? new Date().toISOString().slice(0, 10)),
+            postingDate: String(values.postingDate ?? today()),
             lines: pending.map((l) => ({ lineId: String(l.id), decision: String(values.decision ?? "lulus"), reason: String(values.reason ?? "") })),
           }),
         });

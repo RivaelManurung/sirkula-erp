@@ -1,5 +1,6 @@
 "use client";
 
+import { currentMonthStart, showDate, today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
@@ -10,7 +11,7 @@ import { DocumentForm } from "@/components/document-form";
 import { api, apiAll, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { compareDecimal, formatDecimal, parseSignedIdrAmount, subDecimal } from "@/lib/decimal";
+import { addDecimal, compareDecimal, formatDecimal, parseSignedIdrAmount, subDecimal } from "@/lib/decimal";
 import { parseBankStatementCsv, sha256Hex } from "@/lib/f4";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -49,8 +50,8 @@ export function BankReconciliationScreen({ path }: { path: string }) {
 
   const [bankAccountId, setBankAccountId] = useState("");
   const [branchId, setBranchId] = useState("");
-  const [periodStart, setPeriodStart] = useState(() => new Date().toISOString().slice(0, 8) + "01");
-  const [periodEnd, setPeriodEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [periodStart, setPeriodStart] = useState(() => currentMonthStart());
+  const [periodEnd, setPeriodEnd] = useState(() => today());
   const [openingBalance, setOpeningBalance] = useState("0");
   const [closingBalance, setClosingBalance] = useState("0");
   const [fileName, setFileName] = useState("mutasi-bank.csv");
@@ -142,6 +143,16 @@ export function BankReconciliationScreen({ path }: { path: string }) {
       setProblem("Saldo awal dan akhir harus berupa angka, contoh 1.500.000,00.");
       return;
     }
+    if (!periodStart || !periodEnd || periodStart > periodEnd || parsed.lines.some((line) => line.txDate < periodStart || line.txDate > periodEnd)) {
+      setProblem("Semua tanggal mutasi harus berada dalam periode rekening koran.");
+      return;
+    }
+    const expectedClosing = parsed.lines.reduce((balance, line) => line.direction === "credit"
+      ? addDecimal(balance, line.amount) : subDecimal(balance, line.amount), opening);
+    if (compareDecimal(expectedClosing, closing) !== 0) {
+      setProblem(`Saldo akhir menurut mutasi adalah ${formatDecimal(expectedClosing)}. Periksa saldo awal, saldo akhir, dan arah mutasi.`);
+      return;
+    }
     try {
       const contentHash = await sha256Hex(csvText.trim());
       const res = await api<{ data: Rec }>("/bank-statements/import", {
@@ -198,16 +209,24 @@ export function BankReconciliationScreen({ path }: { path: string }) {
             <input value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} /></label>
           <label className="form-field"><span>Saldo akhir koran</span>
             <input value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} /></label>
-          <label className="form-field"><span>Nama file</span>
-            <input value={fileName} onChange={(e) => setFileName(e.target.value)} /></label>
+          <label className="form-field wide"><span>Berkas CSV *</span>
+            <input type="file" accept=".csv,text/csv" required onChange={async (event) => {
+              const input = event.currentTarget;
+              const file = input.files?.[0];
+              setCsvText("");
+              if (!file) return;
+              try {
+                const text = await file.text();
+                if (input.files?.[0] === file) { setFileName(file.name); setCsvText(text); }
+              } catch {
+                setProblem("Berkas CSV tidak dapat dibaca.");
+              }
+            }} />
+            <span className="form-note">Kolom: tanggal, keterangan, referensi, nominal, arah, saldo. Gunakan tanggal YYYY-MM-DD.</span>
+          </label>
         </div>
-        <label className="form-field" style={{ marginTop: 12, maxWidth: 920 }}>
-          <span>Isi CSV (kolom: txDate,description,reference,amount,direction,runningBalance)</span>
-          <textarea rows={6} value={csvText} onChange={(e) => setCsvText(e.target.value)}
-            placeholder={"tanggal,keterangan,referensi,nominal,arah,saldo\n2026-12-01,Setoran,REF-01,1000000.00,credit,5000000.00"} />
-        </label>
         <div className="inline-actions" style={{ marginTop: 12 }}>
-          <button type="submit" className="button primary">Impor CSV</button>
+          <button type="submit" className="button primary" disabled={!csvText}>Impor CSV</button>
           <button type="button" className="button" onClick={() => setImporting(false)}>Batal</button>
         </div>
       </form>
@@ -286,7 +305,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
                     setCheckedJurnal(next);
                   }} />
                 ) },
-                { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
+                { key: "postingDate", label: "Tanggal", render: (r) => showDate(txt(r, "postingDate", "")) },
                 { key: "entryNumber", label: "No. jurnal", render: (r) => txt(r, "entryNumber") },
                 { key: "memo", label: "Keterangan", render: (r) => txt(r, "memo") },
                 { key: "debit", label: "Debit", numeric: true, render: (r) => formatDecimal(String(r.debit ?? "0")) },

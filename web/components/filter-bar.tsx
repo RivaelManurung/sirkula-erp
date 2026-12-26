@@ -3,11 +3,12 @@
 import { useEffect, useRef } from "react";
 import { ArrowDownUp, ListFilter, X } from "lucide-react";
 import { Select } from "@/components/select";
+import { MonthInput } from "./month-input";
 import { DateInput } from "@/components/date-input";
 
 export type Option = { value: string; label: string };
 /** `server`: nilainya dikirim sebagai query ke API, bukan disaring di peramban. */
-export type Filter = { key: string; label: string; options?: Option[]; advanced?: boolean; server?: boolean };
+export type Filter = { key: string; label: string; options?: Option[]; advanced?: boolean; server?: boolean; month?: boolean };
 
 export function FilterBar({ filters, values, onChange, onClear, sort, onSort }: {
   filters: Filter[]; values: Record<string, string>; onChange: (key: string, value: string) => void;
@@ -27,10 +28,11 @@ export function FilterBar({ filters, values, onChange, onClear, sort, onSort }: 
     return () => window.removeEventListener("keydown", keyboard);
   }, []);
 
-  function field({ key, label, options, advanced }: Filter) {
+  function field({ key, label, options, advanced, month }: Filter) {
     return <label key={key} className="filter-field">
       {advanced && <span>{label}</span>}
-      {options ? <Select aria-label={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)}>
+      {month ? <MonthInput allowEmpty aria-label={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)} />
+        : options ? <Select aria-label={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)}>
         <option value="">{label}</option>
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </Select> : /date$/i.test(key) ? <DateInput aria-label={label.replace(/ \(YYYY-MM-DD\)/, "")} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)} />

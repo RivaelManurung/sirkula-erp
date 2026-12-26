@@ -1,5 +1,6 @@
 "use client";
 
+import { showDate, today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
@@ -125,7 +126,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
   const [branchId, setBranchId] = useState("");
   const [fundId, setFundId] = useState("");
   const [bankAccountId, setBankAccountId] = useState("");
-  const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [postingDate, setPostingDate] = useState(() => today());
   const [countedAmount, setCountedAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<ClaimLine[]>([
@@ -303,7 +304,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
         : <DataTable rows={rows} title="Daftar beban, kas kecil & reimbursement" columns={[
           { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Draft") },
           { key: "kind", label: "Jenis", render: (r) => expenseKindLabels[txt(r, "kind", "")] ?? txt(r, "kind") },
-          { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
+          { key: "postingDate", label: "Tanggal", render: (r) => showDate(txt(r, "postingDate", "")) },
           { key: "branchName", label: "Cabang", render: (r) => branches.find((b) => b.value === r.branchId)?.label ?? txt(r, "branchCode") },
           { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(str(r, "kind") === "petty_cash_count" ? str(r, "countedAmount") || "0" : str(r, "grandTotal") || "0") },
           { key: "status", label: "Status", render: (r) => claimStatus.render ? claimStatus.render(r) : txt(r, "status") },

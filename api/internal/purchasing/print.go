@@ -89,7 +89,16 @@ func (s *Service) PrintVendorBill(ctx context.Context, actor *auth.Actor, id str
 	}
 	lines := []printLine{}
 	for i, l := range b.Lines {
-		lines = append(lines, printLine{No: i + 1, Description: strings.TrimSpace(l.ItemName + " " + l.Description), Qty: l.Qty, Unit: deref(l.UOMID), Price: l.UnitPrice, Total: l.LineTotal})
+		desc := strings.TrimSpace(l.ItemName)
+		if d := strings.TrimSpace(l.Description); d != "" && !strings.EqualFold(d, desc) {
+			if desc == "" {
+				desc = d
+			} else {
+				desc = desc + " - " + d
+			}
+		}
+		unit := s.lookupUOMName(ctx, deref(l.UOMID))
+		lines = append(lines, printLine{No: i + 1, Description: desc, Qty: l.Qty, Unit: unit, Price: l.UnitPrice, Total: l.LineTotal})
 	}
 	d := printDoc{Title: "TAGIHAN PEMASOK", Number: deref(b.Number), DocDate: b.DocDate, PostingDate: b.PostingDate, Party: b.VendorName,
 		Status: b.Status, Notes: deref(b.Notes), Lines: lines, SignLabel: "Disetujui oleh",
@@ -141,7 +150,7 @@ func (s *Service) PrintPurchaseReturn(ctx context.Context, actor *auth.Actor, id
 	lines := []printLine{}
 	total := "0.00"
 	for i, l := range r.Lines {
-		lines = append(lines, printLine{No: i + 1, Description: l.ItemName, Qty: l.Qty, Unit: l.UOMID, Price: l.UnitCost, Total: l.TotalAmount})
+		lines = append(lines, printLine{No: i + 1, Description: l.ItemName, Qty: l.Qty, Unit: s.lookupUOMName(ctx, l.UOMID), Price: l.UnitCost, Total: l.TotalAmount})
 		total = shared.FormatMoney(mustDec(total).Add(mustDec(l.TotalAmount)).Add(mustDec(l.GrniAmount)))
 	}
 	d := printDoc{Title: "RETUR PEMBELIAN", Number: deref(r.Number), DocDate: r.DocDate, PostingDate: r.PostingDate, Party: r.VendorName,
@@ -243,9 +252,21 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	}
 	b.WriteString(tpl.Footer())
 	b.WriteString(`<div class="sign"><div>Dibuat oleh</div><div>` + html.EscapeString(d.SignLabel) + `</div></div>`)
-	b.WriteString(`<div class="note">Dicetak: ` + time.Now().UTC().Format("2006-01-02 15:04") + ` UTC</div>`)
+	b.WriteString(`<div class="note">Dicetak: ` + shared.FormatWIB(time.Now()) + `</div>`)
 	b.WriteString(`</body></html>`)
 	return b.String(), nil
+}
+
+func (s *Service) lookupUOMName(ctx context.Context, uomID string) string {
+	uomID = strings.TrimSpace(uomID)
+	if uomID == "" {
+		return ""
+	}
+	var name string
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(NULLIF(name, ''), code) FROM uom WHERE id = $1`, uomID).Scan(&name); err == nil && name != "" {
+		return name
+	}
+	return strings.TrimPrefix(strings.ToUpper(uomID), "UOM-")
 }
 
 func orDash(s string) string {

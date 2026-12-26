@@ -81,8 +81,8 @@ var templates = map[string]templateDef{
 	},
 	KindStockOpening: {
 		filename: "template_stock_opening.csv",
-		headers:  []string{"branch_code", "doc_date", "item_sku", "warehouse_code", "uom_code", "qty", "unit_cost"},
-		sample:   []string{"PST", "2026-01-01", "BRG-001", "GDG-PST", "PCS", "10.000000", "25000.000000"},
+		headers:  []string{"branch_code", "doc_date", "item_sku", "warehouse_code", "uom_code", "qty", "unit_cost", "batch_no", "mfg_date", "expiry_date", "serial_no"},
+		sample:   []string{"JKT", "2026-01-01", "BRG-001", "GDG-JKT-UTAMA", "PCS", "10", "25000", "", "", "", ""},
 	},
 	KindFinanceOpening: {
 		filename: "template_finance_opening.csv",

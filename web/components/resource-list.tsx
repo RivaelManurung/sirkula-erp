@@ -39,6 +39,7 @@ export type ListConfig = {
   detailEndpoint?: (row: Row) => string;
   detailHref?: (row: Row) => string;
   wideDetail?: boolean;
+  linkableDetail?: boolean;
   filters?: Filter[];
   searchKeys?: string[];
   paged?: boolean;
@@ -209,6 +210,13 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       if (!controller.signal.aborted) setNotice((error as Error).message);
     }
   }
+
+  const linkedId = config.linkableDetail ? params.get("document") : null;
+  useEffect(() => {
+    if (linkedId) void openDetail({ id: linkedId });
+    // Memuat dokumen yang ditunjuk saat tautan berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedId]);
 
   async function openEdit(factory: () => Edit | Promise<Edit>) {
     if (opening.current) return;

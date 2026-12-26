@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { Select } from "@/components/select";
 import { MonthInput } from "@/components/month-input";
 import { useEffect, useState } from "react";
@@ -23,7 +24,7 @@ function findScreen(path: string) {
 export function EFakturScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const user = useSession();
-  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
+  const [period, setPeriod] = useState(() => today().slice(0, 7));
   const [statusFilter, setStatusFilter] = useState("");
   const [rows, setRows] = useState<Rec[]>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);

@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, Scale, Send, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -204,7 +205,7 @@ export function RfqsScreen({ path }: { path: string }) {
         submitLabel="Simpan RFQ"
         fields={[
           { name: "branchId", label: "Cabang", kind: "select", required: true, value: branches[0]?.id ?? "", options: branches.map((b) => ({ value: b.id, label: b.name })) },
-          { name: "docDate", label: "Tanggal", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          { name: "docDate", label: "Tanggal", kind: "date", required: true, value: today() },
           { name: "itemId", label: "Barang utama", kind: "select", required: true, value: items[0]?.id ?? "", options: itemOptions(items) },
           { name: "uomId", label: "Satuan", kind: "select", value: "", options: [{ value: "", label: "Satuan dasar barang" }, ...uoms.map((u) => ({ value: u.id, label: u.code ? `${u.code} — ${u.name}` : u.name }))] },
           { name: "qty", label: "Qty diminta", kind: "decimal", required: true, value: "10.00" },
@@ -229,7 +230,7 @@ export function RfqsScreen({ path }: { path: string }) {
         submitLabel="Simpan Penawaran"
         fields={[
           { name: "vendorId", label: "Pemasok", kind: "select", required: true, value: quoteVendors[0]?.value ?? "", options: quoteVendors },
-          { name: "quoteDate", label: "Tanggal penawaran", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          { name: "quoteDate", label: "Tanggal penawaran", kind: "date", required: true, value: today() },
           ...(quoteTarget.lines ?? []).map((line) => ({
             name: `price_${line.id}`, label: `Harga satuan ${line.itemName ?? line.sku ?? "barang"} (${formatDecimal(line.qty)} ${line.uomCode ?? ""})`, kind: "decimal" as const, value: "",
           })),

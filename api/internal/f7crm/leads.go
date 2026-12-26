@@ -239,6 +239,23 @@ func (s *Service) SaveLead(ctx context.Context, actor *auth.Actor, id string, in
 	if in.Name == "" {
 		return nil, shared.BadRequest("Nama lead wajib diisi.")
 	}
+	// D-31: validasi dasar format email & telepon bila diisi.
+	if em := strings.TrimSpace(in.Email); em != "" {
+		if !strings.Contains(em, "@") || !strings.Contains(em[strings.Index(em, "@")+1:], ".") {
+			return nil, shared.BadRequest("Format email lead tidak valid.")
+		}
+	}
+	if ph := strings.TrimSpace(in.Phone); ph != "" {
+		digits := 0
+		for _, r := range ph {
+			if r >= '0' && r <= '9' {
+				digits++
+			}
+		}
+		if digits < 6 {
+			return nil, shared.BadRequest("Nomor telepon lead harus memuat minimal 6 digit angka.")
+		}
+	}
 	if in.Status == "" {
 		in.Status = "new"
 	}

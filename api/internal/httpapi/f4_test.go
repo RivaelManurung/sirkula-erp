@@ -300,7 +300,35 @@ func TestPhaseF4_ReadyForOperations(t *testing.T) {
 		}
 		claimID := f4ExtractID(t, w.Body.Bytes())
 
+		// D-12: direct post from draft must be rejected (409).
 		w = doF1Req(t, env.router, http.MethodPost, "/api/expense-claims/"+claimID+"/post", map[string]any{"version": 1}, admin, nil)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("expected 409 posting draft expense claim (D-12), got %d: %s", w.Code, w.Body.String())
+		}
+		// Submit -> pending_approval.
+		w = doF1Req(t, env.router, http.MethodPost, "/api/expense-claims/"+claimID+"/submit", map[string]any{"version": 1}, admin, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("submit expense claim: %d %s", w.Code, w.Body.String())
+		}
+		// Self-approve must be rejected (403).
+		w = doF1Req(t, env.router, http.MethodPost, "/api/expense-claims/"+claimID+"/approve", map[string]any{"version": 2}, admin, nil)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 self-approve expense claim (D-12), got %d: %s", w.Code, w.Body.String())
+		}
+		// Second user approves and posts.
+		w = doF1Req(t, env.router, http.MethodPost, "/api/users", map[string]any{
+			"name": "Approver F4", "email": "approver.f4@sirkula.local", "password": "TestPass123!",
+			"roleIds": []string{"role-finance", "role-pemilik"}, "branchIds": []string{branchJKT},
+		}, admin, nil)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create approver: %d %s", w.Code, w.Body.String())
+		}
+		approver := loginCookie(t, env.router, "approver.f4@sirkula.local", "TestPass123!")
+		w = doF1Req(t, env.router, http.MethodPost, "/api/expense-claims/"+claimID+"/approve", map[string]any{"version": 2}, approver, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("approve expense claim: %d %s", w.Code, w.Body.String())
+		}
+		w = doF1Req(t, env.router, http.MethodPost, "/api/expense-claims/"+claimID+"/post", map[string]any{"version": 3}, approver, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("post expense claim: %d %s", w.Code, w.Body.String())
 		}

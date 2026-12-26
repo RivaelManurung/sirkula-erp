@@ -165,13 +165,13 @@ export function DataTable<T extends { id: string }>({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <tr key={row.id} className={selectable && selected.has(row.id) ? "row-selected" : undefined}>
               {selectable && (
                 <td className="col-check">
                   <input
                     type="checkbox"
-                    aria-label={`Pilih baris ${row.id}`}
+                    aria-label={`Pilih baris ${index + 1}`}
                     checked={selected.has(row.id)}
                     onChange={() => toggleRow(row.id)}
                   />

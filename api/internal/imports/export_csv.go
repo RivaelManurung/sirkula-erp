@@ -19,14 +19,43 @@ func (s *Service) ExportEntityCSV(ctx context.Context, actor *auth.Actor, entity
 		if err := auth.Authorize(actor, "items:export", ""); err != nil {
 			return "", nil, err
 		}
+		// A-30: terapkan filter yang sama dengan daftar barang (q, itemType, categoryId, active).
+		qStr := strings.TrimSpace(params["q"])
+		itemTypeFilter := strings.TrimSpace(params["itemType"])
+		catFilter := strings.TrimSpace(params["categoryId"])
+		activeFilter := strings.TrimSpace(params["active"])
+		where := "WHERE 1=1"
+		args := []any{}
+		idx := 1
+		if qStr != "" {
+			where += fmt.Sprintf(" AND (i.sku ILIKE $%d OR i.name ILIKE $%d)", idx, idx)
+			args = append(args, "%"+qStr+"%")
+			idx++
+		}
+		if itemTypeFilter != "" {
+			where += fmt.Sprintf(" AND i.item_type = $%d", idx)
+			args = append(args, itemTypeFilter)
+			idx++
+		}
+		if catFilter != "" {
+			where += fmt.Sprintf(" AND i.category_id = $%d", idx)
+			args = append(args, catFilter)
+			idx++
+		}
+		if activeFilter == "true" || activeFilter == "false" {
+			where += fmt.Sprintf(" AND i.active = $%d", idx)
+			args = append(args, activeFilter == "true")
+			idx++
+		}
 		rowsDB, err := s.pool.Query(ctx, `
 			SELECT i.sku, i.name, i.item_type, u.code, COALESCE(c.code, ''),
 			       i.has_batch, i.has_serial, i.has_expiry, COALESCE(i.brand, ''), i.active
 			FROM item i
 			JOIN uom u ON u.id = i.base_uom_id
 			LEFT JOIN item_category c ON c.id = i.category_id
+			`+where+`
 			ORDER BY i.sku
-		`)
+		`, args...)
 		if err != nil {
 			return "", nil, shared.Internal("Gagal mengekspor data barang.", err)
 		}

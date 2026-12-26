@@ -1,16 +1,21 @@
 "use client";
 
+import { today } from "@/lib/business-date";
+import Link from "next/link";
+import { chainTypeToHref } from "@/lib/purchasing";
+import { salesChainTypeToHref } from "@/lib/sales";
 import { useSearchParams } from "next/navigation";
 import { Download, Printer } from "lucide-react";
-import { api, apiAll, has, type Named } from "@/lib/api";
+import { api, apiAll, has } from "@/lib/api";
 import { compareDecimal, formatDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
-import { choices, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
+import { choices, dateColumn, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
 import { ResourceList, str, type Action, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { ScreenTabs } from "@/features/admin";
 import { useAll, type AnyRow } from "@/lib/use-all";
 import { CountEntry, ReceiveLines, StockDocLines } from "./stock-lines";
+import { stockEditor } from "./stock-editor";
 import { countLine, countPayload, parseQtyInput, receivePayload, remainingBaseQty, type TransferLine } from "./stock-model";
 
 function findScreen(path: string) {
@@ -18,7 +23,7 @@ function findScreen(path: string) {
 }
 
 const docStatuses = {
-  draft: "Draft",
+  draft: "Draf",
   posted: "Terposting",
   cancelled: "Dibatalkan",
   dispatched: "Dikirim",
@@ -26,9 +31,10 @@ const docStatuses = {
   received: "Diterima penuh",
 };
 
-const linesDetail = (label: string) => ({ key: "lines", label, render: (row: Row) => <StockDocLines lines={row.lines} /> });
+const linesDetail = (label: string) => ({ key: "lines", label, render: (row: Row) => <StockDocLines lines={row.lines} hideCountBaseline={row.isBlind === true && row.status !== "posted"} /> });
 
-const countStatuses = { draft: "Draft", counting: "Sedang dihitung", reviewed: "Sudah ditinjau", posted: "Terposting", cancelled: "Dibatalkan" };
+const countStatuses = { draft: "Draf", posted: "Terposting", cancelled: "Dibatalkan" };
+const basicDocStatuses = { draft: "Draf", posted: "Terposting", cancelled: "Dibatalkan" };
 
 const qualityStatuses = {
   tersedia: "Tersedia",
@@ -106,8 +112,11 @@ export function BatchSerialScreen() {
     endpoint: "/inventory/batches",
     item: "Batch",
     toolbar,
+    // satu batch muncul sekali per gudang, jadi id baris harus gabungan keduanya
+    enrich: async (rows) => rows.map((r) => ({ ...r, batchId: r.id, id: `${r.id}|${str(r, "warehouseId")}` })),
     columns: [
-      ...pairs({ batchNo: "No. batch", itemSku: "SKU", itemName: "Barang", expiryDate: "Kedaluwarsa", mfgDate: "Produksi" }),
+      ...pairs({ batchNo: "No. batch", itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang" }),
+      dateColumn("expiryDate", "Kedaluwarsa"), dateColumn("mfgDate", "Produksi"),
       { key: "qty", label: "Qty", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
       statusColumn("qualityStatus", "Mutu", qualityStatuses, ["tersedia"], ["ditahan"], ["ditolak"]),
     ],
@@ -119,7 +128,7 @@ export function BatchSerialScreen() {
       label: "Ubah status mutu",
       edit: () => ({
         title: `Status mutu — ${str(row, "batchNo")}`,
-        path: `${idPath("/inventory/batches", row)}/quality`,
+        path: `/inventory/batches/${encodeURIComponent(str(row, "batchId"))}/quality`,
         fields: [
           field("qualityStatus", "Status mutu", { kind: "select", required: true, options: choices(qualityStatuses), value: str(row, "qualityStatus") }),
           reason(true),
@@ -129,7 +138,6 @@ export function BatchSerialScreen() {
   }} />;
 }
 
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 
 async function loadTransfer(row: Row) {
   const [{ data }, items] = await Promise.all([
@@ -147,7 +155,7 @@ function stockDocActions(basePath: string, row: Row, canPost: boolean, canCancel
     actions.push({
       label: "Posting",
       edit: () => ({
-        title: `Posting ${str(row, "number") || row.id}`,
+        title: `Posting ${str(row, "number") || "draf stok"}`,
         description: "Saldo stok dan jurnal terkait akan diperbarui dalam satu transaksi.",
         label: "Posting",
         path: `${idPath(basePath, row)}/post`,
@@ -162,7 +170,7 @@ function stockDocActions(basePath: string, row: Row, canPost: boolean, canCancel
     actions.push({
       label: "Batalkan",
       edit: () => ({
-        title: `Batalkan ${str(row, "number") || row.id}`,
+        title: `Batalkan ${str(row, "number") || "draf stok"}`,
         description: "Entri pembalik stok dan jurnal akan dicatat. Alasan wajib diisi.",
         label: "Batalkan dokumen",
         path: `${idPath(basePath, row)}/cancel`,
@@ -185,44 +193,24 @@ export function StockOpeningsScreen() {
   return <ResourceList screen={screen} config={{
     endpoint: "/stock-openings",
     item: "Saldo awal stok",
+    searchKeys: ["number"],
     detailEndpoint: (r) => idPath("/stock-openings", r),
+    linkableDetail: true,
     columns: [
-      ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", notes: "Catatan" }),
+      ...pairs({ number: "Nomor", branchName: "Cabang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"),
       statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", status: "Status", notes: "Catatan" }).concat(linesDetail("Baris stok")),
+    details: [...pairs({ number: "Nomor", branchName: "Cabang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris stok")],
     filters: [
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
-      { key: "status", label: "Semua status", options: choices(docStatuses), server: true },
+      q("Cari nomor dokumen"),
+      { key: "status", label: "Semua status", options: choices(basicDocStatuses), server: true },
     ],
-    create: canCreate ? async () => {
-      const [itemsRes, whRes, uomsRes] = await Promise.all([
-        apiAll<Named>("/items?itemType=stock&active=true"),
-        apiAll<Named>("/warehouses?active=true"),
-        apiAll<Named>("/uoms?active=true"),
-      ]);
-      return {
-        title: "Buat draft saldo awal stok",
-        path: "/stock-openings",
-        fields: [
-          field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
-          field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-          field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data) }),
-          field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data) }),
-          field("uomId", "Satuan", { kind: "select", required: true, options: options(uomsRes.data) }),
-          field("qty", "Qty", { required: true, hint: "Contoh: 10 atau 12.5" }),
-          field("unitCost", "Biaya satuan", { kind: "decimal", required: true }),
-          field("notes", "Catatan", { kind: "textarea" }),
-        ],
-        mapValues: (v) => ({
-          branchId: v.branchId,
-          postingDate: v.postingDate,
-          notes: v.notes,
-          lines: [{ itemId: v.itemId, warehouseId: v.warehouseId, uomId: v.uomId, qty: v.qty, unitCost: v.unitCost }],
-        }),
-      };
-    } : undefined,
-    actions: (row) => stockDocActions("/stock-openings", row, canPost, canCancel),
+    create: canCreate ? () => stockEditor("opening", "/stock-openings", user) : undefined,
+    actions: (row) => [
+      ...(canCreate && row.status === "draft" ? [{ label: "Ubah draf", edit: () => stockEditor("opening", "/stock-openings", user, row) }] : []),
+      ...stockDocActions("/stock-openings", row, canPost, canCancel),
+    ],
   }} />;
 }
 
@@ -232,91 +220,53 @@ export function StockAdjustmentsScreen() {
   const canPost = has(user, "inventory:post");
   const canCancel = has(user, "inventory:cancel");
   const screen = findScreen("/persediaan/penyesuaian");
-  const active = useSearchParams().get("bagian") === "nilai" ? "nilai" : "qty";
+  const canCost = has(user, "costing:view");
+  const active = useSearchParams().get("bagian") === "nilai" && canCost ? "nilai" : "qty";
   const toolbar = <ScreenTabs path={screen.path} active={active} tabs={[
     { value: "qty", label: "Penyesuaian qty (INV-04)" },
-    { value: "nilai", label: "Penyesuaian nilai (INV-21)" },
+    ...(canCost ? [{ value: "nilai", label: "Penyesuaian nilai (INV-21)" }] : []),
   ]} />;
 
   if (active === "nilai") {
     return <ResourceList key="nilai" screen={screen} config={{
       endpoint: "/stock-value-adjustments",
       item: "Penyesuaian nilai stok",
+    searchKeys: ["number"],
       toolbar,
       detailEndpoint: (r) => idPath("/stock-value-adjustments", r),
+    linkableDetail: true,
       columns: [
-        ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan" }),
+        ...pairs({ number: "Nomor", branchName: "Cabang", reason: "Alasan" }), dateColumn("postingDate", "Tanggal posting"),
         statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
       ],
-      details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan", status: "Status" }).concat(linesDetail("Baris penyesuaian")),
+      details: [...pairs({ number: "Nomor", branchName: "Cabang", reason: "Alasan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris penyesuaian")],
       filters: [{ key: "branchId", label: "Semua cabang", options: options(user.branches), server: true }],
-      create: canCreate ? async () => {
-        const [itemsRes, whRes] = await Promise.all([
-          apiAll<Named>("/items?itemType=stock&active=true"),
-          apiAll<Named>("/warehouses?active=true"),
-        ]);
-        return {
-          title: "Buat penyesuaian nilai stok",
-          path: "/stock-value-adjustments",
-          fields: [
-            field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
-            field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-            field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data) }),
-            field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data) }),
-            field("valueDelta", "Selisih nilai (bisa negatif, mis. -5000.00)", { required: true }),
-            reason(true),
-          ],
-          mapValues: (v) => ({
-            branchId: v.branchId,
-            postingDate: v.postingDate,
-            reason: v.reason,
-            lines: [{ itemId: v.itemId, warehouseId: v.warehouseId, valueDelta: v.valueDelta }],
-          }),
-        };
-      } : undefined,
-      actions: (row) => stockDocActions("/stock-value-adjustments", row, canPost, canCancel),
+      create: canCreate ? () => stockEditor("value", "/stock-value-adjustments", user) : undefined,
+      actions: (row) => [
+        ...(canCreate && row.status === "draft" ? [{ label: "Ubah draf", edit: () => stockEditor("value", "/stock-value-adjustments", user, row) }] : []),
+        ...stockDocActions("/stock-value-adjustments", row, canPost, canCancel),
+      ],
     }} />;
   }
 
   return <ResourceList key="qty" screen={screen} config={{
     endpoint: "/stock-adjustments",
     item: "Penyesuaian stok",
+    searchKeys: ["number"],
     toolbar,
     detailEndpoint: (r) => idPath("/stock-adjustments", r),
+    linkableDetail: true,
     columns: [
-      ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan" }),
+      ...pairs({ number: "Nomor", branchName: "Cabang", reason: "Alasan" }), dateColumn("postingDate", "Tanggal posting"),
       statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan", status: "Status" }).concat(linesDetail("Baris penyesuaian")),
-    filters: [{ key: "branchId", label: "Semua cabang", options: options(user.branches), server: true }],
-    create: canCreate ? async () => {
-      const [itemsRes, whRes, uomsRes] = await Promise.all([
-        apiAll<Named>("/items?itemType=stock&active=true"),
-        apiAll<Named>("/warehouses?active=true"),
-        apiAll<Named>("/uoms?active=true"),
-      ]);
-      return {
-        title: "Buat penyesuaian qty stok",
-        path: "/stock-adjustments",
-        fields: [
-          field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
-          field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-          field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data) }),
-          field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data) }),
-          field("uomId", "Satuan", { kind: "select", required: true, options: options(uomsRes.data) }),
-          field("qtyDelta", "Perubahan qty (mis. -2 atau 5)", { required: true }),
-          field("unitCost", "Biaya satuan (opsional saat masuk)", { kind: "decimal" }),
-          reason(true),
-        ],
-        mapValues: (v) => ({
-          branchId: v.branchId,
-          postingDate: v.postingDate,
-          reason: v.reason,
-          lines: [{ itemId: v.itemId, warehouseId: v.warehouseId, uomId: v.uomId, qtyDelta: v.qtyDelta, ...(v.unitCost ? { unitCost: v.unitCost } : {}) }],
-        }),
-      };
-    } : undefined,
-    actions: (row) => stockDocActions("/stock-adjustments", row, canPost, canCancel),
+    details: [...pairs({ number: "Nomor", branchName: "Cabang", reason: "Alasan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris penyesuaian")],
+    filters: [q("Cari nomor dokumen"), { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true }],
+    create: canCreate ? () => stockEditor("adjustment", "/stock-adjustments", user) : undefined,
+    actions: (row) => [
+      ...(canCreate && row.status === "draft" ? [{ label: "Ubah draf", edit: () => stockEditor("adjustment", "/stock-adjustments", user, row) }] : []),
+      ...stockDocActions("/stock-adjustments", row, canPost, canCancel),
+    ],
   }} />;
 }
 
@@ -325,15 +275,18 @@ export function StockTransfersScreen() {
   const canPost = has(user, "inventory:post");
   const canCancel = has(user, "inventory:cancel");
   const screen = findScreen("/persediaan/transfer");
+  const canCreate = has(user, "inventory:create");
   return <ResourceList screen={screen} config={{
     endpoint: "/stock-transfers",
     item: "Transfer stok",
+    create: canCreate ? () => stockEditor("transfer", "/stock-transfers", user) : undefined,
     detailEndpoint: (r) => idPath("/stock-transfers", r),
+    linkableDetail: true,
     columns: [
-      ...pairs({ number: "Nomor", fromWarehouseCode: "Asal", toWarehouseCode: "Tujuan", postingDate: "Tanggal" }),
+      ...pairs({ number: "Nomor", fromWarehouseCode: "Asal", toWarehouseCode: "Tujuan" }), dateColumn("postingDate", "Tanggal"),
       statusColumn("status", "Status", docStatuses, ["received", "posted"], ["draft", "dispatched", "partially_received"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", fromWarehouseCode: "Gudang asal", toWarehouseCode: "Gudang tujuan", postingDate: "Tanggal", status: "Status" }).concat(linesDetail("Baris transfer")),
+    details: [...pairs({ number: "Nomor", fromWarehouseCode: "Gudang asal", toWarehouseCode: "Gudang tujuan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris transfer")],
     filters: [
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
       { key: "status", label: "Semua status", options: choices(docStatuses), server: true },
@@ -342,11 +295,12 @@ export function StockTransfersScreen() {
       const status = str(row, "status");
       const version = row.version;
       const list: Action[] = [];
+      if (status === "draft" && canCreate) list.push({ label: "Ubah draf", edit: () => stockEditor("transfer", "/stock-transfers", user, row) });
       if (status === "draft" && canPost) {
         list.push({
           label: "Kirim ke transit",
           edit: () => ({
-            title: `Kirim transfer ${str(row, "number") || row.id}`,
+            title: `Kirim transfer ${str(row, "number") || "draf stok"}`,
             description: "Stok akan berkurang dari gudang asal dan masuk gudang transit cabang tujuan.",
             label: "Kirim",
             path: `${idPath("/stock-transfers", row)}/dispatch`,
@@ -411,7 +365,7 @@ export function StockTransfersScreen() {
         list.push({
           label: "Batalkan",
           edit: () => ({
-            title: `Batalkan transfer ${str(row, "number") || row.id}`,
+            title: `Batalkan transfer ${str(row, "number") || "draf stok"}`,
             path: `${idPath("/stock-transfers", row)}/cancel`,
             idempotent: true, versioned: true, extra: { version }, fields: [reason(true)],
           }),
@@ -430,10 +384,10 @@ const countDocFields = (row?: Record<string, unknown>) => [
 
 async function countLookups() {
   const [items, warehouses] = await Promise.all([
-    apiAll<AnyRow>("/items?itemType=stock"),
+    apiAll<AnyRow>("/items?itemType=stock&active=true"),
     apiAll<AnyRow>("/warehouses?active=true"),
   ]);
-  return { items: items.data, warehouses: warehouses.data };
+  return { items: items.data, warehouses: warehouses.data.filter((warehouse) => warehouse.active !== false && warehouse.type !== "transit") };
 }
 
 export function StockCountsScreen() {
@@ -445,14 +399,17 @@ export function StockCountsScreen() {
   return <ResourceList screen={screen} config={{
     endpoint: "/stock-counts",
     item: "Stok opname",
+    searchKeys: ["number"],
     detailEndpoint: (r) => idPath("/stock-counts", r),
+    linkableDetail: true,
     columns: [
-      ...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", postingDate: "Tanggal" }),
+      ...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang" }), dateColumn("postingDate", "Tanggal"),
       statusColumn("status", "Status", countStatuses, ["posted"], ["draft", "counting", "reviewed"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", postingDate: "Tanggal", status: "Status", notes: "Catatan" }).concat(linesDetail("Baris hitung")),
+    details: [...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", countStatuses), linesDetail("Baris hitung")],
     filters: [
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
+      q("Cari nomor dokumen"),
       { key: "status", label: "Semua status", options: choices(countStatuses), server: true },
     ],
     create: canCreate ? async () => {
@@ -515,7 +472,21 @@ export function StockCardScreen() {
     endpoint: "/inventory/card",
     item: "Kartu stok",
     columns: [
-      ...pairs({ postingDate: "Tanggal", docNumber: "Dokumen", warehouseCode: "Gudang", itemSku: "SKU" }),
+      dateColumn("postingDate", "Tanggal"),
+      { key: "docNumber", label: "Dokumen", render: (row: Row) => {
+        const id = encodeURIComponent(str(row, "sourceId"));
+        const type = str(row, "sourceType").replace(/_(CANCEL|INSPECT)$/, "").toUpperCase();
+        const routes: Record<string, string> = {
+          STOCK_OPENING: "/persediaan/saldo-awal", STOCK_ADJUSTMENT: "/persediaan/penyesuaian",
+          STOCK_TRANSFER: "/persediaan/transfer", STOCK_COUNT: "/persediaan/opname",
+        };
+        const number = str(row, "docNumber");
+        const href = id && (routes[type] ? `${routes[type]}?document=${id}` :
+          chainTypeToHref(type.toLowerCase(), str(row, "sourceId")) || salesChainTypeToHref(type.toLowerCase(), str(row, "sourceId")));
+        return number && href ? <Link href={href}>{number}</Link> : number || "—";
+      } },
+      ...pairs({ warehouseCode: "Gudang", itemSku: "SKU" }),
+      { key: "runningQty", label: "Saldo", numeric: true, render: (r: Row) => formatDecimal(str(r, "runningQty") || "0") },
       { key: "qtyDelta", label: "Mutasi qty", numeric: true, render: (r: Row) => formatDecimal(str(r, "qtyDelta") || "0") },
       ...(canCost ? [
         { key: "unitCost", label: "Biaya satuan", numeric: true, render: (r: Row) => r.unitCost !== undefined ? formatDecimal(str(r, "unitCost")) : "—" },

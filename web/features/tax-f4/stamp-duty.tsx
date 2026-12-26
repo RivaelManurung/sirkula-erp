@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
 import { useState } from "react";
@@ -18,7 +19,7 @@ export function StampDutyScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const [amount, setAmount] = useState("5.000.000");
   const [docType, setDocType] = useState("sales_invoice");
-  const [referenceDate, setReferenceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [referenceDate, setReferenceDate] = useState(() => today());
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [problem, setProblem] = useState("");
 

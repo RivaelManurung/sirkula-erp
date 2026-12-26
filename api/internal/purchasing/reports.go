@@ -40,7 +40,7 @@ func (s *Service) APAgingReport(ctx context.Context, actor *auth.Actor, asOf, br
 		return nil, err
 	}
 	if asOf == "" {
-		asOf = time.Now().UTC().Format("2006-01-02")
+		asOf = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(asOf) {
 		return nil, shared.BadRequest("Tanggal laporan tidak valid.")
@@ -51,11 +51,12 @@ func (s *Service) APAgingReport(ctx context.Context, actor *auth.Actor, asOf, br
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.id, COALESCE(b.number, ''), b.vendor_bill_no, COALESCE(b.due_date::text, b.posting_date::text), b.vendor_id,
 			COALESCE(p.name, ''), b.branch_id,
-			(b.amount_payable - COALESCE((SELECT sum(o.amount) FROM open_item_entry o
-				WHERE o.kind = 'payable' AND o.target_type = 'vendor_bill' AND o.target_id = b.id), 0))::text
+			COALESCE((SELECT sum(o.amount) FROM open_item_entry o
+				WHERE o.kind = 'payable' AND o.target_type = 'vendor_bill' AND o.target_id = b.id
+				  AND o.posting_date <= $2::date), 0)::text
 		FROM vendor_bill b LEFT JOIN party p ON p.id = b.vendor_id
-		WHERE b.status = 'posted' AND ($1 = '' OR b.branch_id = $1)
-		ORDER BY b.vendor_id, b.due_date, b.id`, branchID)
+		WHERE b.status = 'posted' AND b.posting_date <= $2::date AND ($1 = '' OR b.branch_id = $1)
+		ORDER BY b.vendor_id, b.due_date, b.id`, branchID, asOf)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca laporan aging utang.", err)
 	}

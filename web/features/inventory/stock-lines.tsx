@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { apiAll } from "@/lib/api";
+import { showDate } from "@/lib/business-date";
+import { useSession } from "@/components/session";
+import { apiAll, has } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
 import { useAll, type AnyRow } from "@/lib/use-all";
 import { Select } from "@/components/select";
@@ -22,13 +24,18 @@ const lineColumns: [string, string, boolean?][] = [
 ];
 
 /** Baris dokumen stok pada rincian, dengan nama barang, gudang, dan satuan. */
-export function StockDocLines({ lines }: { lines: unknown }) {
+export function StockDocLines({ lines, hideCountBaseline }: { lines: unknown; hideCountBaseline?: boolean }) {
+  const canCost = has(useSession(), "costing:view");
   const items = byId(useAll("/items"));
   const uoms = byId(useAll("/uoms"));
   const warehouses = byId(useAll("/warehouses"));
   if (!Array.isArray(lines) || !lines.length) return <>—</>;
   const rows = lines as AnyRow[];
-  const columns = lineColumns.filter(([key]) => rows.some((row) => text(row, key)));
+  const columns = lineColumns.filter(([key]) => {
+    if (!canCost && ["unitCost", "totalValue", "valueDelta"].includes(key)) return false;
+    if (hideCountBaseline && ["systemBaseQty", "diffBaseQty"].includes(key)) return false;
+    return rows.some((row) => text(row, key));
+  });
   const hasWarehouse = rows.some((row) => row.warehouseId);
   return <div className="table-region"><table aria-label="Baris dokumen">
     <thead><tr><th>Barang</th>{hasWarehouse && <th>Gudang</th>}<th>Satuan</th>
@@ -38,7 +45,7 @@ export function StockDocLines({ lines }: { lines: unknown }) {
       {hasWarehouse && <td>{text(warehouses.get(text(row, "warehouseId")), "code") || "—"}</td>}
       <td>{text(uoms.get(text(row, "uomId")), "code") || "—"}</td>
       {columns.map(([key, , numeric]) => <td key={key} className={numeric ? "numeric" : undefined}>
-        {text(row, key) ? numeric ? formatDecimal(text(row, key)) : text(row, key) : "—"}
+        {text(row, key) ? numeric ? formatDecimal(text(row, key)) : key === "expiryDate" ? showDate(text(row, key)) : text(row, key) : "—"}
       </td>)}
     </tr>)}</tbody>
   </table></div>;

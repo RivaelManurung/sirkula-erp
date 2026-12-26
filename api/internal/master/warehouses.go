@@ -49,6 +49,7 @@ type CreateWarehouseInput struct {
 }
 
 type UpdateWarehouseInput struct {
+	BranchID       *string `json:"branchId"`
 	Name           *string `json:"name"`
 	Type           *string `json:"type"`
 	StockAccountID *string `json:"stockAccountId"`
@@ -208,6 +209,9 @@ func (s *Service) UpdateWarehouse(ctx context.Context, actor *auth.Actor, id str
 	if err := auth.AuthorizeAny(actor, []string{"inventory:create", "admin_settings:create"}, before.BranchID); err != nil {
 		return nil, err
 	}
+	if in.BranchID != nil && strings.TrimSpace(*in.BranchID) != "" && strings.TrimSpace(*in.BranchID) != before.BranchID {
+		return nil, shared.BadRequest("Cabang gudang tidak dapat diubah.")
+	}
 
 	name := before.Name
 	if in.Name != nil {
@@ -232,6 +236,22 @@ func (s *Service) UpdateWarehouse(ctx context.Context, actor *auth.Actor, id str
 	active := before.Active
 	if in.Active != nil {
 		active = *in.Active
+	}
+
+	// A-12: tolak menonaktifkan atau mengubah tipe gudang bila masih berisi saldo/reservasi.
+	if (before.Active && !active) || whType != before.Type {
+		var hasStock bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM stock_balance
+				WHERE warehouse_id = $1 AND (qty <> 0 OR reserved_qty <> 0)
+			)
+		`, id).Scan(&hasStock); err != nil {
+			return nil, shared.Internal("Gagal memeriksa saldo gudang.", err)
+		}
+		if hasStock {
+			return nil, shared.Conflict("Gudang masih memiliki saldo stok atau reservasi aktif dan tidak dapat dinonaktifkan atau diubah tipenya.")
+		}
 	}
 
 	if whType == "transit" && active && (before.Type != "transit" || !before.Active) {

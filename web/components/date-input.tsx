@@ -2,17 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Calendar, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { today } from "@/lib/business-date";
 import { usePopover } from "./use-popover";
 
 const monthName = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
 const display = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 
 const iso = (date: Date) => date.toISOString().slice(0, 10);
-
-function today() {
-  const now = new Date();
-  return iso(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
-}
 
 function parse(value: string) {
   const date = new Date(`${value}T00:00:00Z`);

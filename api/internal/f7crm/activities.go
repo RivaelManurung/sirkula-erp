@@ -72,7 +72,7 @@ func (s *Service) ListActivities(ctx context.Context, actor *auth.Actor, branchI
 	if err != nil {
 		return nil, err
 	}
-	now := "CURRENT_DATE"
+	now := shared.TodaySQL
 	switch due {
 	case "":
 	case "overdue", "reminder":

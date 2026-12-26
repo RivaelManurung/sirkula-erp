@@ -667,6 +667,10 @@ func (s *Service) CreateParty(ctx context.Context, actor *auth.Actor, in CreateP
 	if !in.IsCustomer && !in.IsSupplier {
 		return nil, shared.BadRequest("Kontak harus berupa pelanggan (isCustomer) dan/atau pemasok (isSupplier).")
 	}
+	// A-20: validasi digit NPWP (15/16), NIK (16), NITKU (22) bila diisi.
+	if err := validatePartyTaxIDs(in.NPWP, in.NIK, in.NITKU); err != nil {
+		return nil, err
+	}
 	limitStr := "0.00"
 	if strings.TrimSpace(in.CreditLimit) != "" {
 		l, err := shared.ParseMoney(in.CreditLimit)
@@ -822,6 +826,9 @@ func (s *Service) UpdateParty(ctx context.Context, actor *auth.Actor, id string,
 	if in.NITKU != nil {
 		nitku = trimPtr(in.NITKU)
 	}
+	if err := validatePartyTaxIDs(npwp, nik, nitku); err != nil {
+		return nil, err
+	}
 	taxCategory := before.TaxCategory
 	if in.TaxCategory != nil {
 		taxCategory = trimPtr(in.TaxCategory)
@@ -926,4 +933,41 @@ func (s *Service) ExportPartiesCSV(ctx context.Context, actor *auth.Actor, f Par
 		return nil, shared.Internal("Gagal membentuk CSV kontak.", err)
 	}
 	return b, nil
+}
+
+// validatePartyTaxIDs validates Indonesian NPWP (15/16 digits), NIK (16 digits), and NITKU (22 digits) (A-20).
+func validatePartyTaxIDs(npwp, nik, nitku *string) error {
+	digitsOnly := func(s string) (int, bool) {
+		n := 0
+		for _, r := range s {
+			switch {
+			case r >= '0' && r <= '9':
+				n++
+			case r == '.' || r == '-' || r == ' ':
+				// allowed formatting separators
+			default:
+				return 0, false
+			}
+		}
+		return n, true
+	}
+	if npwp != nil && *npwp != "" {
+		n, ok := digitsOnly(*npwp)
+		if !ok || (n != 15 && n != 16) {
+			return shared.BadRequest("NPWP harus terdiri dari 15 atau 16 digit angka.")
+		}
+	}
+	if nik != nil && *nik != "" {
+		n, ok := digitsOnly(*nik)
+		if !ok || n != 16 {
+			return shared.BadRequest("NIK harus terdiri dari 16 digit angka.")
+		}
+	}
+	if nitku != nil && *nitku != "" {
+		n, ok := digitsOnly(*nitku)
+		if !ok || n != 22 {
+			return shared.BadRequest("NITKU harus terdiri dari 22 digit angka.")
+		}
+	}
+	return nil
 }

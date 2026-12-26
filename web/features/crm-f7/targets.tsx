@@ -1,5 +1,6 @@
 "use client";
 
+import { showDate } from "@/lib/business-date";
 import { useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Target as TargetIcon } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -45,8 +46,8 @@ export function SalesTargetsScreen({ path }: { path: string }) {
       : <DataTable rows={rows} title="Target dan komisi" columns={[
         { key: "userName", label: "Sales", render: (r) => r.userName },
         { key: "branchName", label: "Cabang", render: (r) => r.branchName },
-        { key: "periodStart", label: "Mulai", render: (r) => r.periodStart },
-        { key: "periodEnd", label: "Sampai", render: (r) => r.periodEnd },
+        { key: "periodStart", label: "Mulai", render: (r) => showDate(r.periodStart) },
+        { key: "periodEnd", label: "Sampai", render: (r) => showDate(r.periodEnd) },
         { key: "targetAmount", label: "Target", numeric: true, render: (r) => formatDecimal(r.targetAmount) },
         { key: "paidBaseAmount", label: "Faktur lunas", numeric: true, render: (r) => formatDecimal(r.paidBaseAmount) },
         { key: "achievementPercent", label: "Capaian (%)", numeric: true, render: (r) => formatDecimal(r.achievementPercent) },
@@ -65,7 +66,7 @@ export function SalesTargetsScreen({ path }: { path: string }) {
       {invoices.length > 0 && <DataTable rows={invoices} title="Faktur lunas" columns={[
         { key: "docNumber", label: "Nomor", render: (r) => r.docNumber },
         { key: "customerName", label: "Pelanggan", render: (r) => r.customerName },
-        { key: "paidDate", label: "Tanggal lunas", render: (r) => r.paidDate },
+        { key: "paidDate", label: "Tanggal lunas", render: (r) => showDate(r.paidDate) },
         { key: "baseAmount", label: "Dasar komisi", numeric: true, sum: true, render: (r) => formatDecimal(r.baseAmount) },
       ]} />}
     </>}

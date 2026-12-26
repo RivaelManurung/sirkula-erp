@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { formatDecimal } from "@/lib/decimal";
 import { DateInput } from "./date-input";
 import type { Field } from "./document-form";
 import { Select } from "./select";
@@ -8,17 +9,21 @@ import { Select } from "./select";
 type Values = Record<string, string>;
 
 const terms = /term|syarat/i;
-const extra = /note|reason|override|address|salesperson|salesUser|salesId|memo/i;
+const extra = new Set([
+  "note", "notes", "reason", "memo", "overrideReason", "overrideCreditReason", "overrideDiscountReason",
+  "overridePriceReason", "billingAddressId", "shippingAddressId", "salespersonId", "salesUserId", "salesId",
+]);
 
 function tabOf(field: Field) {
   if (field.required) return "main";
   if (terms.test(field.name)) return "terms";
-  return extra.test(field.name) ? "extra" : "main";
+  return extra.has(field.name) ? "extra" : "main";
 }
 
 /** Isian kepala dokumen bertab; children (tabel baris) tampil di tab Rincian. */
-export function DocTabs({ fields, values, onChange, decimal, children }: {
+export function DocTabs({ fields, values, onChange, decimal, children, readOnly }: {
   fields: Field[];
+  readOnly?: boolean;
   values: Values;
   onChange: (next: Values) => void;
   decimal: (value: string, set: (next: string) => void, label: string) => ReactNode;
@@ -30,6 +35,12 @@ export function DocTabs({ fields, values, onChange, decimal, children }: {
 
   function input(field: Field) {
     const value = values[field.name] ?? "";
+    if (readOnly) {
+      const label = field.kind === "select" ? field.options?.find((option) => option.value === value)?.label
+        : field.kind === "check" ? (value === "true" ? "Ya" : "Tidak")
+          : field.kind === "decimal" ? formatDecimal(value) : value;
+      return <div key={field.name} className="form-field"><span>{field.label}</span><strong>{label || "—"}</strong></div>;
+    }
     const set = (next: string) => onChange({ ...values, [field.name]: next });
     if (field.kind === "check") return <label key={field.name} className="form-field form-check">
       <input type="checkbox" checked={value === "true"} onChange={(event) => set(event.target.checked ? "true" : "false")} />

@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"net/mail"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -581,10 +584,14 @@ func checkRolesGrantable(ctx context.Context, q rowsQuerier, actor *auth.Actor, 
 	}
 	defer rows.Close()
 	privileged, missing := map[string]bool{}, map[string]bool{}
+	actorIsOwner := slices.ContainsFunc(actor.Roles, func(r auth.RoleRef) bool { return r.Code == "pemilik" })
 	for rows.Next() {
 		var id, code, res, act string
 		if err := rows.Scan(&id, &code, &res, &act); err != nil {
 			return shared.Internal("Gagal memeriksa izin peran.", err)
+		}
+		if (code == "akuntan" || code == "keuangan" || code == "finance") && !actorIsOwner {
+			return shared.Forbidden("Hanya peran pemilik yang boleh mengelola akun keuangan atau akuntan.")
 		}
 		if code == "pemilik" || isAdminPermission(res, act) {
 			privileged[id] = true
@@ -1050,6 +1057,75 @@ type CreateUserInput struct {
 	Reason    string   `json:"reason"`
 }
 
+func isValidEmail(email string) bool {
+	if email == "" || strings.ContainsAny(email, " \t\n\r") {
+		return false
+	}
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email {
+		return false
+	}
+	parts := strings.Split(email, "@")
+	if len(parts) != 2 || parts[0] == "" || !strings.Contains(parts[1], ".") {
+		return false
+	}
+	return true
+}
+
+func validatePasswordPolicyTx(ctx context.Context, tx pgx.Tx, password string) error {
+	minLen := 8
+	requireUpper := false
+	requireDigit := false
+
+	rows, err := tx.Query(ctx, `SELECT key, value #>> '{}' FROM system_setting WHERE key IN ('password_min_length', 'password_require_upper', 'password_require_digit')`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var k, v string
+			if err := rows.Scan(&k, &v); err == nil {
+				switch k {
+				case "password_min_length":
+					if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 8 {
+						minLen = n
+					}
+				case "password_require_upper":
+					requireUpper = strings.EqualFold(strings.TrimSpace(v), "true")
+				case "password_require_digit":
+					requireDigit = strings.EqualFold(strings.TrimSpace(v), "true")
+				}
+			}
+		}
+	}
+	if len([]rune(password)) < minLen {
+		return shared.BadRequest(fmt.Sprintf("Kata sandi minimal %d karakter.", minLen))
+	}
+	if requireUpper {
+		hasUpper := false
+		for _, r := range password {
+			if unicode.IsUpper(r) {
+				hasUpper = true
+				break
+			}
+		}
+		if !hasUpper {
+			return shared.BadRequest("Kata sandi harus mengandung minimal satu huruf kapital.")
+		}
+	}
+	if requireDigit {
+		hasDigit := false
+		for _, r := range password {
+			if unicode.IsDigit(r) {
+				hasDigit = true
+				break
+			}
+		}
+		if !hasDigit {
+			return shared.BadRequest("Kata sandi harus mengandung minimal satu angka.")
+		}
+	}
+	return nil
+}
+
 func (s *Service) CreateUser(ctx context.Context, actor *auth.Actor, in CreateUserInput, meta AuditMeta) (*UserDTO, []auth.RiskyPermissionPair, error) {
 	if err := auth.Authorize(actor, "admin_settings:create", ""); err != nil {
 		return nil, nil, err
@@ -1058,6 +1134,9 @@ func (s *Service) CreateUser(ctx context.Context, actor *auth.Actor, in CreateUs
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	if in.Name == "" || in.Email == "" {
 		return nil, nil, shared.BadRequest("Nama dan email wajib diisi.")
+	}
+	if !isValidEmail(in.Email) {
+		return nil, nil, shared.BadRequest("Format email tidak valid.")
 	}
 	if len(in.RoleIDs) == 0 {
 		return nil, nil, shared.BadRequest("Minimal satu peran wajib dipilih.")
@@ -1070,16 +1149,19 @@ func (s *Service) CreateUser(ctx context.Context, actor *auth.Actor, in CreateUs
 			return nil, nil, shared.Forbidden("Anda tidak memiliki akses ke cabang yang diberikan.")
 		}
 	}
-	hash, err := auth.HashPassword(in.Password)
-	if err != nil {
-		return nil, nil, err
-	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := validatePasswordPolicyTx(ctx, tx, in.Password); err != nil {
+		return nil, nil, err
+	}
+	hash, err := auth.HashPassword(in.Password)
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := checkRolesGrantable(ctx, tx, actor, in.RoleIDs); err != nil {
 		return nil, nil, err
 	}
@@ -1225,6 +1307,9 @@ func (s *Service) UpdateUserAccess(ctx context.Context, actor *auth.Actor, targe
 	if in.Active != nil {
 		newActive = *in.Active
 	}
+	if targetUserID == actor.ID && !newActive {
+		return nil, nil, shared.Forbidden("Anda tidak dapat menonaktifkan akun Anda sendiri.")
+	}
 	if _, err := tx.Exec(ctx, `UPDATE app_user SET active = $2, updated_at = now() WHERE id = $1`, targetUserID, newActive); err != nil {
 		return nil, nil, shared.Internal("Gagal memperbarui status pengguna.", err)
 	}
@@ -1355,6 +1440,20 @@ func (s *Service) UpdateUserAccess(ctx context.Context, actor *auth.Actor, targe
 		map[string]any{"active": newActive, "roleIds": newRoleIDs, "branchIds": newBranchIDs, "warnings": warnings},
 		reason, meta); err != nil {
 		return nil, nil, shared.Internal("Gagal mencatat audit.", err)
+	}
+	// A-04: pastikan selalu ada minimal satu pengguna aktif dengan admin_settings:create.
+	var remainingAdmins int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(DISTINCT u.id)
+		FROM app_user u
+		JOIN user_role ur ON ur.user_id = u.id
+		JOIN role_permission rp ON rp.role_id = ur.role_id
+		WHERE u.active = true AND rp.resource = 'admin_settings' AND rp.action = 'create'
+	`).Scan(&remainingAdmins); err != nil {
+		return nil, nil, shared.Internal("Gagal memeriksa jumlah admin aktif.", err)
+	}
+	if remainingAdmins == 0 {
+		return nil, nil, shared.Conflict("Perubahan ditolak karena tidak akan tersisa pengguna aktif pengelola sistem.")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, nil, shared.Internal("Gagal commit perubahan akses.", err)

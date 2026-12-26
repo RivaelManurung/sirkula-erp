@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
@@ -41,7 +42,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
 
   const [branchId, setBranchId] = useState("");
   const [bankAccountId, setBankAccountId] = useState("");
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => today());
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<{ billId: string; vendorId: string; amount: string }[]>([
     { billId: "", vendorId: "", amount: "" },

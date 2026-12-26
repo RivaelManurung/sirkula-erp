@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, ShieldAlert, Table2 } from "lucide-react";
 import { DateInput } from "@/components/date-input";
@@ -41,8 +42,8 @@ export function PivotScreen({ path }: { path: string }) {
   const allowed = Object.keys(sources).filter((key) => has(user, sources[key].perms));
   const [choice, setChoice] = useState({ source: "", rowDim: "", colDim: "", metric: "" });
   const [range, setRange] = useState(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    return { from: `${today.slice(0, 4)}-01-01`, to: today };
+    const asOf = today();
+    return { from: `${asOf.slice(0, 4)}-01-01`, to: asOf };
   });
   const [branchId, setBranchId] = useState("");
   const [data, setData] = useState<Pivot>();

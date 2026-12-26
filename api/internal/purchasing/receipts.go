@@ -384,12 +384,20 @@ func saveGRLinesTx(ctx context.Context, tx pgx.Tx, receiptID, branchID, warehous
 		}
 		unitCostBase := decimal.Zero
 		if poLine != nil {
-			price, _ := decimal.NewFromString(poLine.UnitPrice)
+			orderedBase, _ := decimal.NewFromString(poLine.Qty)
 			pf, _ := decimal.NewFromString(poLine.ConversionFactor)
 			if pf.IsZero() {
 				pf = decimal.NewFromInt(1)
 			}
-			unitCostBase = price.DivRound(pf, 6)
+			orderedBase = orderedBase.Mul(pf)
+			lineNet, _ := decimal.NewFromString(poLine.LineNet)
+			if orderedBase.IsPositive() && lineNet.IsPositive() {
+				// B-04: gunakan DPP baris PO (setelah diskon baris dan tanpa PPN inclusive yang dapat dikreditkan).
+				unitCostBase = lineNet.DivRound(orderedBase, 6)
+			} else {
+				price, _ := decimal.NewFromString(poLine.UnitPrice)
+				unitCostBase = price.DivRound(pf, 6)
+			}
 			if strings.TrimSpace(in.UnitCost) != "" {
 				uc, err := shared.ParseQty(in.UnitCost)
 				if err != nil || uc.IsNegative() {
@@ -788,7 +796,7 @@ func (s *Service) PostGoodsReceipt(ctx context.Context, actor *auth.Actor, id st
 	for i := range poLines {
 		poByID[poLines[i].ID] = &poLines[i]
 	}
-	postingAt := time.Now().UTC()
+	postingAt := parsePostingAt(g.PostingDate)
 	journalByAccount := map[string]decimal.Decimal{}
 	var journalOrder []string
 	totalValue := decimal.Zero
@@ -866,12 +874,20 @@ func (s *Service) PostGoodsReceipt(ctx context.Context, actor *auth.Actor, id st
 			return nil, shared.Internal("Gagal memperbarui nilai baris penerimaan.", err)
 		}
 		if l.POLineID != nil {
+			// B-02: kunci baris PO dan validasi ulang sisa qty saat posting agar penerimaan paralel/ganda tidak melebihi PO.
+			tag, err := tx.Exec(ctx, `UPDATE purchase_order_line
+				SET qty_received = qty_received + $2::numeric
+				WHERE id = $1 AND qty_received + $2::numeric <= qty * conversion_factor`,
+				*l.POLineID, shared.FormatQty(baseQty))
+			if err != nil {
+				return nil, shared.Internal("Gagal memperbarui qty diterima PO.", err)
+			}
+			if tag.RowsAffected() != 1 {
+				return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": qty diterima melebihi sisa qty PO.")
+			}
 			if pl, ok := poByID[*l.POLineID]; ok {
 				recv, _ := decimal.NewFromString(pl.QtyReceived)
 				recv = recv.Add(baseQty)
-				if _, err := tx.Exec(ctx, `UPDATE purchase_order_line SET qty_received = $2::numeric WHERE id = $1`, pl.ID, shared.FormatQty(recv)); err != nil {
-					return nil, shared.Internal("Gagal memperbarui qty diterima PO.", err)
-				}
 				pl.QtyReceived = shared.FormatQty(recv)
 			}
 		}
@@ -992,7 +1008,7 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 	if err != nil {
 		return nil, err
 	}
-	postingAt := time.Now().UTC()
+	postingAt := parsePostingAt(g.PostingDate)
 	rejectTotal := decimal.Zero
 	for _, dec := range in.Lines {
 		l, ok := lineByID[dec.LineID]
@@ -1187,7 +1203,7 @@ func (s *Service) CancelGoodsReceipt(ctx context.Context, actor *auth.Actor, id 
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, today); err != nil {
 			return nil, err
 		}
-		postingAt := time.Now().UTC()
+		postingAt := parsePostingAt(g.PostingDate)
 		for _, l := range g.Lines {
 			rows, err := tx.Query(ctx, `
 				SELECT item_id, warehouse_id, COALESCE(batch_id, ''), COALESCE(serial_id, ''),

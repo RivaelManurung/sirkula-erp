@@ -622,8 +622,23 @@ func (s *Service) CreateItem(ctx context.Context, actor *auth.Actor, in CreateIt
 		if err != nil {
 			return nil, shared.BadRequest("Format berat tidak valid.")
 		}
+		if w.IsNegative() {
+			return nil, shared.BadRequest("Berat barang tidak boleh negatif.")
+		}
 		ws := shared.FormatQty(w)
 		weightStr = &ws
+	}
+	if in.ShelfLifeDays != nil && *in.ShelfLifeDays < 0 {
+		return nil, shared.BadRequest("Umur simpan tidak boleh negatif.")
+	}
+	if in.LeadTimeDays != nil && *in.LeadTimeDays < 0 {
+		return nil, shared.BadRequest("Lead time tidak boleh negatif.")
+	}
+	if in.WarrantyDays != nil && *in.WarrantyDays < 0 {
+		return nil, shared.BadRequest("Masa garansi tidak boleh negatif.")
+	}
+	if in.MinShelfLifeDays < 0 {
+		return nil, shared.BadRequest("Minimal sisa umur simpan tidak boleh negatif.")
 	}
 	active := true
 	if in.Active != nil {
@@ -766,20 +781,32 @@ func (s *Service) UpdateItem(ctx context.Context, actor *auth.Actor, id string, 
 			if err != nil {
 				return nil, shared.BadRequest("Format berat tidak valid.")
 			}
+			if w.IsNegative() {
+				return nil, shared.BadRequest("Berat barang tidak boleh negatif.")
+			}
 			ws := shared.FormatQty(w)
 			weight = &ws
 		}
 	}
 	shelfLife := before.ShelfLifeDays
 	if in.ShelfLifeDays != nil {
+		if *in.ShelfLifeDays < 0 {
+			return nil, shared.BadRequest("Umur simpan tidak boleh negatif.")
+		}
 		shelfLife = in.ShelfLifeDays
 	}
 	leadTime := before.LeadTimeDays
 	if in.LeadTimeDays != nil {
+		if *in.LeadTimeDays < 0 {
+			return nil, shared.BadRequest("Lead time tidak boleh negatif.")
+		}
 		leadTime = in.LeadTimeDays
 	}
 	warranty := before.WarrantyDays
 	if in.WarrantyDays != nil {
+		if *in.WarrantyDays < 0 {
+			return nil, shared.BadRequest("Masa garansi tidak boleh negatif.")
+		}
 		warranty = in.WarrantyDays
 	}
 	taxCategory := before.TaxCategory

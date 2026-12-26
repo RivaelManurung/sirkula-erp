@@ -362,7 +362,7 @@ func computeCreditExposureTx(ctx context.Context, tx pgx.Tx, customerID, exclude
 
 	// 5. Overdue invoices
 	odArgs := []any{customerID}
-	odCond := "si.customer_id = $1 AND si.status = 'posted' AND si.due_date IS NOT NULL AND si.due_date < CURRENT_DATE"
+	odCond := "si.customer_id = $1 AND si.status = 'posted' AND si.due_date IS NOT NULL AND si.due_date < " + shared.TodaySQL
 	if strings.TrimSpace(branchID) != "" {
 		odArgs = append(odArgs, branchID)
 		odCond += " AND si.branch_id = $2"
@@ -390,7 +390,7 @@ func computeCreditExposureTx(ctx context.Context, tx pgx.Tx, customerID, exclude
 		)
 		SELECT count(*) FILTER (WHERE outstanding > 0),
 		       COALESCE(SUM(outstanding) FILTER (WHERE outstanding > 0), 0)::text,
-		       COALESCE(MAX((CURRENT_DATE - due_date)) FILTER (WHERE outstanding > 0), 0)
+		       COALESCE(MAX((`+shared.TodaySQL+` - due_date)) FILTER (WHERE outstanding > 0), 0)
 		FROM inv_out
 	`, odArgs...).Scan(&overdueCount, &overdueAmtStr, &maxOverdueDays); err != nil {
 		return nil, shared.Internal("Gagal menghitung faktur jatuh tempo.", err)
@@ -830,6 +830,9 @@ func (s *Service) CreateQuotation(ctx context.Context, actor *auth.Actor, in Quo
 		if !validDate(v) {
 			return nil, shared.BadRequest("Format validUntil harus YYYY-MM-DD.")
 		}
+		if v < docDate {
+			return nil, shared.BadRequest("Tanggal berlaku sampai tidak boleh lebih awal dari tanggal dokumen.")
+		}
 		validUntil = &v
 	}
 
@@ -839,6 +842,14 @@ func (s *Service) CreateQuotation(ctx context.Context, actor *auth.Actor, in Quo
 	}
 	defer tx.Rollback(ctx)
 
+	if err := requireCustomerOwnerIfScopedTx(ctx, tx, actor, in.CustomerID); err != nil {
+		return nil, err
+	}
+	for _, ln := range in.Lines {
+		if err := requireWarehouseInBranchTx(ctx, tx, ln.WarehouseID, in.BranchID); err != nil {
+			return nil, err
+		}
+	}
 	comp, err := computeSalesLinesTx(ctx, tx, docDate, in.DocDiscountPercent, in.DocDiscountAmount, in.Lines)
 	if err != nil {
 		return nil, err
@@ -954,6 +965,14 @@ func (s *Service) UpdateQuotation(ctx context.Context, actor *auth.Actor, id str
 	custID := strings.TrimSpace(in.CustomerID)
 	if custID == "" {
 		custID = before.CustomerID
+	}
+	if err := requireCustomerOwnerIfScopedTx(ctx, tx, actor, in.CustomerID); err != nil {
+		return nil, err
+	}
+	for _, ln := range in.Lines {
+		if err := requireWarehouseInBranchTx(ctx, tx, ln.WarehouseID, in.BranchID); err != nil {
+			return nil, err
+		}
 	}
 	comp, err := computeSalesLinesTx(ctx, tx, docDate, in.DocDiscountPercent, in.DocDiscountAmount, in.Lines)
 	if err != nil {
@@ -1622,6 +1641,14 @@ func createSalesOrderTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in Sa
 		}
 		delivDate = &v
 	}
+	if err := requireCustomerOwnerIfScopedTx(ctx, tx, actor, in.CustomerID); err != nil {
+		return nil, err
+	}
+	for _, ln := range in.Lines {
+		if err := requireWarehouseInBranchTx(ctx, tx, ln.WarehouseID, in.BranchID); err != nil {
+			return nil, err
+		}
+	}
 	comp, err := computeSalesLinesTx(ctx, tx, docDate, in.DocDiscountPercent, in.DocDiscountAmount, in.Lines)
 	if err != nil {
 		return nil, err
@@ -1879,6 +1906,14 @@ func (s *Service) UpdateSalesOrder(ctx context.Context, actor *auth.Actor, id st
 	custID := strings.TrimSpace(in.CustomerID)
 	if custID == "" {
 		custID = before.CustomerID
+	}
+	if err := requireCustomerOwnerIfScopedTx(ctx, tx, actor, in.CustomerID); err != nil {
+		return nil, err
+	}
+	for _, ln := range in.Lines {
+		if err := requireWarehouseInBranchTx(ctx, tx, ln.WarehouseID, in.BranchID); err != nil {
+			return nil, err
+		}
 	}
 	comp, err := computeSalesLinesTx(ctx, tx, docDate, in.DocDiscountPercent, in.DocDiscountAmount, in.Lines)
 	if err != nil {
@@ -2439,6 +2474,9 @@ func (s *Service) HoldSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 	if err := requireBranch(actor, so.BranchID); err != nil {
 		return nil, err
 	}
+	if err := requireOwnerIfScoped(actor, ptrStr(so.OwnerID)); err != nil {
+		return nil, err
+	}
 	if version > 0 && so.Version != version {
 		return nil, shared.Conflict("Versi dokumen tidak cocok; silakan muat ulang.")
 	}
@@ -2485,6 +2523,9 @@ func (s *Service) ShortCloseSalesOrder(ctx context.Context, actor *auth.Actor, i
 		return nil, err
 	}
 	if err := requireBranch(actor, so.BranchID); err != nil {
+		return nil, err
+	}
+	if err := requireOwnerIfScoped(actor, ptrStr(so.OwnerID)); err != nil {
 		return nil, err
 	}
 	if so.Status != "posted" {
@@ -2599,6 +2640,9 @@ func (s *Service) ReviseSalesOrderLines(ctx context.Context, actor *auth.Actor, 
 		return nil, err
 	}
 	if err := requireBranch(actor, so.BranchID); err != nil {
+		return nil, err
+	}
+	if err := requireOwnerIfScoped(actor, ptrStr(so.OwnerID)); err != nil {
 		return nil, err
 	}
 	if so.Status != "posted" {
@@ -2740,6 +2784,9 @@ func (s *Service) ReleaseSalesOrderReservations(ctx context.Context, actor *auth
 	if err := requireBranch(actor, so.BranchID); err != nil {
 		return nil, err
 	}
+	if err := requireOwnerIfScoped(actor, ptrStr(so.OwnerID)); err != nil {
+		return nil, err
+	}
 	if in.Version > 0 && so.Version != in.Version {
 		return nil, shared.Conflict("Versi dokumen tidak cocok; silakan muat ulang.")
 	}
@@ -2841,6 +2888,9 @@ func (s *Service) CopySalesOrder(ctx context.Context, actor *auth.Actor, id stri
 		return nil, err
 	}
 	if err := requireBranch(actor, src.BranchID); err != nil {
+		return nil, err
+	}
+	if err := requireOwnerIfScoped(actor, ptrStr(src.OwnerID)); err != nil {
 		return nil, err
 	}
 	lines := make([]SalesLineInput, 0, len(src.Lines))

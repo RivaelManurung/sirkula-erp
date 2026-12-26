@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
+import { showDate } from "@/lib/business-date";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 
@@ -35,6 +36,7 @@ function findScreen(path: string) {
 
 export function ClosingScreen({ path }: { path: string }) {
   const screen = findScreen(path);
+  const [closing, setClosing] = useState<{ row: Rec; kind: "period" | "year" }>();
   const user = useSession();
   const [periods, setPeriods] = useState<Rec[]>();
   const [years, setYears] = useState<Rec[]>();
@@ -64,18 +66,6 @@ export function ClosingScreen({ path }: { path: string }) {
     }
   }
 
-  async function closePeriod(id: string) {
-    setProblem(""); setNotice("");
-    try {
-      await api(`/closing/periods/${encodeURIComponent(id)}/close`, { method: "POST", body: JSON.stringify({ force: false }) });
-      setNotice("Periode berhasil ditutup dan dikunci.");
-      setPeriodChecklist(null);
-      setRevision((v) => v + 1);
-    } catch (e) {
-      setProblem(e instanceof ApiError ? e.message : "Gagal menutup periode.");
-    }
-  }
-
   async function checkYear(id: string) {
     setProblem(""); setNotice("");
     try {
@@ -83,18 +73,6 @@ export function ClosingScreen({ path }: { path: string }) {
       setYearChecklist(r.data);
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa checklist tahun buku.");
-    }
-  }
-
-  async function closeYear(id: string) {
-    setProblem(""); setNotice("");
-    try {
-      await api(`/closing/years/${encodeURIComponent(id)}/close`, { method: "POST", body: JSON.stringify({}) });
-      setNotice("Tahun buku berhasil ditutup beserta jurnal penutup per cabang.");
-      setYearChecklist(null);
-      setRevision((v) => v + 1);
-    } catch (e) {
-      setProblem(e instanceof ApiError ? e.message : "Gagal menutup tahun buku.");
     }
   }
 
@@ -114,12 +92,12 @@ export function ClosingScreen({ path }: { path: string }) {
           : <DataTable rows={periods} title="Periode akuntansi" columns={[
             { key: "code", label: "Kode", render: (r) => txt(r, "code") },
             { key: "name", label: "Nama periode", render: (r) => txt(r, "name") },
-            { key: "startDate", label: "Mulai", render: (r) => txt(r, "startDate") },
-            { key: "endDate", label: "Sampai", render: (r) => txt(r, "endDate") },
+            { key: "startDate", label: "Mulai", render: (r) => showDate(txt(r, "startDate", "")) },
+            { key: "endDate", label: "Sampai", render: (r) => showDate(txt(r, "endDate", "")) },
             { key: "status", label: "Status", render: (r) => <Status tone={r.status === "locked" ? "good" : "warn"}>{r.status === "locked" ? "Terkunci" : "Terbuka"}</Status> },
             { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
               <button type="button" className="button" onClick={() => void checkPeriod(r.id)}>Checklist</button>
-              {r.status !== "locked" && canPost && <button type="button" className="button primary" onClick={() => void closePeriod(r.id)}>Tutup &amp; kunci</button>}
+              {r.status !== "locked" && canPost && <button type="button" className="button primary" onClick={() => setClosing({ row: r, kind: "period" })}>Tutup &amp; kunci</button>}
             </span> },
           ]} />}
 
@@ -133,12 +111,12 @@ export function ClosingScreen({ path }: { path: string }) {
           : <DataTable rows={years} title="Tahun buku" columns={[
             { key: "code", label: "Kode", render: (r) => txt(r, "code") },
             { key: "name", label: "Nama", render: (r) => txt(r, "name") },
-            { key: "startDate", label: "Mulai", render: (r) => txt(r, "startDate") },
-            { key: "endDate", label: "Sampai", render: (r) => txt(r, "endDate") },
+            { key: "startDate", label: "Mulai", render: (r) => showDate(txt(r, "startDate", "")) },
+            { key: "endDate", label: "Sampai", render: (r) => showDate(txt(r, "endDate", "")) },
             { key: "status", label: "Status", render: (r) => <Status tone={r.status === "closed" ? "good" : "warn"}>{r.status === "closed" ? "Ditutup" : "Terbuka"}</Status> },
             { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
               <button type="button" className="button" onClick={() => void checkYear(r.id)}>Checklist</button>
-              {r.status !== "closed" && canPost && <button type="button" className="button primary" onClick={() => void closeYear(r.id)}>Tutup tahun</button>}
+              {r.status !== "closed" && canPost && <button type="button" className="button primary" onClick={() => setClosing({ row: r, kind: "year" })}>Tutup tahun</button>}
               {r.status === "closed" && canCancel && <button type="button" className="button" onClick={() => setReopenYear(r)}>Buka kembali</button>}
             </span> },
           ]} />}
@@ -146,6 +124,26 @@ export function ClosingScreen({ path }: { path: string }) {
       {yearChecklist && <ChecklistResult title="Hasil checklist tahun buku" result={yearChecklist} />}
     </section>
 
+    {closing && <DocumentForm
+      title={`Tutup ${closing.kind === "period" ? "periode" : "tahun buku"} ${txt(closing.row, "name", txt(closing.row, "code"))}`}
+      description={closing.kind === "period"
+        ? "Periode akan dikunci. Transaksi baru pada periode ini akan ditolak."
+        : "Jurnal penutup akan dibuat untuk setiap cabang dan tahun buku akan ditutup."}
+      submitLabel="Konfirmasi penutupan"
+      fields={[{ name: "reason", label: "Alasan penutupan", kind: "textarea", required: true }]}
+      onClose={() => setClosing(undefined)}
+      onSave={async ({ reason }) => {
+        const period = closing.kind === "period";
+        await api(`/closing/${period ? "periods" : "years"}/${encodeURIComponent(closing.row.id)}/close`, {
+          method: "POST", body: JSON.stringify({ reason, ...(period ? { force: false } : {}) }),
+        });
+        setNotice(period ? "Periode berhasil ditutup dan dikunci." : "Tahun buku dan jurnal penutup berhasil disimpan.");
+        if (period) setPeriodChecklist(null);
+        else setYearChecklist(null);
+        setClosing(undefined);
+        setRevision((value) => value + 1);
+      }}
+    />}
     {reopenYear && (
       <DocumentForm
         title="Buka kembali tahun buku"

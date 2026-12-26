@@ -250,7 +250,12 @@ export function FixedAssetsScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat aset tetap…" />
       : rows.length === 0 ? <EmptyState icon={Landmark} title="Belum ada aset tetap" description="Daftarkan aset untuk dikapitalisasi, disusutkan, dipindahkan, atau dilepas." />
         : <DataTable
-            rows={rows}
+            rows={rows.map((asset) => ({
+              ...asset,
+              currentAcquisitionCost: asset.status === "disposed" ? "0" : asset.acquisitionCost,
+              currentAccumulatedDepreciation: asset.status === "disposed" ? "0" : asset.accumulatedDepreciation,
+              currentBookValue: asset.status === "disposed" ? "0" : asset.bookValue,
+            }))}
             title="Register Aset Tetap"
             columns={[
               { key: "code", label: "Kode", render: (r) => r.code },
@@ -259,9 +264,9 @@ export function FixedAssetsScreen({ path }: { path: string }) {
               { key: "branchName", label: "Cabang", render: (r) => r.branchName },
               { key: "location", label: "Lokasi", render: (r) => r.location || "—" },
               { key: "custodianName", label: "Penanggung Jawab", render: (r) => r.custodianName || "—" },
-              { key: "acquisitionCost", label: "Nilai Perolehan", numeric: true, sum: true, render: (r) => formatDecimal(r.acquisitionCost) },
-              { key: "accumulatedDepreciation", label: "Akumulasi Susut", numeric: true, sum: true, render: (r) => formatDecimal(r.accumulatedDepreciation) },
-              { key: "bookValue", label: "Nilai Buku", numeric: true, sum: true, render: (r) => formatDecimal(r.bookValue) },
+              { key: "currentAcquisitionCost", label: "Nilai Perolehan", numeric: true, sum: true, render: (r) => formatDecimal(r.acquisitionCost) },
+              { key: "currentAccumulatedDepreciation", label: "Akumulasi Susut", numeric: true, sum: true, render: (r) => formatDecimal(r.accumulatedDepreciation) },
+              { key: "currentBookValue", label: "Nilai Buku", numeric: true, sum: true, render: (r) => formatDecimal(r.bookValue) },
               { key: "status", label: "Status", render: (r) => {
                 const status = assetStatusLabels[r.status] ?? { label: r.status };
                 return <Status tone={status.tone}>{status.label}</Status>;

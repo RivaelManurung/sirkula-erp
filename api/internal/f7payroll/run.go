@@ -460,6 +460,14 @@ func (s *Service) Act(ctx context.Context, actor *auth.Actor, id, action string,
 				return err
 			}
 			set, args = "status='paid', payment_journal_id=NULLIF($2,''), paid_date=$3, paid_by=$4", append(args, entry, date, actor.ID)
+		case "unpay":
+			if err := r.expect("paid"); err != nil {
+				return err
+			}
+			if _, err := s.unpay(ctx, tx, actor, r, in, meta); err != nil {
+				return err
+			}
+			set = "status='posted', payment_journal_id=NULL, paid_date=NULL, paid_by=NULL"
 		case "reverse":
 			if err := r.expect("posted"); err != nil {
 				return err
@@ -657,6 +665,58 @@ func (s *Service) pay(ctx context.Context, tx pgx.Tx, actor *auth.Actor, r runIn
 		Lines: []accounting.JournalLineInput{signed(payable, r.branchID, t.net, memo), signed(bank, r.branchID, t.net.Neg(), memo)},
 	}, meta)
 	return entry, iso(date), err
+}
+
+// D-11: batalkan pembayaran payroll (jurnal balik bayar) agar run paid dapat dibalik/dikoreksi.
+func (s *Service) unpay(ctx context.Context, tx pgx.Tx, actor *auth.Actor, r runInfo, in ActionInput, meta system.AuditMeta) (string, error) {
+	if strings.TrimSpace(in.Reason) == "" {
+		return "", shared.BadRequest("Alasan pembatalan pembayaran wajib diisi.")
+	}
+	var payJEID *string
+	if err := tx.QueryRow(ctx, `SELECT payment_journal_id FROM payroll_run WHERE id=$1`, r.id).Scan(&payJEID); err != nil {
+		return "", err
+	}
+	if payJEID == nil || strings.TrimSpace(*payJEID) == "" {
+		return "", nil
+	}
+	date := today()
+	if in.Date != "" {
+		var err error
+		if date, err = parseDate(in.Date, "Tanggal batal bayar"); err != nil {
+			return "", err
+		}
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT account_id, branch_id, debit::text, credit::text, COALESCE(memo,'')
+		FROM journal_line WHERE journal_entry_id = $1 ORDER BY line_no
+	`, *payJEID)
+	if err != nil {
+		return "", err
+	}
+	var lines []accounting.JournalLineInput
+	for rows.Next() {
+		var accID, branchID, dStr, cStr, memo string
+		if err := rows.Scan(&accID, &branchID, &dStr, &cStr, &memo); err != nil {
+			rows.Close()
+			return "", err
+		}
+		lines = append(lines, accounting.JournalLineInput{
+			AccountID: accID,
+			BranchID:  branchID,
+			Debit:     dec(cStr),
+			Credit:    dec(dStr),
+			Memo:      "Batal bayar: " + memo,
+		})
+	}
+	rows.Close()
+	if len(lines) == 0 {
+		return "", shared.Conflict("Jurnal pembayaran payroll tidak ditemukan.")
+	}
+	entry, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
+		DocType: "PYR", DefaultPrefix: "PYR", BranchID: r.branchID, PostingDate: iso(date), ReversesID: *payJEID,
+		SourceType: "payroll_run", SourceID: r.id, Purpose: "unpay", Memo: "Batal bayar payroll " + r.number + ": " + strings.TrimSpace(in.Reason), Lines: lines,
+	}, meta)
+	return entry, err
 }
 
 func (s *Service) reverse(ctx context.Context, tx pgx.Tx, actor *auth.Actor, r runInfo, in ActionInput, meta system.AuditMeta) (string, error) {

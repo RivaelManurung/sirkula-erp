@@ -220,7 +220,7 @@ func (s *Service) CreateReturn(ctx context.Context, actor *auth.Actor, originalS
 		baseQty := qty.Mul(factor).Round(6)
 		remaining := ol.baseQty.Sub(alreadyReturned[itemID])
 		if baseQty.GreaterThan(remaining) {
-			return nil, shared.Conflict(fmt.Sprintf("Kuantitas retur baris %d (%s) melebihi sisa yang dapat diretur (%s).", i+1, baseQty.StringFixed(6), remaining.StringFixed(6)))
+			return nil, shared.Conflict(fmt.Sprintf("Kuantitas retur baris %d (%s) melebihi sisa yang dapat diretur (%s).", i+1, baseQty.String(), remaining.String()))
 		}
 		alreadyReturned[itemID] = alreadyReturned[itemID].Add(baseQty)
 

@@ -127,7 +127,7 @@ func (s *Service) ListEmployeeSetups(ctx context.Context, actor *auth.Actor, bra
 	}, `SELECT e.id, e.employee_number, e.full_name, e.branch_id, b.name, e.ptkp_status, COALESCE(p.tax_method,'gross'),
 			COALESCE(p.bpjs_health,false), COALESCE(p.bpjs_jht,false), COALESCE(p.bpjs_jp,false), COALESCE(p.bpjs_jkk,false), COALESCE(p.bpjs_jkm,false),
 			COALESCE((SELECT sum(x.amount) FROM (SELECT DISTINCT ON (s.component_id) s.amount, c.fixed, c.kind FROM payroll_salary s
-				JOIN payroll_component c ON c.id=s.component_id WHERE s.employee_id=e.id AND s.effective_from <= CURRENT_DATE
+				JOIN payroll_component c ON c.id=s.component_id WHERE s.employee_id=e.id AND s.effective_from <= `+shared.TodaySQL+`
 				ORDER BY s.component_id, s.effective_from DESC) x WHERE x.fixed AND x.kind='earning'), 0)::numeric(20,2)::text
 		FROM hr_employee e JOIN branch b ON b.id=e.branch_id LEFT JOIN payroll_profile p ON p.employee_id=e.id
 		WHERE e.branch_id = ANY($1) ORDER BY e.employee_number`, branches)

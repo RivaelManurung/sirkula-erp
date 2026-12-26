@@ -177,6 +177,19 @@ func (s *Service) SearchCatalog(ctx context.Context, actor *auth.Actor, q, barco
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
 	warehouseID = strings.TrimSpace(warehouseID)
+	if warehouseID != "" && branchID != "" {
+		var whBranch string
+		var whActive bool
+		if err := s.pool.QueryRow(ctx, `SELECT branch_id, active FROM warehouse WHERE id = $1`, warehouseID).Scan(&whBranch, &whActive); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, shared.NotFound("Gudang tidak ditemukan.")
+			}
+			return nil, shared.Internal("Gagal memeriksa gudang.", err)
+		}
+		if !whActive || whBranch != branchID {
+			return nil, shared.BadRequest("Gudang bukan milik cabang ini atau tidak aktif.")
+		}
+	}
 	q = strings.TrimSpace(q)
 	barcode = strings.TrimSpace(barcode)
 
@@ -448,11 +461,11 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Validate open session belonging to branch.
-	var sessBranch, sessStatus string
+	// Validate open session belonging to branch and warehouse (C-06).
+	var sessBranch, sessWarehouse, sessStatus string
 	err = tx.QueryRow(ctx, `
-		SELECT branch_id, status FROM pos_session WHERE id = $1 FOR SHARE
-	`, in.SessionID).Scan(&sessBranch, &sessStatus)
+		SELECT branch_id, warehouse_id, status FROM pos_session WHERE id = $1 FOR SHARE
+	`, in.SessionID).Scan(&sessBranch, &sessWarehouse, &sessStatus)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, shared.NotFound("Sesi kasir tidak ditemukan.")
@@ -461,6 +474,17 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 	}
 	if sessBranch != in.BranchID {
 		return nil, shared.BadRequest("Sesi kasir bukan milik cabang ini.")
+	}
+	if sessWarehouse != in.WarehouseID {
+		return nil, shared.BadRequest("Gudang penjualan harus sama dengan gudang sesi kasir.")
+	}
+	var whBranch string
+	var whActive bool
+	if err := tx.QueryRow(ctx, `SELECT branch_id, active FROM warehouse WHERE id = $1`, in.WarehouseID).Scan(&whBranch, &whActive); err != nil {
+		return nil, shared.BadRequest("Gudang tidak ditemukan.")
+	}
+	if !whActive || whBranch != sessBranch {
+		return nil, shared.BadRequest("Gudang bukan milik cabang sesi atau tidak aktif.")
 	}
 	if sessStatus != "open" {
 		return nil, shared.Conflict("Sesi kasir sudah ditutup.")
@@ -937,7 +961,10 @@ func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string
 	netCashAdded := shared.RoundMoney(cashPaid.Sub(changeAmount))
 
 	// Post stock movements & collect COGS.
-	postingAt := time.Now().UTC()
+	postingAt, err := shared.ResolvePostingAt(postingDate, shared.LookupTimezoneTx(ctx, tx))
+	if err != nil {
+		return nil, err
+	}
 	cogsTotal := decimal.Zero
 	stockByAccount := map[string]decimal.Decimal{}
 	stockAcctID, _ := inventory.ResolveStockAccountTx(ctx, tx, warehouseID)
@@ -961,6 +988,58 @@ func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string
 				SerialNo: l.serialNo,
 				BaseQty:  l.baseQty,
 			})
+		} else {
+			// C-03: auto-alokasi FEFO untuk barang ber-batch bila kasir tidak memilih batch.
+			var hasBatch, hasSerial bool
+			if err := tx.QueryRow(ctx, `SELECT has_batch, has_serial FROM item WHERE id = $1`, l.itemID).Scan(&hasBatch, &hasSerial); err != nil {
+				return nil, shared.Internal("Gagal membaca pengaturan pelacakan barang.", err)
+			}
+			if hasBatch && !hasSerial {
+				rem := l.baseQty
+				bRows, err := tx.Query(ctx, `
+					SELECT b.batch_no, sbb.qty::text
+					FROM stock_batch_balance sbb
+					JOIN batch b ON b.id = sbb.batch_id
+					WHERE sbb.item_id = $1 AND sbb.warehouse_id = $2
+					  AND sbb.qty > 0
+					  AND (b.expiry_date IS NULL OR b.expiry_date >= $3::date)
+					  AND COALESCE(b.quality_status, 'good') = 'good'
+					ORDER BY b.expiry_date ASC NULLS LAST, b.created_at ASC, b.id ASC
+					FOR UPDATE OF sbb
+				`, l.itemID, warehouseID, postingDate)
+				if err != nil {
+					return nil, shared.Internal("Gagal memilih batch FEFO untuk penjualan POS.", err)
+				}
+				for bRows.Next() && rem.IsPositive() {
+					var bn, qStr string
+					if err := bRows.Scan(&bn, &qStr); err != nil {
+						bRows.Close()
+						return nil, shared.Internal("Gagal membaca saldo batch.", err)
+					}
+					avail, _ := decimal.NewFromString(qStr)
+					if !avail.IsPositive() {
+						continue
+					}
+					take := rem
+					if avail.LessThan(take) {
+						take = avail
+					}
+					bnCopy := bn
+					allocs = append(allocs, inventory.StockAllocation{
+						BatchNo: &bnCopy,
+						BaseQty: take,
+					})
+					rem = rem.Sub(take)
+				}
+				bRows.Close()
+				if rem.IsPositive() {
+					return nil, shared.Conflict("Stok batch layak jual tidak mencukupi untuk transaksi POS.")
+				}
+				if len(allocs) == 1 && allocs[0].BatchNo != nil {
+					l.batchNo = allocs[0].BatchNo
+					_, _ = tx.Exec(ctx, `UPDATE pos_sale_line SET batch_no = $2 WHERE id = $1`, l.id, *allocs[0].BatchNo)
+				}
+			}
 		}
 		res, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
 			ItemID:       l.itemID,
@@ -1093,7 +1172,7 @@ func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string
 	}
 	jeID, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
 		DocType:       "JE",
-		DefaultPrefix: "POSJ",
+		DefaultPrefix: "JE",
 		BranchID:      branchID,
 		PostingDate:   postingDate,
 		SourceType:    "pos_sale",

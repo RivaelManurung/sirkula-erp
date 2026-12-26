@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Banknote, CalendarDays, Plus } from "lucide-react";
 import { Status } from "@/components/table";
 import { has } from "@/lib/api";
-import { BranchFilter, Denied, Header, Table, Tabs, post, showDate, todayIso, useHr, useList, type FormState } from "@/features/hr-f7/shared";
+import { BranchFilter, Denied, Header, Table, Tabs, post, religionOptions, showDate, todayIso, useHr, useList, type FormState } from "@/features/hr-f7/shared";
 import { enc, money, runTypeLabels, showPeriod } from "./shared";
 
 type Run = {
@@ -52,7 +52,7 @@ export function PayrollRunsScreen({ path }: { path: string }) {
     fields: [
       { name: "runType", label: "Jenis", kind: "select", required: true, value: "regular", options: Object.entries(runTypeLabels).map(([value, label]) => ({ value, label })) },
       { name: "branchId", label: "Cabang", kind: "select", required: true, options: branchOptions },
-      { name: "period", label: "Masa (tahun-bulan)", required: true, value: todayIso().slice(0, 7), hint: "Contoh: 2026-01" },
+      { name: "period", label: "Masa payroll", kind: "month", required: true, value: todayIso().slice(0, 7) },
       { name: "postingDate", label: "Tanggal jurnal", kind: "date", hint: "Kosongkan untuk akhir bulan." },
       { name: "thrHolidayId", label: "Hari raya (khusus THR)", kind: "select", options: (holidays.rows ?? []).map((h) => ({ value: h.id, label: `${h.name} · ${showDate(h.holidayDate)}` })) },
       { name: "exitId", label: "Karyawan keluar (khusus penyelesaian akhir)", kind: "select", options: (exits.rows ?? []).map((x) => ({ value: x.id, label: `${x.employeeNumber} · ${x.employeeName}` })) },
@@ -65,9 +65,9 @@ export function PayrollRunsScreen({ path }: { path: string }) {
     fields: [
       { name: "name", label: "Hari raya", required: true },
       { name: "holidayDate", label: "Tanggal", kind: "date", required: true },
-      { name: "religions", label: "Agama penerima", required: true, hint: "Pisahkan dengan koma; sama seperti di data karyawan." },
+      { name: "religions", label: "Agama penerima", kind: "multi", options: religionOptions },
     ],
-    save: async (v) => { await post("/payroll/thr/holidays", { ...v, religions: String(v.religions).split(",") }); return "Jadwal THR disimpan."; },
+    save: async (v) => { if (!Array.isArray(v.religions) || !v.religions.length) throw new Error("Pilih setidaknya satu agama penerima."); await post("/payroll/thr/holidays", v); return "Jadwal THR disimpan."; },
   });
 
   const act = (run: Run, action: string, message: string, body?: unknown) => hr.run(() => post(`/payroll/runs/${enc(run.id)}/${action}`, body), message);
@@ -137,7 +137,7 @@ export function PayrollRunsScreen({ path }: { path: string }) {
         { key: "gross", label: "Bruto", numeric: true, render: (r) => money(r.gross) },
         { key: "tax", label: "PPh 21", numeric: true, render: (r) => money(r.tax) },
         { key: "bpjsEmployer", label: "BPJS perusahaan", numeric: true, render: (r) => money(r.bpjsEmployer) },
-        { key: "net", label: "Dibayar", numeric: true, render: (r) => money(r.net) },
+        { key: "net", label: "Gaji bersih", numeric: true, render: (r) => money(r.net) },
         { key: "status", label: "Status", render: (r) => state(r.status) },
         { key: "actions", label: "Aksi", render: (r) => <button type="button" className="button" onClick={() => setSelected(r.id)}>Buka</button> },
       ]} />

@@ -577,6 +577,12 @@ func insertDeliveryLinesTx(ctx context.Context, tx pgx.Tx, dnID string, lines []
 		if itemID == "" || whID == "" {
 			return shared.BadRequest(fmt.Sprintf("itemId dan warehouseId wajib diisi pada baris %d.", i+1))
 		}
+		var dnBranchID string
+		if err := tx.QueryRow(ctx, `SELECT branch_id FROM delivery_note WHERE id = $1`, dnID).Scan(&dnBranchID); err == nil {
+			if err := requireWarehouseInBranchTx(ctx, tx, whID, dnBranchID); err != nil {
+				return err
+			}
+		}
 		uomID := strings.TrimSpace(in.UomID)
 		if uomID == "" {
 			_ = tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, itemID).Scan(&uomID)
@@ -953,13 +959,13 @@ func (s *Service) PostDeliveryNote(ctx context.Context, actor *auth.Actor, id st
 	for _, ln := range dn.Lines {
 		baseQty := mustDec(ln.BaseQty)
 
-		// BR-06: cumulative delivered qty <= SO line qty
+		// BR-06 & B-08: cumulative delivered qty <= SO line qty - short closed qty
 		if ln.SalesOrderLineID != nil && *ln.SalesOrderLineID != "" {
-			var solBaseStr, solDelivStr string
+			var solBaseStr, solDelivStr, solShortStr string
 			err := tx.QueryRow(ctx, `
-				SELECT base_qty::text, qty_delivered_base::text
+				SELECT base_qty::text, qty_delivered_base::text, qty_short_closed_base::text
 				FROM sales_order_line WHERE id = $1 FOR UPDATE
-			`, *ln.SalesOrderLineID).Scan(&solBaseStr, &solDelivStr)
+			`, *ln.SalesOrderLineID).Scan(&solBaseStr, &solDelivStr, &solShortStr)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, shared.BadRequest("Baris pesanan penjualan rujukan tidak ditemukan.")
 			}
@@ -968,8 +974,10 @@ func (s *Service) PostDeliveryNote(ctx context.Context, actor *auth.Actor, id st
 			}
 			solBase := mustDec(solBaseStr)
 			solDeliv := mustDec(solDelivStr)
-			if solDeliv.Add(baseQty).GreaterThan(solBase) {
-				return nil, shared.Conflict(fmt.Sprintf("Kuantitas pengiriman (%s) melebihi sisa pesanan (%s) (BR-06).", qtyStr(baseQty), qtyStr(solBase.Sub(solDeliv))))
+			solShort := mustDec(solShortStr)
+			solRemain := solBase.Sub(solDeliv).Sub(solShort)
+			if baseQty.GreaterThan(solRemain) {
+				return nil, shared.Conflict(fmt.Sprintf("Kuantitas pengiriman (%s) melebihi sisa pesanan (%s).", qtyStr(baseQty), qtyStr(solRemain)))
 			}
 		}
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Truck } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -152,7 +153,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
         submitLabel="Tandai Diterima"
         fields={[
           { name: "receiverName", label: "Nama penerima", required: true, value: "" },
-          { name: "deliveredAt", label: "Tanggal diterima", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          { name: "deliveredAt", label: "Tanggal diterima", kind: "date", required: true, value: today() },
           { name: "podNotes", label: "Catatan bukti terima", kind: "textarea", value: "" },
         ]}
         onClose={() => setDeliverTarget(null)}

@@ -105,7 +105,7 @@ func normalizePaging(limit, offset int) (int, int) {
 func defaultDate(d string) string {
 	d = strings.TrimSpace(d)
 	if d == "" {
-		return time.Now().UTC().Format("2006-01-02")
+		return shared.TodayDate(shared.DefaultTimezone)
 	}
 	return d
 }
@@ -116,11 +116,11 @@ func validDate(d string) bool {
 }
 
 func parsePostingAt(postingDate string) time.Time {
-	t, err := time.Parse("2006-01-02", postingDate)
+	t, err := shared.ResolvePostingAt(postingDate, shared.DefaultTimezone)
 	if err != nil {
-		return time.Now().UTC()
+		return shared.NowFunc().UTC()
 	}
-	return t.UTC()
+	return t
 }
 
 func strPtr(s string) *string {

@@ -150,6 +150,34 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
+	prot.POST("/expense-claims/:id/approve", func(c *gin.Context) {
+		var body struct {
+			Version int `json:"version"`
+		}
+		_ = c.ShouldBindJSON(&body)
+		data, err := ops.ApproveExpenseClaim(c.Request.Context(), currentActor(c), c.Param("id"), body.Version, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.POST("/expense-claims/:id/reject", func(c *gin.Context) {
+		var body struct {
+			Version int    `json:"version"`
+			Reason  string `json:"reason"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
+			return
+		}
+		data, err := ops.RejectExpenseClaim(c.Request.Context(), currentActor(c), c.Param("id"), body.Version, body.Reason, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
 	prot.POST("/expense-claims/:id/post", func(c *gin.Context) {
 		var body struct {
 			Version int `json:"version"`

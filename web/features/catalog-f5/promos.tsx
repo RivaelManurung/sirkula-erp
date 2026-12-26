@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -99,7 +100,7 @@ export function PromosScreen({ path }: { path: string }) {
           { name: "freeQty", label: "Qty gratis", kind: "decimal", value: "0.00" },
           { name: "priority", label: "Prioritas", kind: "integer", value: "10" },
           { name: "stackable", label: "Boleh digabung promo lain", kind: "check", value: false },
-          { name: "startDate", label: "Mulai berlaku", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          { name: "startDate", label: "Mulai berlaku", kind: "date", required: true, value: today() },
           { name: "endDate", label: "Berakhir", kind: "date", value: "" },
         ]}
         onClose={() => setShowCreate(false)}
@@ -135,7 +136,7 @@ export function PromosScreen({ path }: { path: string }) {
         title="Simulasi Evaluasi Promo"
         submitLabel="Hitung"
         fields={[
-          { name: "date", label: "Tanggal transaksi", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          { name: "date", label: "Tanggal transaksi", kind: "date", required: true, value: today() },
           { name: "qty", label: "Total qty", kind: "decimal", required: true, value: "10.00" },
           { name: "amount", label: "Subtotal nilai", kind: "decimal", required: true, value: "1000000.00" },
           { name: "itemId", label: "Barang (opsional)", kind: "select", value: "", options: items.map((i) => ({ value: i.id, label: i.sku ? `${i.sku} — ${i.name}` : i.name })) },

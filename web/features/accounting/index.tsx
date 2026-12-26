@@ -4,9 +4,11 @@ import { Download, Printer } from "lucide-react";
 import { api, apiAll, has } from "@/lib/api";
 import { formatDecimal, sumDecimals, isZeroDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
-import { choices, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
+import { choices, dateColumn, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
 import { ResourceList, str, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
+import { JournalLines, journalPayload } from "./journal-lines";
+import { today } from "@/lib/business-date";
 import { DataTable } from "@/components/table";
 
 function findScreen(path: string) {
@@ -94,19 +96,45 @@ export function JournalsScreen() {
   const canPost = has(user, "accounting:post");
   const canReverse = has(user, ["accounting:cancel", "accounting:post"]);
   const screen = findScreen("/keuangan/jurnal");
+  const journalForm = async (row?: Row) => {
+    const [accounts, doc] = await Promise.all([
+      accountOptions(),
+      row ? api<{ data: Row }>(idPath("/journals", row)).then(({ data }) => data) : undefined,
+    ]);
+    return {
+      title: doc ? "Ubah draf jurnal" : "Buat draf jurnal umum",
+      path: doc ? idPath("/journals", doc) : "/journals",
+      method: doc ? "PUT" as const : "POST" as const,
+      versioned: !!doc,
+      extra: doc ? { version: doc.version } : undefined,
+      fields: [
+        ...(doc ? [] : [field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches), value: user.branches[0]?.id })]),
+        field("postingDate", "Tanggal posting", { kind: "date", required: true, value: doc ? str(doc, "postingDate") : today() }),
+        field("memo", "Keterangan", { kind: "textarea", value: doc ? str(doc, "memo") : "" }),
+        field("lines", "Baris jurnal", { render: () => <JournalLines accounts={accounts}
+          initial={Array.isArray(doc?.lines) ? doc.lines.map((line: Row) => ({
+            accountId: str(line, "accountId"), branchId: str(line, "branchId"), debit: str(line, "debit"), credit: str(line, "credit"), memo: str(line, "memo"),
+            partyId: str(line, "partyId"), departmentId: str(line, "departmentId"), projectId: str(line, "projectId"),
+          })) : []} /> }),
+      ],
+      mapValues: (values: Record<string, unknown>) => ({ ...values, lines: journalPayload(values.lines, doc?.branchId ?? values.branchId) }),
+    };
+  };
   return <ResourceList screen={screen} config={{
     endpoint: "/journals",
     item: "Jurnal",
     paged: true,
     detailEndpoint: (r) => idPath("/journals", r),
     columns: [
-      ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", memo: "Keterangan" }),
+      ...pairs({ number: "Nomor", branchName: "Cabang", memo: "Keterangan" }),
+      dateColumn("postingDate", "Tanggal posting"),
       { key: "totalDebit", label: "Total debit", numeric: true, render: (r: Row) => str(r, "totalDebit") ? formatDecimal(str(r, "totalDebit")) : "—" },
       statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["reversed", "cancelled"]),
     ],
     enrich: withTotals,
     details: [
-      ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting" }),
+      ...pairs({ number: "Nomor", branchName: "Cabang" }),
+      dateColumn("postingDate", "Tanggal posting"),
       statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["reversed", "cancelled"]),
       ...pairs({ memo: "Keterangan" }),
       { key: "lines", label: "Baris jurnal", render: (r: Row) => <LineTable lines={r.lines} /> },
@@ -116,35 +144,12 @@ export function JournalsScreen() {
       { key: "branchId", label: "Semua cabang", options: options(user.branches) },
       { key: "status", label: "Semua status", options: choices(journalStatuses) },
     ],
-    create: canCreate ? async () => {
-      const accounts = await accountOptions();
-      return {
-        title: "Buat draft jurnal umum",
-        path: "/journals",
-        description: "Minimal dua baris seimbang (debit = kredit). Akun kontrol, grup, beku, dan nonaktif ditolak saat posting.",
-        fields: [
-          field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
-          field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-          field("debitAccountId", "Akun debit", { kind: "select", required: true, options: accounts }),
-          field("creditAccountId", "Akun kredit", { kind: "select", required: true, options: accounts }),
-          field("amount", "Nominal", { kind: "decimal", required: true }),
-          field("memo", "Keterangan", { kind: "textarea" }),
-        ],
-        mapValues: (v) => ({
-          branchId: v.branchId,
-          postingDate: v.postingDate,
-          memo: v.memo,
-          lines: [
-            { accountId: v.debitAccountId, branchId: v.branchId, debit: v.amount, credit: "0.00", memo: v.memo },
-            { accountId: v.creditAccountId, branchId: v.branchId, debit: "0.00", credit: v.amount, memo: v.memo },
-          ],
-        }),
-      };
-    } : undefined,
+    create: canCreate ? () => journalForm() : undefined,
     actions: (row) => {
       const status = str(row, "status");
       const version = row.version;
       const list = [];
+      if (status === "draft" && canCreate) list.push({ label: "Ubah draf", edit: () => journalForm(row) });
       if (status === "draft" && canPost) {
         list.push({
           label: "Posting",

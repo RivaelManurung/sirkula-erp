@@ -68,6 +68,16 @@ export function UsersScreen() {
     { key: "branches", label: "Cabang", render: (row: Row) => names(row.branches) },
     statusColumn("accountStatus", "Status", accountStatuses, ["active"], ["locked"], ["inactive"]),
   ];
+  const isOwner = user.roles?.some((role) => role.code === "pemilik") === true;
+  const protectedRole = (role: { code?: string }) => ["akuntan", "keuangan", "finance"].includes(role.code ?? "");
+  function canManage(row: Row) {
+    return canEdit && (isOwner || !Array.isArray(row.roles) || !row.roles.some(protectedRole));
+  }
+  async function passwordHint() {
+    const { data } = await api<{ data: { passwordMinLength: number; passwordRequireUpper: boolean; passwordRequireDigit: boolean } }>("/settings");
+    return [`Minimal ${data.passwordMinLength} karakter`, data.passwordRequireUpper && "wajib huruf kapital",
+      data.passwordRequireDigit && "wajib angka"].filter(Boolean).join(", ") + ".";
+  }
   async function accessFields(row?: Row) {
     const [roles, allowedBranches, catalog] = await Promise.all([
       api<{ data: Role[] | null }>("/roles"),
@@ -81,7 +91,7 @@ export function UsersScreen() {
     }
     return [
       field("roleIds", "Peran", { kind: "multi", render: () =>
-        <AccessSelection roles={roles.data ?? []} catalog={catalog} assigned={ids(row?.roles)} /> }),
+        <AccessSelection roles={(roles.data ?? []).filter((role) => isOwner || !protectedRole(role))} catalog={catalog} assigned={ids(row?.roles)} /> }),
       field("branchIds", "Cabang", { kind: "multi", options: branchOptions, value: ids(row?.branches) }),
       reason(!!row),
     ];
@@ -105,15 +115,19 @@ export function UsersScreen() {
     create: canEdit ? async () => ({
       title: "Tambah pengguna", path: "/users", fields: [
         field("name", "Nama", { required: true }), field("email", "Email", { kind: "email", required: true }),
-        field("password", "Kata sandi awal", { kind: "password", required: true }), ...await accessFields(),
+        field("password", "Kata sandi awal", { kind: "password", required: true, hint: await passwordHint() }), ...await accessFields(),
       ],
     }) : undefined,
     actions: (row) => {
       const path = idPath("/users", row);
       return [
-        ...(canEdit ? [{ label: "Ubah akses", edit: async () => ({
+        ...(canManage(row) ? [{ label: "Ubah akses", edit: async () => ({
           title: "Ubah akses pengguna", path: `${path}/access`, method: "PUT" as const,
-          fields: [field("active", "Akun aktif", { kind: "check", value: row.active === true }), ...await accessFields(row)],
+          fields: [
+            ...(row.id !== user.id ? [field("active", "Akun aktif", { kind: "check", value: row.active === true })] : []),
+            ...await accessFields(row),
+          ],
+          extra: row.id === user.id ? { active: true } : undefined,
         }) }] : []),
         ...(canRevoke ? [{ label: "Cabut sesi", edit: () => ({
           title: "Cabut sesi pengguna", label: "Cabut sesi", path: `${path}/revoke-sessions`,
@@ -122,10 +136,10 @@ export function UsersScreen() {
         ...(canEdit && (row.lockedUntil || Number.isInteger(row.failedLoginAttempts) && row.failedLoginAttempts !== 0) ? [{ label: "Buka kunci", edit: () => ({
           title: "Buka kunci pengguna", label: "Buka kunci", path: `${path}/unlock`, fields: [reason()],
         }) }] : []),
-        ...(canEdit ? [{ label: "Reset sandi", edit: () => ({
+        ...(canManage(row) ? [{ label: "Reset sandi", edit: async () => ({
           title: `Reset sandi — ${str(row, "name")}`, label: "Reset sandi", path: `${path}/reset-password`,
           description: "Seluruh sesi aktif pengguna ini akan dicabut setelah kata sandi direset.",
-          fields: [field("newPassword", "Kata sandi baru", { kind: "password", required: true }), reason(true)],
+          fields: [field("newPassword", "Kata sandi baru", { kind: "password", required: true, hint: await passwordHint() }), reason(true)],
         }) }] : []),
       ];
     },

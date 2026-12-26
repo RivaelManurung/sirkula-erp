@@ -571,14 +571,25 @@ func TestPhaseF5_AdvancedDistribution(t *testing.T) {
 		}
 		sessID := f5ExtractField(t, res.Body.Bytes(), "id")
 
-		// Cash in +100000, Cash out -50000
+		// C-05: cash movement without counterAccountId must be rejected (400)
 		if r := doJSON(t, env.router, "POST", "/api/pos/sessions/"+sessID+"/cash-movement", map[string]any{
-			"direction": "in", "amount": "100000.00", "reason": "Tambah modal receh",
+			"direction": "in", "amount": "100000.00", "reason": "Tanpa akun lawan",
+		}, ops, nil); r.Code != http.StatusBadRequest {
+			t.Fatalf("cash in without counterAccountId expected 400 (C-05), got %d: %s", r.Code, r.Body.String())
+		}
+		var counterAccID string
+		if err := migPool.QueryRow(ctx, `SELECT id FROM account WHERE is_group = false AND active = true AND id <> $1 AND root_type = 'asset' ORDER BY code LIMIT 1`, cashAccID).Scan(&counterAccID); err != nil {
+			t.Fatalf("find counter account: %v", err)
+		}
+
+		// Cash in +100000, Cash out -50000 with counterAccountId
+		if r := doJSON(t, env.router, "POST", "/api/pos/sessions/"+sessID+"/cash-movement", map[string]any{
+			"direction": "in", "amount": "100000.00", "reason": "Tambah modal receh", "counterAccountId": counterAccID,
 		}, ops, nil); r.Code != http.StatusCreated {
 			t.Fatalf("cash in: %d %s", r.Code, r.Body.String())
 		}
 		if r := doJSON(t, env.router, "POST", "/api/pos/sessions/"+sessID+"/cash-movement", map[string]any{
-			"direction": "out", "amount": "50000.00", "reason": "Beli kantong plastik",
+			"direction": "out", "amount": "50000.00", "reason": "Beli kantong plastik", "counterAccountId": counterAccID,
 		}, ops, nil); r.Code != http.StatusCreated {
 			t.Fatalf("cash out: %d %s", r.Code, r.Body.String())
 		}
@@ -589,9 +600,9 @@ func TestPhaseF5_AdvancedDistribution(t *testing.T) {
 		}
 
 		// Sale: 2 x itemA @ 100000 = 200000 (cash 150000 + qris 50000 with MDR 350)
+		// Omit docDate/postingDate so the server uses today's WIB date (consistent with opening stock posting_at).
 		res = doJSON(t, env.router, "POST", "/api/pos/sales", map[string]any{
 			"sessionId": sessID, "branchId": branchJKT, "warehouseId": whID,
-			"docDate": "2026-12-26", "postingDate": "2026-12-26",
 			"lines": []map[string]any{
 				{"itemId": itemAID, "uomId": uomID, "qty": "2.000000", "unitPrice": "100000.000000"},
 			},

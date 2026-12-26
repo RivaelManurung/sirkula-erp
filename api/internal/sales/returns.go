@@ -298,11 +298,11 @@ func (s *Service) CreateSalesReturn(ctx context.Context, actor *auth.Actor, in S
 		if err != nil || !qty.IsPositive() {
 			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty harus lebih dari 0.", i+1))
 		}
-		var dnBaseStr, dnRetStr, dnCostStr, dnItemID string
+		var dnBaseStr, dnRetStr, dnCostStr, dnItemID, dnUomID string
 		err = tx.QueryRow(ctx, `
-			SELECT item_id, base_qty::text, qty_returned_base::text, unit_cost_out::text
+			SELECT item_id, uom_id, base_qty::text, qty_returned_base::text, unit_cost_out::text
 			FROM delivery_note_line WHERE id = $1 AND delivery_note_id = $2
-		`, l.DeliveryNoteLineID, in.DeliveryNoteID).Scan(&dnItemID, &dnBaseStr, &dnRetStr, &dnCostStr)
+		`, l.DeliveryNoteLineID, in.DeliveryNoteID).Scan(&dnItemID, &dnUomID, &dnBaseStr, &dnRetStr, &dnCostStr)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: baris surat jalan tidak ditemukan.", i+1))
 		}
@@ -313,7 +313,14 @@ func (s *Service) CreateSalesReturn(ctx context.Context, actor *auth.Actor, in S
 		if itemID != dnItemID {
 			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: barang tidak sama dengan baris surat jalan.", i+1))
 		}
-		factor, err := resolveUomFactorTx(ctx, tx, itemID, l.UomID)
+		uomID := strings.TrimSpace(l.UomID)
+		if uomID == "" {
+			uomID = dnUomID
+		}
+		if itemID == "" || uomID == "" {
+			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: barang dan satuan wajib lengkap.", i+1))
+		}
+		factor, err := resolveUomFactorTx(ctx, tx, itemID, uomID)
 		if err != nil {
 			return nil, err
 		}
@@ -331,7 +338,7 @@ func (s *Service) CreateSalesReturn(ctx context.Context, actor *auth.Actor, in S
 				item_id, uom_id, conversion_factor, qty, base_qty, unit_cost_in, total_cost_in, notes
 			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9::numeric,$10::numeric,$11::numeric,$12::numeric,$13)
 		`, shared.NewID("srl"), id, i+1, l.DeliveryNoteLineID, strPtr(l.SalesInvoiceLineID),
-			itemID, l.UomID, factor.StringFixed(9), qtyStr(qty), qtyStr(baseQty), unitCost.StringFixed(6), moneyStr(totalCost), strPtr(l.Notes)); err != nil {
+			itemID, uomID, factor.StringFixed(9), qtyStr(qty), qtyStr(baseQty), unitCost.StringFixed(6), moneyStr(totalCost), strPtr(l.Notes)); err != nil {
 			return nil, shared.Internal("Gagal menyimpan baris retur penjualan.", err)
 		}
 	}

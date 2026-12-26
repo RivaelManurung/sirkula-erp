@@ -6,12 +6,13 @@ import { X } from "lucide-react";
 import { formatDecimal, groupTyping, idrInputError, idrInputHint, parseIdrAmount } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
 import { Select } from "@/components/select";
+import { MonthInput } from "./month-input";
 import { DateInput } from "@/components/date-input";
 
 export type Field = {
   name: string;
   label: string;
-  kind?: "text" | "email" | "password" | "url" | "date" | "integer" | "decimal" | "textarea" | "check" | "select" | "multi";
+  kind?: "text" | "email" | "password" | "url" | "date" | "month" | "integer" | "decimal" | "textarea" | "check" | "select" | "multi";
   required?: boolean;
   value?: string | number | boolean | string[] | null;
   options?: Option[];
@@ -66,7 +67,15 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
   }, [busy, dirty]);
 
   return <dialog className={fields.some((entry) => entry.render) ? "dialog full" : "dialog"} ref={dialog} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
-    <form ref={form} onChange={() => setDirty(true)} onSubmit={async (event) => {
+    <form ref={form} onChange={() => setDirty(true)} onInvalidCapture={(event) => {
+      const control = event.target;
+      if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) return;
+      event.preventDefault();
+      const label = fields.find((entry) => entry.name === control.name)?.label || control.getAttribute("aria-label") || control.labels?.[0]?.textContent?.trim();
+      const message = control.validity.valueMissing ? "wajib diisi." : control.validity.typeMismatch
+        ? "format isian belum benar." : control.validity.customError ? control.validationMessage : "periksa nilai yang dimasukkan.";
+      setError(`${label ? label.replace(/\s*\*$/, "") + " " : ""}${message}`);
+    }} onSubmit={async (event) => {
       event.preventDefault();
       if (busy) return;
       setBusy(true);
@@ -141,7 +150,7 @@ function DecimalField({ name, label, value, required, hint }: {
     <input name={name} inputMode="decimal" required={required} defaultValue={formatDecimal(value)}
       aria-describedby={noteId} aria-invalid={!!error}
       onChange={(event) => { groupTyping(event.currentTarget, event.nativeEvent); validate(event.currentTarget); }}
-      onInvalid={(event) => setError(event.currentTarget.validationMessage)}
+      onInvalid={() => setError(required ? "Isi nominal yang valid." : idrInputError)}
       onBlur={(event) => {
         const input = event.currentTarget;
         const amount = parseIdrAmount(input.value);
@@ -175,7 +184,8 @@ export function FormFields({ fields, onChange }: { fields: Field[]; onChange?: (
         : kind === "select" ? <Select name={name} required={required} defaultValue={text}>
           <option value="">Pilih {label.toLocaleLowerCase("id")}</option>
           {options?.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
-        </Select> : kind === "date" ? <DateInput name={name} required={required} defaultValue={text} />
+        </Select> : kind === "month" ? <MonthInput name={name} required={required} defaultValue={text} />
+        : kind === "date" ? <DateInput name={name} required={required} defaultValue={text} />
         : <input name={name} type={kind === "integer" ? "number" : kind ?? "text"}
           min={min} max={max}
           autoComplete={kind === "password" ? "new-password" : undefined}

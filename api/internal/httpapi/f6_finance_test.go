@@ -162,6 +162,22 @@ func TestPhaseF6_Finance(t *testing.T) {
 		// Bulan kedua dilewati: bulan ketiga mengambil seluruh sisa.
 		r3 := recognize(start.AddDate(0, 2, 0))
 		f6fWant(t, r3[0], "amount", "66.67")
+		// C-17: selama jurnal masih draft, recognizedAmount belum bertambah dan status belum completed.
+		gotDraft := mustDataMap(t, doF1Req(t, env.router, http.MethodGet, "/api/deferred-schedules/"+f2Field(t, s, "id"), nil, accA, nil), http.StatusOK)
+		f6fWant(t, gotDraft, "recognizedAmount", "0.00")
+		if f2Field(t, gotDraft, "status") == "completed" {
+			t.Fatalf("C-17: schedule should not be completed while journals are draft: %v", gotDraft)
+		}
+		// Pastikan periode bulan ketiga tersedia lalu posting kedua draft pengakuan.
+		m3 := start.AddDate(0, 2, 0)
+		m3End := m3.AddDate(0, 1, -1)
+		_ = doF1Req(t, env.router, http.MethodPost, "/api/periods", map[string]any{
+			"code": m3.Format("2006-01"), "name": m3.Format("Jan 2006"),
+			"startDate": m3.Format("2006-01-02"), "endDate": m3End.Format("2006-01-02"),
+		}, admin, nil)
+		for _, d := range f6fList(t, env, "/api/journals?status=draft&limit=200", admin) {
+			f2Expect(t, env, http.MethodPost, "/api/journals/"+f2Field(t, d, "id")+"/post", map[string]any{"version": f2Int(t, d, "version")}, accA, http.StatusOK)
+		}
 		got := mustDataMap(t, doF1Req(t, env.router, http.MethodGet, "/api/deferred-schedules/"+f2Field(t, s, "id"), nil, accA, nil), http.StatusOK)
 		f6fWant(t, got, "recognizedAmount", "100.00")
 		f6fWant(t, got, "status", "completed")

@@ -240,12 +240,19 @@ func TestF0ReviewR2Fixes(t *testing.T) {
 		}, admJktCookie, nil); r.Code != http.StatusForbidden {
 			t.Fatalf("creating user in foreign branch expected 403, got %d", r.Code)
 		}
-		// Admin with both branches CAN manage normally.
+		// Plain branch admin cannot update an akuntan user (KEPUTUSAN #3).
 		if r := doJSON(t, env.router, "PUT", "/api/users/"+aktJktID+"/access", map[string]any{
 			"branchIds": []string{"branch-jkt"},
 			"reason":    "Tetap JKT",
-		}, admJktCookie, nil); r.Code != http.StatusOK {
-			t.Fatalf("same-branch access update expected 200, got %d: %s", r.Code, r.Body.String())
+		}, admJktCookie, nil); r.Code != http.StatusForbidden {
+			t.Fatalf("admin_sistem updating akuntan expected 403 (KEPUTUSAN #3), got %d: %s", r.Code, r.Body.String())
+		}
+		// Owner (adminCookie) CAN manage the akuntan user normally.
+		if r := doJSON(t, env.router, "PUT", "/api/users/"+aktJktID+"/access", map[string]any{
+			"branchIds": []string{"branch-jkt"},
+			"reason":    "Tetap JKT oleh pemilik",
+		}, adminCookie, nil); r.Code != http.StatusOK {
+			t.Fatalf("owner updating akuntan expected 200, got %d: %s", r.Code, r.Body.String())
 		}
 	})
 

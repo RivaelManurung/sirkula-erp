@@ -1,5 +1,6 @@
 "use client";
 
+import { showDate } from "@/lib/business-date";
 import { useState } from "react";
 import { CalendarCheck, CircleAlert, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -45,7 +46,7 @@ export function ActivitiesScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat aktivitas…" />
       : rows.length === 0 ? <EmptyState icon={CalendarCheck} title="Belum ada aktivitas" description="Catat telepon, kunjungan, atau tugas." />
       : <DataTable rows={rows} title="Daftar aktivitas" columns={[
-        { key: "dueDate", label: "Tenggat", render: (r) => r.dueDate || "—" },
+        { key: "dueDate", label: "Tenggat", render: (r) => showDate(r.dueDate) },
         { key: "type", label: "Jenis", render: (r) => activityTypeLabels[r.type] ?? r.type },
         { key: "subject", label: "Judul", render: (r) => r.subject },
         { key: "relatedName", label: "Terkait", render: (r) => r.relatedName || "—" },

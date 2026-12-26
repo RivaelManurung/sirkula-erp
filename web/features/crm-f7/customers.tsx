@@ -1,5 +1,6 @@
 "use client";
 
+import { showDate } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { Contact, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -86,7 +87,7 @@ export function Customer360Screen({ path }: { path: string }) {
         </div>
         {data[tab].length === 0 ? <EmptyState icon={Contact} title="Belum ada data" />
           : tab === "documents" ? <DataTable rows={data.documents} title="Dokumen" columns={[
-            { key: "docDate", label: "Tanggal", render: (r) => r.docDate },
+            { key: "docDate", label: "Tanggal", render: (r) => showDate(r.docDate) },
             { key: "docType", label: "Jenis", render: (r) => docTypeLabels[r.docType] ?? r.docType },
             { key: "docNumber", label: "Nomor", render: (r) => r.docNumber || "Draft" },
             { key: "amount", label: "Nilai", numeric: true, render: (r) => money(r.amount) },
@@ -94,8 +95,8 @@ export function Customer360Screen({ path }: { path: string }) {
           ]} />
           : tab === "invoices" ? <DataTable rows={data.invoices} title="Tagihan" columns={[
             { key: "docNumber", label: "Nomor", render: (r) => r.docNumber },
-            { key: "docDate", label: "Tanggal", render: (r) => r.docDate },
-            { key: "dueDate", label: "Jatuh tempo", render: (r) => r.dueDate || "—" },
+            { key: "docDate", label: "Tanggal", render: (r) => showDate(r.docDate) },
+            { key: "dueDate", label: "Jatuh tempo", render: (r) => showDate(r.dueDate) },
             { key: "grandTotal", label: "Total", numeric: true, render: (r) => money(r.grandTotal) },
             { key: "outstanding", label: "Sisa", numeric: true, sum: true, render: (r) => money(r.outstanding) },
           ]} />
@@ -106,14 +107,14 @@ export function Customer360Screen({ path }: { path: string }) {
             { key: "ownerName", label: "Sales", render: (r) => r.ownerName },
           ]} />
           : tab === "activities" ? <DataTable rows={data.activities} title="Aktivitas" columns={[
-            { key: "dueDate", label: "Tenggat", render: (r) => r.dueDate || "—" },
+            { key: "dueDate", label: "Tenggat", render: (r) => showDate(r.dueDate) },
             { key: "type", label: "Jenis", render: (r) => activityTypeLabels[r.type] ?? r.type },
             { key: "subject", label: "Judul", render: (r) => r.subject },
             { key: "notes", label: "Catatan", render: (r) => r.notes || "—" },
             { key: "done", label: "Status", render: (r) => r.done ? "Selesai" : "Terbuka" },
           ]} />
           : <DataTable rows={data.communications} title="Komunikasi" columns={[
-            { key: "date", label: "Tanggal", render: (r) => r.date },
+            { key: "date", label: "Tanggal", render: (r) => showDate(r.date) },
             { key: "kind", label: "Jenis", render: (r) => communicationLabels[r.kind] ?? r.kind },
             { key: "subject", label: "Keterangan", render: (r) => r.subject },
           ]} />}

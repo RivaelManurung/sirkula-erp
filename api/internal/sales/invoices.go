@@ -1353,8 +1353,8 @@ func (s *Service) PostSalesInvoice(ctx context.Context, actor *auth.Actor, id st
 	}
 
 	jeID, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
-		DocType:       "SI",
-		DefaultPrefix: "SI",
+		DocType:       "JE",
+		DefaultPrefix: "JE",
 		BranchID:      branchID,
 		PostingDate:   postingDate,
 		SourceType:    "sales_invoice",
@@ -1478,6 +1478,32 @@ func (s *Service) CancelSalesInvoice(ctx context.Context, actor *auth.Actor, id 
 	_ = tx.QueryRow(ctx, `SELECT count(*) FROM credit_note_allocation WHERE invoice_id = $1 AND status = 'aktif'`, id).Scan(&activeCNAlloc)
 	if activeCNAlloc > 0 {
 		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena masih memiliki alokasi nota kredit aktif.")
+	}
+	// B-14: tolak batal faktur bila sudah ada retur penjualan terposting yang merujuknya atau surat jalannya.
+	var retNum *string
+	errRet := tx.QueryRow(ctx, `
+		SELECT sr.doc_number
+		FROM sales_return sr
+		WHERE sr.status = 'posted'
+		  AND (
+		    sr.sales_invoice_id = $1
+		    OR (sr.delivery_note_id IS NOT NULL AND sr.delivery_note_id IN (
+		      SELECT dnl.delivery_note_id
+		      FROM sales_invoice_line sil
+		      JOIN delivery_note_line dnl ON dnl.id = sil.delivery_note_line_id
+		      WHERE sil.sales_invoice_id = $1 AND sil.delivery_note_line_id IS NOT NULL
+		    ))
+		  )
+		LIMIT 1
+	`, id).Scan(&retNum)
+	if errRet == nil {
+		label := ptrStr(retNum)
+		if label == "" {
+			label = "terposting"
+		}
+		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena sudah memiliki retur penjualan " + label + ". Batalkan retur terlebih dahulu.")
+	} else if !errors.Is(errRet, pgx.ErrNoRows) {
+		return nil, shared.Internal("Gagal memeriksa retur penjualan terkait.", errRet)
 	}
 
 	var writtenOff bool

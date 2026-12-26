@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -50,7 +50,7 @@ func trimPtr(p *string) *string {
 }
 
 func todayUTC() string {
-	return time.Now().UTC().Format("2006-01-02")
+	return shared.TodayDate(shared.DefaultTimezone)
 }
 
 func hashRequest(parts ...string) string {
@@ -350,15 +350,16 @@ func resolveTaxRateTx(ctx context.Context, tx pgx.Tx, taxCodeID, docDate string)
 }
 
 func maxPOSDiscountPercentTx(ctx context.Context, tx pgx.Tx, asOfDate string) (*decimal.Decimal, error) {
+	// C-09: baca pos.defaults JSON (maxDiscountPercent) atau kunci lama max_discount_percent.
 	var raw []byte
 	err := tx.QueryRow(ctx, `
 		SELECT value
 		FROM app_config
 		WHERE category = 'pos'
-		  AND key = 'max_discount_percent'
+		  AND key IN ('pos.defaults', 'max_discount_percent')
 		  AND effective_from <= $1::date
 		  AND (effective_to IS NULL OR effective_to >= $1::date)
-		ORDER BY effective_from DESC
+		ORDER BY CASE WHEN key = 'pos.defaults' THEN 0 ELSE 1 END, effective_from DESC
 		LIMIT 1
 	`, asOfDate).Scan(&raw)
 	if err != nil {
@@ -367,7 +368,24 @@ func maxPOSDiscountPercentTx(ctx context.Context, tx pgx.Tx, asOfDate string) (*
 		}
 		return nil, shared.Internal("Gagal membaca konfigurasi diskon maksimum POS.", err)
 	}
-	valStr := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+	trimmed := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(trimmed, "{") {
+		var cfg map[string]any
+		if err := json.Unmarshal(raw, &cfg); err == nil {
+			if v, ok := cfg["maxDiscountPercent"]; ok && v != nil {
+				valStr := strings.TrimSpace(fmt.Sprintf("%v", v))
+				if valStr != "" && valStr != "null" {
+					d, err := decimal.NewFromString(valStr)
+					if err != nil {
+						return nil, shared.Internal("Nilai konfigurasi pos.defaults.maxDiscountPercent tidak valid.", err)
+					}
+					return &d, nil
+				}
+			}
+		}
+		return nil, nil
+	}
+	valStr := strings.Trim(trimmed, `"`)
 	if valStr == "" || valStr == "null" {
 		return nil, nil
 	}

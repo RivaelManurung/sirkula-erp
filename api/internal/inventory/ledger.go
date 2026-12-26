@@ -306,7 +306,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 	// BR-02: reject backdating earlier than last_posting_at for item-warehouse.
 	if lastPostingAt != nil && in.PostingAt.Before(*lastPostingAt) {
 		return nil, shared.Conflict(
-			fmt.Sprintf("Posting mundur ditolak untuk barang %s di gudang ini (BR-02). Posting terakhir: %s.", itemSKU, lastPostingAt.UTC().Format(time.RFC3339)),
+			fmt.Sprintf("Posting mundur ditolak untuk barang %s di gudang ini. Posting terakhir: %s.", itemSKU, shared.FormatWIB(*lastPostingAt)),
 		)
 	}
 
@@ -1218,6 +1218,35 @@ func (s *Service) UpdateBatchQuality(ctx context.Context, actor *auth.Actor, bat
 			return nil, shared.NotFound("Batch tidak ditemukan.")
 		}
 		return nil, shared.Internal("Gagal mengunci batch.", err)
+	}
+	// D-03: ensure actor has branch access to every warehouse currently holding this batch.
+	bRows, err := tx.Query(ctx, `
+		SELECT DISTINCT w.branch_id
+		FROM stock_batch_balance sbb
+		JOIN warehouse w ON w.id = sbb.warehouse_id
+		WHERE sbb.batch_id = $1 AND sbb.qty > 0
+	`, batchID)
+	if err != nil {
+		return nil, shared.Internal("Gagal memeriksa cabang batch.", err)
+	}
+	var batchBranches []string
+	for bRows.Next() {
+		var bid string
+		if err := bRows.Scan(&bid); err != nil {
+			bRows.Close()
+			return nil, shared.Internal("Gagal membaca cabang batch.", err)
+		}
+		batchBranches = append(batchBranches, bid)
+	}
+	bRows.Close()
+	for _, bid := range batchBranches {
+		if !actor.HasBranch(bid) {
+			return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang yang menyimpan batch ini.")
+		}
+	}
+	// D-03: a batch rejected by inspection cannot be released directly from inventory.
+	if prevQuality == "ditolak" && qualityStatus != "ditolak" {
+		return nil, shared.Conflict("Batch yang ditolak inspeksi hanya dapat diubah melalui keputusan inspeksi mutu baru.")
 	}
 	if _, err := tx.Exec(ctx, `UPDATE batch SET quality_status = $2, updated_at = now() WHERE id = $1`, batchID, qualityStatus); err != nil {
 		return nil, shared.Internal("Gagal memperbarui mutu batch.", err)

@@ -1,5 +1,6 @@
 "use client";
 
+import { showDate, today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Inbox, ShieldAlert, type LucideIcon } from "lucide-react";
 import { DocumentForm, type Field } from "@/components/document-form";
@@ -25,9 +26,10 @@ export type FormState = {
   save: (values: Record<string, unknown>) => Promise<string>;
 };
 
-const dateFormat = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
-export const showDate = (value: string) => value ? dateFormat.format(new Date(`${value.slice(0, 10)}T00:00:00Z`)) : "—";
-export const todayIso = () => new Date().toLocaleDateString("en-CA");
+export { showDate };
+export const todayIso = today;
+export const religionOptions = ["Islam", "Kristen", "Katolik", "Hindu", "Buddha", "Konghucu", "Kepercayaan"]
+  .map((label) => ({ value: label.toLocaleLowerCase("id"), label }));
 export const text = (value: unknown) => String(value ?? "").trim();
 
 export const post = <T = unknown,>(path: string, body?: unknown, method = "POST") =>

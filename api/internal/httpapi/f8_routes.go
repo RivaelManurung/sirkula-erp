@@ -1,7 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -11,12 +15,78 @@ import (
 	"sirkula/api/internal/shared"
 )
 
+// mfgCostKeys lists JSON keys stripped from /api/mfg/* responses when the actor lacks costing:view (D-06).
+var mfgCostKeys = map[string]struct{}{
+	"stdMaterialCost": {}, "stdLaborCost": {}, "stdOverheadCost": {}, "stdTotalCost": {}, "stdUnitCost": {},
+	"actualMaterialCost": {}, "actualLaborCost": {}, "actualOverheadCost": {}, "actualTotalCost": {},
+	"finishedGoodsCost": {}, "wipBalance": {}, "varianceCost": {}, "totalWipWorkOrders": {}, "wipAccountBalance": {},
+	"laborRatePerHour": {}, "overheadRatePerHour": {}, "laborCost": {}, "overheadCost": {}, "totalCost": {},
+	"unitCost": {}, "serviceFee": {}, "materialCostSent": {}, "totalReceivedCost": {}, "sentCost": {},
+}
+
+func stripCostKeysValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			if _, drop := mfgCostKeys[k]; drop {
+				continue
+			}
+			out[k] = stripCostKeysValue(val)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, val := range x {
+			out[i] = stripCostKeysValue(val)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+type costStripWriter struct {
+	gin.ResponseWriter
+	buf *bytes.Buffer
+}
+
+func (w *costStripWriter) Write(b []byte) (int, error) {
+	return w.buf.Write(b)
+}
+
+func mfgCostStripMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		actor := currentActor(c)
+		if actor != nil && actor.HasPermission("costing:view") {
+			c.Next()
+			return
+		}
+		w := &costStripWriter{ResponseWriter: c.Writer, buf: &bytes.Buffer{}}
+		c.Writer = w
+		c.Next()
+		body := w.buf.Bytes()
+		ct := w.Header().Get("Content-Type")
+		if strings.Contains(ct, "application/json") && len(body) > 0 {
+			var parsed any
+			if err := json.Unmarshal(body, &parsed); err == nil {
+				if stripped, err := json.Marshal(stripCostKeysValue(parsed)); err == nil {
+					body = stripped
+					w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+				}
+			}
+		}
+		_, _ = w.ResponseWriter.Write(body)
+	}
+}
+
 func (s *Server) registerF8Routes(prot *gin.RouterGroup) {
 	mfg := f8mfg.NewService(s.pool)
 	qc := f8qc.NewService(s.pool)
 	plan := f8plan.NewService(s.pool)
 
 	g := prot.Group("/mfg")
+	g.Use(mfgCostStripMiddleware())
 
 	// Work Centers (MFG-03)
 	g.GET("/work-centers", func(c *gin.Context) {

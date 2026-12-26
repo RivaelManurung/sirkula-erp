@@ -594,9 +594,11 @@ func (s *Service) PostPurchaseReturn(ctx context.Context, actor *auth.Actor, id 
 		}
 		grniTotal = grniTotal.Add(mustDec(l.GrniAmount))
 		netAmt := mustDec(l.NetAmount)
+		taxAmt := mustDec(l.TaxAmount)
+		grossAmt := netAmt.Add(taxAmt)
 		netTotal = netTotal.Add(netAmt)
-		if netAmt.IsPositive() {
-			// Billed portion: reduce payable if the bill still has outstanding; otherwise it becomes a supplier advance (credit).
+		if grossAmt.IsPositive() {
+			// Billed portion: reduce payable by DPP + PPN if the bill still has outstanding; otherwise it becomes a supplier advance (credit).
 			var billID string
 			errBill := tx.QueryRow(ctx, `SELECT b.id FROM vendor_bill_line bl JOIN vendor_bill b ON b.id = bl.bill_id
 				WHERE bl.receipt_line_id = $1 AND b.status = 'posted' ORDER BY b.created_at, b.id LIMIT 1`, l.ReceiptLineID).Scan(&billID)
@@ -606,7 +608,7 @@ func (s *Service) PostPurchaseReturn(ctx context.Context, actor *auth.Actor, id 
 				if err != nil {
 					return nil, err
 				}
-				applied = netAmt
+				applied = grossAmt
 				if applied.GreaterThan(outstanding) {
 					applied = outstanding
 				}
@@ -617,11 +619,11 @@ func (s *Service) PostPurchaseReturn(ctx context.Context, actor *auth.Actor, id 
 			} else if !errors.Is(errBill, pgx.ErrNoRows) {
 				return nil, shared.Internal("Gagal mencari tagihan baris penerimaan.", errBill)
 			}
-			if rest := netAmt.Sub(applied); rest.IsPositive() {
+			if rest := grossAmt.Sub(applied); rest.IsPositive() {
 				advanceTotal = advanceTotal.Add(rest)
 			}
 		}
-		taxTotal = taxTotal.Add(mustDec(l.TaxAmount))
+		taxTotal = taxTotal.Add(taxAmt)
 		stockTotal = stockTotal.Add(stockValue)
 		stockByWh[rl.StockWarehouseID] = stockByWh[rl.StockWarehouseID].Add(stockValue)
 		if _, err := tx.Exec(ctx, `UPDATE goods_receipt_line SET qty_returned = qty_returned + $2::numeric WHERE id = $1`, l.ReceiptLineID, baseQty.String()); err != nil {
@@ -656,7 +658,7 @@ func (s *Service) PostPurchaseReturn(ctx context.Context, actor *auth.Actor, id 
 		}
 		jLines = append(jLines, jLine(stockAcc, r.BranchID, "", decimal.Zero, val, "Stok keluar karena retur"))
 	}
-	variance := stockTotal.Sub(grniTotal).Sub(netTotal).Sub(taxTotal)
+	variance := stockTotal.Sub(grniTotal).Sub(netTotal)
 	if variance.IsPositive() {
 		jLines = append(jLines, jLine(varianceAcc, r.BranchID, r.VendorID, variance, decimal.Zero, "Selisih nilai stok retur"))
 	} else if variance.IsNegative() {

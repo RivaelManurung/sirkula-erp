@@ -64,6 +64,46 @@ func parseBoolField(raw string) (bool, bool) {
 	}
 }
 
+// parseImportDecimal menolak format angka ambigu seperti "1.000" atau "2.500"
+// yang bisa berarti seribu (id-ID) atau desimal (en-US) (A-01).
+func parseImportDecimal(raw string) (decimal.Decimal, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return decimal.Zero, errors.New("format angka tidak valid")
+	}
+	if strings.Contains(s, ",") {
+		return decimal.Zero, errors.New("format angka tidak valid: gunakan titik sebagai desimal tanpa pemisah ribuan")
+	}
+	if parts := strings.Split(s, "."); len(parts) == 2 && len(parts[1]) == 3 {
+		intPart := strings.TrimPrefix(parts[0], "-")
+		if len(intPart) >= 1 && len(intPart) <= 3 {
+			return decimal.Zero, errors.New("format angka tidak valid (ambigu pemisah ribuan/desimal seperti 1.000)")
+		}
+	} else if len(parts) > 2 {
+		return decimal.Zero, errors.New("format angka tidak valid: jangan gunakan pemisah ribuan")
+	}
+	d, err := shared.ParseQty(s)
+	if err != nil {
+		return decimal.Zero, errors.New("format angka tidak valid")
+	}
+	return d, nil
+}
+
+func importRequiredPerm(kind string) string {
+	switch kind {
+	case KindItems:
+		return "items:create"
+	case KindParties:
+		return "contacts:create"
+	case KindStockOpening:
+		return "inventory:create"
+	case KindFinanceOpening:
+		return "accounting:post"
+	default:
+		return "admin_settings:create"
+	}
+}
+
 func isValidISODate(raw string) bool {
 	if strings.TrimSpace(raw) == "" {
 		return false
@@ -81,7 +121,16 @@ func ValidateImportCSV(kind string, content []byte) (*ValidationResult, error) {
 	// Strip UTF-8 BOM if present.
 	content = bytes.TrimPrefix(content, []byte{0xEF, 0xBB, 0xBF})
 
+	// A-26: deteksi otomatis pemisah titik koma (;) dari ekspor Excel Indonesia.
 	r := csv.NewReader(bytes.NewReader(content))
+	if nl := bytes.IndexByte(content, '\n'); nl >= 0 {
+		firstLine := content[:nl]
+		if bytes.Count(firstLine, []byte(";")) > bytes.Count(firstLine, []byte(",")) {
+			r.Comma = ';'
+		}
+	} else if bytes.Count(content, []byte(";")) > bytes.Count(content, []byte(",")) {
+		r.Comma = ';'
+	}
 	r.TrimLeadingSpace = true
 	records, err := r.ReadAll()
 	if err != nil {
@@ -264,6 +313,10 @@ func ValidateImportCSV(kind string, content []byte) (*ValidationResult, error) {
 			uomCode := rowMap["uom_code"]
 			qtyRaw := rowMap["qty"]
 			costRaw := rowMap["unit_cost"]
+			batchNo := rowMap["batch_no"]
+			mfgDate := rowMap["mfg_date"]
+			expiryDate := rowMap["expiry_date"]
+			serialNo := rowMap["serial_no"]
 
 			if branchCode == "" {
 				addErr("branch_code", "branch_code wajib diisi.")
@@ -280,7 +333,13 @@ func ValidateImportCSV(kind string, content []byte) (*ValidationResult, error) {
 			if uomCode == "" {
 				addErr("uom_code", "uom_code wajib diisi.")
 			}
-			key := branchCode + "|" + docDate + "|" + itemSKU + "|" + whCode
+			if mfgDate != "" && !isValidISODate(mfgDate) {
+				addErr("mfg_date", "mfg_date harus berformat YYYY-MM-DD.")
+			}
+			if expiryDate != "" && !isValidISODate(expiryDate) {
+				addErr("expiry_date", "expiry_date harus berformat YYYY-MM-DD.")
+			}
+			key := branchCode + "|" + docDate + "|" + itemSKU + "|" + whCode + "|" + batchNo + "|" + serialNo
 			if branchCode != "" && itemSKU != "" && whCode != "" {
 				if prev, dup := seenKeys[key]; dup {
 					addErr("item_sku", fmt.Sprintf("Baris stok awal duplikat dalam berkas (baris %d).", prev))
@@ -288,10 +347,14 @@ func ValidateImportCSV(kind string, content []byte) (*ValidationResult, error) {
 					seenKeys[key] = rowNum
 				}
 			}
-			if qty, err := shared.ParseQty(qtyRaw); err != nil || !qty.IsPositive() {
+			if qty, err := parseImportDecimal(qtyRaw); err != nil {
+				addErr("qty", "qty: "+err.Error())
+			} else if !qty.IsPositive() {
 				addErr("qty", "qty harus berupa angka desimal > 0.")
 			}
-			if cost, err := shared.ParseQty(costRaw); err != nil || cost.IsNegative() {
+			if cost, err := parseImportDecimal(costRaw); err != nil {
+				addErr("unit_cost", "unit_cost: "+err.Error())
+			} else if cost.IsNegative() {
 				addErr("unit_cost", "unit_cost harus berupa angka desimal >= 0.")
 			}
 
@@ -361,6 +424,11 @@ func ValidateImportCSV(kind string, content []byte) (*ValidationResult, error) {
 func (s *Service) PreviewCSVImport(ctx context.Context, actor *auth.Actor, kind, fileName string, content []byte, meta system.AuditMeta) (*ImportBatch, error) {
 	if err := auth.Authorize(actor, "admin_settings:create", ""); err != nil {
 		return nil, err
+	}
+	if reqPerm := importRequiredPerm(kind); reqPerm != "admin_settings:create" {
+		if err := auth.Authorize(actor, reqPerm, ""); err != nil {
+			return nil, err
+		}
 	}
 	kind = strings.TrimSpace(kind)
 	if _, ok := templates[kind]; !ok {
@@ -492,6 +560,11 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 	}
 	if batch.ErrorRows > 0 {
 		return nil, shared.BadRequest("Batch impor masih memiliki baris error dan tidak dapat dikomit.")
+	}
+	if reqPerm := importRequiredPerm(batch.Kind); reqPerm != "admin_settings:create" {
+		if err := auth.Authorize(actor, reqPerm, ""); err != nil {
+			return nil, err
+		}
 	}
 
 	var rows []map[string]string
@@ -729,30 +802,56 @@ func commitStockOpeningTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, row
 
 		for lineIdx, row := range groups[k] {
 			var itemID, whID, uomID string
-			if err := tx.QueryRow(ctx, `SELECT id FROM item WHERE sku = $1`, row["item_sku"]).Scan(&itemID); err != nil {
+			var hasBatch, hasSerial, hasExpiry, isIntOnly bool
+			if err := tx.QueryRow(ctx, `SELECT id, has_batch, has_serial, has_expiry FROM item WHERE upper(sku) = upper($1)`, row["item_sku"]).Scan(&itemID, &hasBatch, &hasSerial, &hasExpiry); err != nil {
 				return nil, shared.BadRequest(fmt.Sprintf("Barang SKU %s tidak ditemukan.", row["item_sku"]))
 			}
-			if err := tx.QueryRow(ctx, `SELECT id FROM warehouse WHERE code = $1 AND branch_id = $2`, row["warehouse_code"], branchID).Scan(&whID); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT id FROM warehouse WHERE upper(code) = upper($1) AND branch_id = $2`, row["warehouse_code"], branchID).Scan(&whID); err != nil {
 				return nil, shared.BadRequest(fmt.Sprintf("Gudang %s tidak ditemukan pada cabang %s.", row["warehouse_code"], k.branchCode))
 			}
-			if err := tx.QueryRow(ctx, `SELECT id FROM uom WHERE upper(code) = upper($1)`, row["uom_code"]).Scan(&uomID); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT id, is_integer_only FROM uom WHERE upper(code) = upper($1)`, row["uom_code"]).Scan(&uomID, &isIntOnly); err != nil {
 				return nil, shared.BadRequest(fmt.Sprintf("Satuan %s tidak ditemukan.", row["uom_code"]))
 			}
-			qty, err := shared.ParseQty(row["qty"])
+			qty, err := parseImportDecimal(row["qty"])
 			if err != nil {
-				return nil, err
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty %s.", lineIdx+2, err.Error()))
 			}
-			unitCost, err := shared.ParseQty(row["unit_cost"])
+			if isIntOnly && !qty.Equal(qty.Truncate(0)) {
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty pada satuan %s harus bilangan bulat.", lineIdx+2, row["uom_code"]))
+			}
+			unitCost, err := parseImportDecimal(row["unit_cost"])
 			if err != nil {
-				return nil, err
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: unit_cost %s.", lineIdx+2, err.Error()))
+			}
+			batchNo := strings.TrimSpace(row["batch_no"])
+			mfgDate := strings.TrimSpace(row["mfg_date"])
+			expiryDate := strings.TrimSpace(row["expiry_date"])
+			serialNo := strings.TrimSpace(row["serial_no"])
+			if hasBatch && batchNo == "" {
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: barang %s wajib mengisi batch_no.", lineIdx+2, row["item_sku"]))
+			}
+			if hasExpiry && expiryDate == "" {
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: barang %s wajib mengisi expiry_date.", lineIdx+2, row["item_sku"]))
+			}
+			if hasSerial && serialNo == "" {
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: barang %s wajib mengisi serial_no.", lineIdx+2, row["item_sku"]))
 			}
 			totalVal := shared.RoundMoney(qty.Mul(unitCost))
 
+			lineID := shared.NewID("sopl")
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO stock_opening_line (id, opening_id, line_no, item_id, warehouse_id, uom_id, qty, conversion_factor, base_qty, unit_cost, total_value)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, '1.000000000', $7, $8, $9)
-			`, shared.NewID("sopl"), openID, lineIdx+1, itemID, whID, uomID, shared.FormatQty(qty), shared.FormatQty(unitCost), shared.FormatMoney(totalVal)); err != nil {
+			`, lineID, openID, lineIdx+1, itemID, whID, uomID, shared.FormatQty(qty), shared.FormatQty(unitCost), shared.FormatMoney(totalVal)); err != nil {
 				return nil, shared.Internal("Gagal menyimpan baris saldo awal stok.", err)
+			}
+			if batchNo != "" || serialNo != "" {
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO stock_opening_line_allocation (id, line_id, batch_no, mfg_date, expiry_date, serial_no, base_qty)
+					VALUES ($1, $2, $3, $4::date, $5::date, $6, $7::numeric)
+				`, shared.NewID("sopa"), lineID, nullableStr(batchNo), nullableStr(mfgDate), nullableStr(expiryDate), nullableStr(serialNo), shared.FormatQty(qty)); err != nil {
+					return nil, shared.Internal("Gagal menyimpan alokasi batch/serial saldo awal stok.", err)
+				}
 			}
 		}
 		ids = append(ids, openID)

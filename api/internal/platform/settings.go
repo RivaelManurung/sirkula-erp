@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -144,19 +145,22 @@ func (s *Service) UpdateSystemSettings(ctx context.Context, actor *auth.Actor, i
 		if v == "" {
 			return nil, shared.BadRequest("Zona waktu tidak boleh kosong.")
 		}
+		if _, err := time.LoadLocation(v); err != nil {
+			return nil, shared.BadRequest("Zona waktu tidak valid (contoh: Asia/Jakarta, Asia/Makassar, Asia/Jayapura).")
+		}
 		after.Timezone = v
 	}
 	if in.DateFormat != nil {
 		v := strings.TrimSpace(*in.DateFormat)
-		if v == "" {
-			return nil, shared.BadRequest("Format tanggal tidak boleh kosong.")
+		if v != "DD-MM-YYYY" && v != "DD/MM/YYYY" && v != "YYYY-MM-DD" && v != "DD MMM YYYY" {
+			return nil, shared.BadRequest("Format tanggal tidak valid.")
 		}
 		after.DateFormat = v
 	}
 	if in.NumberFormat != nil {
 		v := strings.TrimSpace(*in.NumberFormat)
-		if v == "" {
-			return nil, shared.BadRequest("Format angka tidak boleh kosong.")
+		if v != "id-ID" && v != "en-US" {
+			return nil, shared.BadRequest("Format angka tidak valid (pilihan: id-ID atau en-US).")
 		}
 		after.NumberFormat = v
 	}

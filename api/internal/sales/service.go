@@ -107,7 +107,7 @@ func normalizePaging(limit, offset int) (int, int) {
 func defaultDate(d string) string {
 	d = strings.TrimSpace(d)
 	if d == "" {
-		return time.Now().UTC().Format("2006-01-02")
+		return shared.TodayDate(shared.DefaultTimezone)
 	}
 	return d
 }
@@ -118,15 +118,11 @@ func validDate(d string) bool {
 }
 
 func parsePostingAt(postingDate string) time.Time {
-	t, err := time.Parse("2006-01-02", postingDate)
+	t, err := shared.ResolvePostingAt(postingDate, shared.DefaultTimezone)
 	if err != nil {
-		return time.Now().UTC()
+		return shared.NowFunc().UTC()
 	}
-	now := time.Now().UTC()
-	if t.Year() == now.Year() && t.Month() == now.Month() && t.Day() == now.Day() {
-		return now
-	}
-	return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.UTC)
+	return t
 }
 
 func strPtr(s string) *string {
@@ -217,6 +213,56 @@ func isOwnerScoped(actor *auth.Actor) bool {
 func requireBranch(actor *auth.Actor, branchID string) error {
 	if actor == nil || !actor.HasBranch(branchID) {
 		return shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
+	}
+	return nil
+}
+
+// requireOwnerIfScoped menolak akses jika aktor hanya berperan sales dan bukan pemilik dokumen (B-07).
+func requireOwnerIfScoped(actor *auth.Actor, ownerID string) error {
+	if isOwnerScoped(actor) && strings.TrimSpace(ownerID) != actor.ID {
+		return shared.Forbidden("Anda tidak memiliki akses ke dokumen milik pengguna lain.")
+	}
+	return nil
+}
+
+// requireCustomerOwnerIfScopedTx menolak sales membuat/membaca dokumen untuk pelanggan milik orang lain (B-07).
+func requireCustomerOwnerIfScopedTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, customerID string) error {
+	if !isOwnerScoped(actor) {
+		return nil
+	}
+	var ownerID *string
+	if err := tx.QueryRow(ctx, `SELECT owner_id FROM party WHERE id = $1`, customerID).Scan(&ownerID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return shared.NotFound("Pelanggan tidak ditemukan.")
+		}
+		return shared.Internal("Gagal memeriksa pemilik pelanggan.", err)
+	}
+	owner := strings.TrimSpace(ptrStr(ownerID))
+	if owner != "" && owner != actor.ID {
+		return shared.Forbidden("Anda tidak memiliki akses ke pelanggan milik pengguna lain.")
+	}
+	return nil
+}
+
+// requireWarehouseInBranchTx memastikan gudang aktif dan milik cabang dokumen (B-06, E-03).
+func requireWarehouseInBranchTx(ctx context.Context, tx pgx.Tx, warehouseID, branchID string) error {
+	warehouseID = strings.TrimSpace(warehouseID)
+	if warehouseID == "" {
+		return nil
+	}
+	var whBranch string
+	var active bool
+	if err := tx.QueryRow(ctx, `SELECT branch_id, active FROM warehouse WHERE id = $1`, warehouseID).Scan(&whBranch, &active); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return shared.BadRequest("Gudang tidak ditemukan.")
+		}
+		return shared.Internal("Gagal memeriksa gudang.", err)
+	}
+	if !active {
+		return shared.BadRequest("Gudang tidak aktif.")
+	}
+	if whBranch != branchID {
+		return shared.BadRequest("Gudang bukan milik cabang dokumen.")
 	}
 	return nil
 }

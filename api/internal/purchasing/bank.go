@@ -925,7 +925,26 @@ func (s *Service) PostCashTransaction(ctx context.Context, actor *auth.Actor, id
 	if err := validatePostingAccountTx(ctx, tx, d.OffsetAccountID, "Akun lawan"); err != nil {
 		return nil, err
 	}
+	// C-28: akun lawan tidak boleh sama dengan akun kas/bank sumber.
+	if d.OffsetAccountID == bankAcc {
+		return nil, shared.BadRequest("Akun lawan tidak boleh sama dengan akun kas/bank sumber.")
+	}
 	amt, _ := decimal.NewFromString(d.Amount)
+	// C-14: cegah saldo kas menjadi negatif pada transaksi keluar akun kas.
+	if d.Direction == "keluar" && amt.IsPositive() {
+		var accType string
+		_ = tx.QueryRow(ctx, `SELECT account_type FROM account WHERE id = $1`, bankAcc).Scan(&accType)
+		if accType == "cash" {
+			var balStr string
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(debit - credit), 0)::text FROM journal_line WHERE account_id = $1 AND branch_id = $2`, bankAcc, d.BranchID).Scan(&balStr); err != nil {
+				return nil, shared.Internal("Gagal memeriksa saldo kas.", err)
+			}
+			bal, _ := decimal.NewFromString(balStr)
+			if amt.GreaterThan(bal) {
+				return nil, shared.Conflict("Saldo kas tidak mencukupi untuk transaksi keluar ini.")
+			}
+		}
+	}
 	var lines []accounting.JournalLineInput
 	if d.Direction == "masuk" {
 		lines = []accounting.JournalLineInput{

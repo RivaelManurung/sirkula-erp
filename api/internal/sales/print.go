@@ -121,7 +121,7 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	}
 	b.WriteString(tpl.Footer())
 	b.WriteString(`<div class="sign"><div>Dibuat oleh</div><div>` + html.EscapeString(d.SignLabel) + `</div></div>`)
-	b.WriteString(`<div class="note">Dicetak: ` + time.Now().UTC().Format("2006-01-02 15:04") + ` UTC</div>`)
+	b.WriteString(`<div class="note">Dicetak: ` + shared.FormatWIB(time.Now()) + `</div>`)
 	b.WriteString(`</body></html>`)
 	return b.String(), nil
 }
@@ -185,16 +185,21 @@ func (s *Service) printSalesOrderTitled(ctx context.Context, actor *auth.Actor, 
 		return "", err
 	}
 	var branchID, docNum, docDate, postDate, status, party, notes, sub, disc, tax, grand string
+	var ownerID *string
 	err := s.pool.QueryRow(ctx, `
 		SELECT so.branch_id, COALESCE(so.doc_number,''), so.doc_date::text, COALESCE(so.posting_date::text,''),
 		       so.status, COALESCE(p.name,''), COALESCE(so.notes,''),
-		       so.subtotal::text, so.discount_total::text, so.tax_total::text, so.grand_total::text
+		       so.subtotal::text, so.discount_total::text, so.tax_total::text, so.grand_total::text,
+		       so.owner_id
 		FROM sales_order so LEFT JOIN party p ON p.id = so.customer_id WHERE so.id = $1
-	`, id).Scan(&branchID, &docNum, &docDate, &postDate, &status, &party, &notes, &sub, &disc, &tax, &grand)
+	`, id).Scan(&branchID, &docNum, &docDate, &postDate, &status, &party, &notes, &sub, &disc, &tax, &grand, &ownerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", shared.NotFound("Pesanan penjualan tidak ditemukan.")
 	}
 	if err := requireBranch(actor, branchID); err != nil {
+		return "", err
+	}
+	if err := requireOwnerIfScoped(actor, ptrStr(ownerID)); err != nil {
 		return "", err
 	}
 	rows, _ := s.pool.Query(ctx, `

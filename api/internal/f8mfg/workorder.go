@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -175,6 +176,8 @@ type IssueInput struct {
 	PostingDate string           `json:"postingDate"`
 	WarehouseID string           `json:"warehouseId"`
 	Notes       string           `json:"notes"`
+	IsExtra     bool             `json:"isExtra"`
+	ExtraReason string           `json:"extraReason"`
 	Lines       []IssueLineInput `json:"lines"`
 }
 
@@ -440,6 +443,20 @@ func (s *Service) CreateWorkOrder(ctx context.Context, actor *auth.Actor, in Wor
 	if err != nil {
 		return nil, err
 	}
+	// D-18: cegah overflow numeric di Postgres.
+	if plannedQty.GreaterThan(decimal.NewFromInt(1_000_000_000)) {
+		return nil, shared.BadRequest("plannedQty terlalu besar.")
+	}
+	// D-17: validasi tanggal selesai >= tanggal mulai.
+	if in.PlannedStartDate != nil && in.PlannedEndDate != nil && *in.PlannedStartDate != "" && *in.PlannedEndDate != "" && *in.PlannedEndDate < *in.PlannedStartDate {
+		return nil, shared.BadRequest("Tanggal selesai rencana tidak boleh sebelum tanggal mulai.")
+	}
+	// D-18: validasi format postingDate jika diisi.
+	if pd := strings.TrimSpace(in.PostingDate); pd != "" {
+		if _, err := time.Parse("2006-01-02", pd); err != nil {
+			return nil, shared.BadRequest("Format postingDate tidak valid (gunakan YYYY-MM-DD).")
+		}
+	}
 	mode := strings.TrimSpace(in.ConsumptionMode)
 	if mode == "" {
 		mode = "manual"
@@ -469,6 +486,12 @@ func (s *Service) CreateWorkOrder(ctx context.Context, actor *auth.Actor, in Wor
 	}
 	if bom.Status != "active" {
 		return nil, shared.Conflict("BOM tidak aktif.")
+	}
+	// D-16: tolak qty pecahan untuk satuan bulat.
+	var isIntOnly bool
+	_ = tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, bom.UomID).Scan(&isIntOnly)
+	if isIntOnly && !plannedQty.Equal(plannedQty.Truncate(0)) {
+		return nil, shared.BadRequest("Kuantitas perintah kerja harus bilangan bulat untuk satuan ini.")
 	}
 	for _, wh := range []string{in.SourceWarehouseID, in.TargetWarehouseID} {
 		if err := RequireWarehouseTx(ctx, tx, wh, in.BranchID); err != nil {
@@ -824,6 +847,45 @@ func (s *Service) postMaterialIssueTx(ctx context.Context, tx pgx.Tx, actor *aut
 		}
 		if uomID != baseUom {
 			return nil, nil, shared.BadRequest("Pemakaian bahan " + sku + " harus memakai satuan dasar barang.")
+		}
+		// D-07: larang barang jadi dipakai sebagai bahan baku work order sendiri.
+		if li.ItemID == wo.ItemID {
+			return nil, nil, shared.BadRequest("Barang hasil produksi (" + sku + ") tidak boleh dipakai sebagai bahan baku.")
+		}
+		// D-07: validasi keanggotaan BOM dan sisa kebutuhan bahan kecuali pemakaian tambahan berizin.
+		if !isBackflush {
+			var reqStr, issStr string
+			bomErr := tx.QueryRow(ctx, `
+				SELECT required_qty::text, issued_qty::text
+				FROM mfg_wo_material
+				WHERE work_order_id = $1 AND item_id = $2
+			`, wo.ID, li.ItemID).Scan(&reqStr, &issStr)
+			needsExtra := false
+			extraMsg := ""
+			if errors.Is(bomErr, pgx.ErrNoRows) {
+				needsExtra = true
+				extraMsg = "Bahan " + sku + " tidak ada dalam BOM work order."
+			} else if bomErr != nil {
+				return nil, nil, bomErr
+			} else {
+				reqQty, _ := decimal.NewFromString(reqStr)
+				issQty, _ := decimal.NewFromString(issStr)
+				if issQty.Add(qty).GreaterThan(reqQty) {
+					needsExtra = true
+					extraMsg = fmt.Sprintf("Pemakaian bahan %s melebihi sisa kebutuhan BOM (sisa %s, diminta %s).", sku, reqQty.Sub(issQty).String(), qty.String())
+				}
+			}
+			if needsExtra {
+				if !in.IsExtra {
+					return nil, nil, shared.BadRequest(extraMsg + " Tandai sebagai pemakaian tambahan dengan alasan dan izin persetujuan produksi.")
+				}
+				if strings.TrimSpace(in.ExtraReason) == "" {
+					return nil, nil, shared.BadRequest("Alasan pemakaian bahan tambahan wajib diisi.")
+				}
+				if err := auth.Authorize(actor, "production:approve", wo.BranchID); err != nil {
+					return nil, nil, shared.Forbidden("Pemakaian bahan tambahan atau di luar BOM memerlukan izin persetujuan produksi.")
+				}
+			}
 		}
 		allocs, err := convertAllocs(li.Allocations)
 		if err != nil {

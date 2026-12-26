@@ -43,18 +43,17 @@ func normalizePaging(limit, offset int) (int, int) {
 func defaultDate(d string) string {
 	d = strings.TrimSpace(d)
 	if d == "" {
-		return time.Now().UTC().Format("2006-01-02")
+		return shared.TodayDate(shared.DefaultTimezone)
 	}
 	return d
 }
 
 func parsePostingAt(postingDate string) time.Time {
-	t, err := time.Parse("2006-01-02", defaultDate(postingDate))
+	t, err := shared.ResolvePostingAt(defaultDate(postingDate), shared.DefaultTimezone)
 	if err != nil {
-		return time.Now().UTC()
+		return shared.NowFunc().UTC()
 	}
-	now := time.Now().UTC()
-	return time.Date(t.Year(), t.Month(), t.Day(), now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), time.UTC)
+	return t
 }
 
 func parsePosDec(s, field string) (decimal.Decimal, error) {
@@ -340,15 +339,57 @@ func validateInspectionSourceTx(ctx context.Context, tx pgx.Tx, in *CreateQIInpu
 			return shared.BadRequest("Barang, batch, atau kuantitas tidak sesuai hasil produksi.")
 		}
 		in.BatchID, in.WarehouseID, in.TargetWarehouseID = batchID, warehouseID, nil
-	} else {
+	} else if in.SourceType == "goods_receipt" {
+		var grBranch, grStatus string
 		var required bool
-		err := tx.QueryRow(ctx, `SELECT inspection_required FROM goods_receipt WHERE id = $1`, in.SourceID).Scan(&required)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		err := tx.QueryRow(ctx, `
+			SELECT branch_id, status, inspection_required
+			FROM goods_receipt WHERE id = $1 FOR UPDATE
+		`, in.SourceID).Scan(&grBranch, &grStatus, &required)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return shared.NotFound("Penerimaan barang sumber inspeksi tidak ditemukan.")
+		}
+		if err != nil {
 			return err
+		}
+		if grBranch != in.BranchID {
+			return shared.BadRequest("Penerimaan barang bukan milik cabang dokumen inspeksi.")
+		}
+		if grStatus != "posted" {
+			return shared.Conflict("Penerimaan barang sumber inspeksi belum diposting.")
 		}
 		if required {
 			return shared.Conflict("Penerimaan ini diperiksa lewat tombol Inspeksi di penerimaan barang.")
 		}
+		// Ensure item/warehouse exist on the goods receipt and qty does not exceed uninspected qty (D-02).
+		var grQtyStr string
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(SUM(l.base_qty), 0)::text
+			FROM goods_receipt_line l
+			JOIN goods_receipt g ON g.id = l.receipt_id
+			WHERE l.receipt_id = $1 AND l.item_id = $2
+			  AND COALESCE(l.stock_warehouse_id, g.inspection_warehouse_id, g.warehouse_id) = $3
+		`, in.SourceID, in.ItemID, in.WarehouseID).Scan(&grQtyStr); err != nil {
+			return err
+		}
+		grQty, _ := decimal.NewFromString(grQtyStr)
+		if !grQty.IsPositive() {
+			return shared.BadRequest("Barang dan gudang tidak ditemukan pada penerimaan barang sumber.")
+		}
+		var usedQtyStr string
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(SUM(qty), 0)::text
+			FROM quality_inspection
+			WHERE source_type = 'goods_receipt' AND source_id = $1 AND item_id = $2 AND warehouse_id = $3
+		`, in.SourceID, in.ItemID, in.WarehouseID).Scan(&usedQtyStr); err != nil {
+			return err
+		}
+		usedQty, _ := decimal.NewFromString(usedQtyStr)
+		if usedQty.Add(qty).GreaterThan(grQty) {
+			return shared.BadRequest("Kuantitas inspeksi melebihi sisa barang yang belum diinspeksi pada penerimaan sumber.")
+		}
+	} else {
+		return shared.BadRequest("sourceType inspeksi tidak valid.")
 	}
 	if err := f8mfg.RequireWarehouseTx(ctx, tx, in.WarehouseID, in.BranchID); err != nil {
 		return err
@@ -526,6 +567,10 @@ func (s *Service) DecideInspection(ctx context.Context, actor *auth.Actor, id st
 	if err != nil {
 		return nil, err
 	}
+	eid, bid := qi.ID, qi.BranchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "decide_"+in.Decision, "quality_inspection", &eid, &bid, qi, updated, strings.TrimSpace(in.Reason), meta); err != nil {
+		return nil, err
+	}
 	if err := f8mfg.CompleteIdempotencyTx(ctx, tx, idempotencyKey, 200, updated); err != nil {
 		return nil, err
 	}
@@ -560,6 +605,18 @@ func (s *Service) ReturnRejectedInspection(ctx context.Context, actor *auth.Acto
 	}
 	if qi.SourceType != "goods_receipt" {
 		return nil, shared.Conflict("Hasil produksi tidak dapat diretur ke pemasok. Batalkan hasil produksinya.")
+	}
+	// D-02: re-verify goods_receipt source exists and belongs to the same branch and is posted.
+	var grStatus string
+	err = tx.QueryRow(ctx, `SELECT status FROM goods_receipt WHERE id = $1 AND branch_id = $2 FOR UPDATE`, qi.SourceID, qi.BranchID).Scan(&grStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Penerimaan barang sumber inspeksi tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if grStatus != "posted" {
+		return nil, shared.Conflict("Penerimaan barang sumber inspeksi belum diposting atau sudah dibatalkan.")
 	}
 	pDate := defaultDate(postingDate)
 	postingAt := parsePostingAt(pDate)
@@ -627,6 +684,10 @@ func (s *Service) ReturnRejectedInspection(ctx context.Context, actor *auth.Acto
 	}
 	updated, err := scanQI(tx.QueryRow(ctx, qiSelect+` WHERE qi.id = $1`, qi.ID))
 	if err != nil {
+		return nil, err
+	}
+	eid, bid := qi.ID, qi.BranchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "return", "quality_inspection", &eid, &bid, qi, updated, reason, meta); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

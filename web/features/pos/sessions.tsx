@@ -16,6 +16,7 @@ import {
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; name: string };
+type Account = Option & { accountType?: string; frozen?: boolean; isControl?: boolean };
 
 export function PosSessionsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -23,7 +24,8 @@ export function PosSessionsScreen({ path }: { path: string }) {
   const [rows, setRows] = useState<Rec[]>();
   const [branches, setBranches] = useState<Option[]>([]);
   const [warehouses, setWarehouses] = useState<(Option & { branchId?: string; type?: string })[]>([]);
-  const [cashAccounts, setCashAccounts] = useState<(Option & { frozen?: boolean })[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const cashAccounts = accounts.filter((account) => account.accountType === "cash");
   const [showOpen, setShowOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<Rec | null>(null);
   const [closeTarget, setCloseTarget] = useState<Rec | null>(null);
@@ -33,11 +35,11 @@ export function PosSessionsScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: Option[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
-    api<{ data: (Option & { type?: string })[] }>("/warehouses")
+    api<{ data: (Option & { type?: string })[] }>("/warehouses?active=true")
       // Stok karantina dan transit tidak boleh dijual.
       .then((r) => setWarehouses((r.data ?? []).filter((w) => w.type === "regular"))).catch(() => undefined);
-    api<{ data: Option[] }>("/accounts?accountType=cash&isGroup=false&active=true")
-      .then((r) => setCashAccounts((r.data ?? []).filter((a: Option & { frozen?: boolean }) => !a.frozen)))
+    api<{ data: Account[] }>("/accounts?isGroup=false&active=true")
+      .then((r) => setAccounts((r.data ?? []).filter((account) => !account.frozen && !account.isControl)))
       .catch(() => undefined);
   }, []);
 
@@ -48,7 +50,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
   }, [revision]);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const canCreate = has(user, "invoices_payments:create");
+  const canCreate = has(user, ["invoices_payments:create", "invoices_payments:post"]);
   const canPost = has(user, "invoices_payments:post");
 
   return <>
@@ -124,6 +126,9 @@ export function PosSessionsScreen({ path }: { path: string }) {
         fields={[
           { name: "direction", label: "Arah", kind: "select", required: true, value: "in", options: [{ value: "in", label: "Kas masuk" }, { value: "out", label: "Kas keluar" }] },
           { name: "amount", label: "Nominal", kind: "decimal", required: true, value: "0.00" },
+          { name: "counterAccountId", label: "Akun lawan", kind: "select", required: true,
+            options: accounts.filter((account) => account.id !== moveTarget.cashAccountId)
+              .map((account) => ({ value: account.id, label: account.code ? `${account.code} — ${account.name}` : account.name })) },
           { name: "reason", label: "Alasan wajib", kind: "textarea", required: true, value: "" },
         ]}
         onClose={() => setMoveTarget(null)}
@@ -134,6 +139,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
             body: JSON.stringify({
               version: Number(moveTarget.version ?? 1),
               direction: v.direction,
+              counterAccountId: v.counterAccountId,
               amount: v.amount,
               reason: v.reason,
             }),

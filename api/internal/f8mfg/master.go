@@ -182,6 +182,10 @@ func (s *Service) UpdateWorkCenter(ctx context.Context, actor *auth.Actor, id st
 	if err := auth.Authorize(actor, "production:create", cur.BranchID); err != nil {
 		return nil, err
 	}
+	// D-15: optimistic concurrency check when version is supplied.
+	if in.Version != nil && *in.Version > 0 && *in.Version != cur.Version {
+		return nil, shared.Conflict("Versi pusat kerja sudah berubah. Muat ulang data terbaru.")
+	}
 	if in.Version != nil && *in.Version != cur.Version {
 		return nil, shared.Conflict("Versi pusat kerja tidak cocok.")
 	}
@@ -270,6 +274,7 @@ type RoutingInput struct {
 	Code       string           `json:"code"`
 	Name       string           `json:"name"`
 	Active     *bool            `json:"active"`
+	Version    int              `json:"version"`
 	Operations []RoutingOpInput `json:"operations"`
 }
 
@@ -448,6 +453,10 @@ func (s *Service) UpdateRouting(ctx context.Context, actor *auth.Actor, id strin
 	if err := auth.Authorize(actor, "production:create", cur.BranchID); err != nil {
 		return nil, err
 	}
+	// D-15: optimistic concurrency check when version is supplied.
+	if in.Version > 0 && in.Version != cur.Version {
+		return nil, shared.Conflict("Versi routing sudah berubah. Muat ulang data terbaru.")
+	}
 	name := cur.Name
 	if strings.TrimSpace(in.Name) != "" {
 		name = strings.TrimSpace(in.Name)
@@ -593,6 +602,7 @@ type BOMInput struct {
 	Status    string         `json:"status"`
 	IsDefault *bool          `json:"isDefault"`
 	Notes     string         `json:"notes"`
+	Version   int            `json:"version"`
 	Lines     []BOMLineInput `json:"lines"`
 }
 
@@ -962,7 +972,8 @@ func (s *Service) UpdateBOM(ctx context.Context, actor *auth.Actor, id string, i
 	defer func() { _ = tx.Rollback(ctx) }()
 	var branchID, itemID, status string
 	var isDefault bool
-	err = tx.QueryRow(ctx, `SELECT branch_id, item_id, status, is_default FROM mfg_bom WHERE id = $1 FOR UPDATE`, id).Scan(&branchID, &itemID, &status, &isDefault)
+	var curVer int
+	err = tx.QueryRow(ctx, `SELECT branch_id, item_id, status, is_default, version FROM mfg_bom WHERE id = $1 FOR UPDATE`, id).Scan(&branchID, &itemID, &status, &isDefault, &curVer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("BOM tidak ditemukan.")
 	}
@@ -972,6 +983,10 @@ func (s *Service) UpdateBOM(ctx context.Context, actor *auth.Actor, id string, i
 	if err := auth.Authorize(actor, "production:create", branchID); err != nil {
 		return nil, err
 	}
+	// D-15: optimistic concurrency check when version is supplied.
+	if in.Version > 0 && in.Version != curVer {
+		return nil, shared.Conflict("Versi BOM sudah berubah. Muat ulang data terbaru.")
+	}
 	var usedCount int
 	_ = tx.QueryRow(ctx, `SELECT count(*) FROM mfg_work_order WHERE bom_id = $1 AND status <> 'draft'`, id).Scan(&usedCount)
 	if usedCount > 0 && len(in.Lines) > 0 {
@@ -980,6 +995,16 @@ func (s *Service) UpdateBOM(ctx context.Context, actor *auth.Actor, id string, i
 	newStatus := status
 	if strings.TrimSpace(in.Status) != "" {
 		newStatus = strings.TrimSpace(in.Status)
+		// D-14: validasi status BOM agar tidak memicu 500 dari CHECK constraint.
+		if newStatus != "draft" && newStatus != "active" && newStatus != "inactive" && newStatus != "obsolete" {
+			return nil, shared.BadRequest("Status BOM tidak valid. Pilih: draft, active, inactive, atau obsolete.")
+		}
+	}
+	// D-14: cegah aktivasi BOM yang membentuk siklus.
+	if newStatus == "active" {
+		if err := checkBOMCycleTx(ctx, tx, id, itemID); err != nil {
+			return nil, err
+		}
 	}
 	newDefault := isDefault
 	if in.IsDefault != nil {
@@ -991,15 +1016,61 @@ func (s *Service) UpdateBOM(ctx context.Context, actor *auth.Actor, id string, i
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE mfg_bom SET status = $2, is_default = $3, notes = COALESCE(NULLIF($4, ''), notes), version = version + 1, updated_at = now()
+		UPDATE mfg_bom SET status = $2, is_default = $3, notes = $4, version = version + 1, updated_at = now()
 		WHERE id = $1
 	`, id, newStatus, newDefault, strings.TrimSpace(in.Notes)); err != nil {
+		return nil, err
+	}
+	if err := auditTx(ctx, tx, actor.ID, actor.Email, branchID, "update", "mfg_bom", id,
+		map[string]any{"status": status, "isDefault": isDefault},
+		map[string]any{"status": newStatus, "isDefault": newDefault, "notes": strings.TrimSpace(in.Notes)},
+		"", meta); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return s.GetBOM(ctx, actor, id)
+}
+
+// checkBOMCycleTx mendeteksi siklus langsung/tidak langsung antar BOM aktif saat aktivasi (D-14).
+func checkBOMCycleTx(ctx context.Context, tx pgx.Tx, bomID, rootItemID string) error {
+	visited := map[string]bool{rootItemID: true}
+	var walk func(curBomID string) error
+	walk = func(curBomID string) error {
+		rows, err := tx.Query(ctx, `SELECT item_id FROM mfg_bom_line WHERE bom_id = $1`, curBomID)
+		if err != nil {
+			return err
+		}
+		var compItems []string
+		for rows.Next() {
+			var cid string
+			if err := rows.Scan(&cid); err != nil {
+				rows.Close()
+				return err
+			}
+			compItems = append(compItems, cid)
+		}
+		rows.Close()
+		for _, cid := range compItems {
+			if visited[cid] {
+				return shared.BadRequest("BOM membentuk siklus melingkar pada salah satu bahan penyusunnya.")
+			}
+			var childBomID string
+			if err := tx.QueryRow(ctx, `
+				SELECT id FROM mfg_bom WHERE item_id = $1 AND status = 'active'
+				ORDER BY is_default DESC, bom_version DESC LIMIT 1
+			`, cid).Scan(&childBomID); err == nil && childBomID != "" {
+				visited[cid] = true
+				if err := walk(childBomID); err != nil {
+					return err
+				}
+				delete(visited, cid)
+			}
+		}
+		return nil
+	}
+	return walk(bomID)
 }
 
 func (s *Service) NewBOMVersion(ctx context.Context, actor *auth.Actor, sourceID string, in BOMInput, meta system.AuditMeta) (*BOM, error) {

@@ -256,8 +256,11 @@ func TestFixSecurity(t *testing.T) {
 			"permissions": []map[string]string{{"resource": "invoices_payments", "action": "post"}}}, sysadm)
 		// Ordinary administration still works.
 		want(t, 200, "POST", "/api/users/"+userIDs["kas"]+"/reset-password", reset, sysadm)
-		want(t, 200, "PUT", "/api/users/"+userIDs["gud"]+"/access", access(map[string]any{"roleIds": []string{"role-gudang", "role-finance"}}), sysadm)
-		want(t, 201, "POST", "/api/users", map[string]any{"name": "f2", "email": "f2@x.local", "password": "PassWord123!x", "roleIds": []string{"role-finance"}, "branchIds": []string{"branch-jkt"}}, sysadm)
+		// KEPUTUSAN #3: only pemilik may grant finance/akuntan roles.
+		want(t, 403, "PUT", "/api/users/"+userIDs["gud"]+"/access", access(map[string]any{"roleIds": []string{"role-gudang", "role-finance"}}), sysadm)
+		want(t, 403, "POST", "/api/users", map[string]any{"name": "f2", "email": "f2@x.local", "password": "PassWord123!x", "roleIds": []string{"role-finance"}, "branchIds": []string{"branch-jkt"}}, sysadm)
+		want(t, 200, "PUT", "/api/users/"+userIDs["gud"]+"/access", access(map[string]any{"roleIds": []string{"role-gudang", "role-finance"}}), admin)
+		want(t, 201, "POST", "/api/users", map[string]any{"name": "f2", "email": "f2@x.local", "password": "PassWord123!x", "roleIds": []string{"role-finance"}, "branchIds": []string{"branch-jkt"}}, admin)
 		want(t, 200, "POST", "/api/users/"+userIDs["own"]+"/reset-password", reset, admin)
 	})
 

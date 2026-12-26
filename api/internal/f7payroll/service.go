@@ -161,7 +161,7 @@ func parsePeriod(raw string) (time.Time, time.Time, error) {
 func iso(t time.Time) string { return t.Format(dateLayout) }
 
 func today() time.Time {
-	t, _ := time.Parse(dateLayout, time.Now().Format(dateLayout))
+	t, _ := time.Parse(dateLayout, shared.TodayDate(shared.DefaultTimezone))
 	return t
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { actionLabel } from "@/lib/action-label";
 import { CustomFields, useCustomFields } from "@/components/custom-fields";
 import { DateInput } from "@/components/date-input";
@@ -126,6 +127,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const [exposure, setExposure] = useState<Row>();
   const [chain, setChain] = useState<Row[]>([]);
   const [history, setHistory] = useState<Row[]>([]);
+  const appliedOrder = useRef("");
   const [orderLines, setOrderLines] = useState<SalesCtx["orderLines"]>([]);
   const [deliveryLines, setDeliveryLines] = useState<SalesCtx["deliveryLines"]>([]);
   const readyRef = useRef(false);
@@ -215,17 +217,17 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   }, [ready]);
 
   useEffect(() => {
-    loadSalesOpts(user.branches)
+    loadSalesOpts(user.branches, user.permissions)
       .then(setOpts)
       .catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Gagal memuat data master."));
-  }, [user.branches]);
+  }, [user.branches, user.permissions]);
 
   useEffect(() => {
     if (!opts) return;
     if (creating) {
       if (!readyRef.current) {
         readyRef.current = true;
-        setHeader(emptyHeader(cfg, opts, ctx));
+        setHeader({ ...emptyHeader(cfg, opts, ctx), branchId: user.branches[0]?.id ?? "" });
         setRows(cfg.columns.length ? [{}] : []);
         setReady(true);
       }
@@ -247,7 +249,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         setHeader(h);
         const docLines = Array.isArray(d.lines) ? (d.lines as Row[]) : [];
         setRows(docLines.map(rowFromDocLine));
-        setEditing(d.status === "draft" && has(user, [perms.create]));
+        setEditing(false);
         setReady(true);
       })
       .catch((e: unknown) => {
@@ -295,66 +297,72 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
       setOrderLines([]);
       return;
     }
+    let live = true;
     api<{ data: Row }>(`/sales-orders/${encodeURIComponent(header.salesOrderId)}`)
-      .then((r) => {
-        const lines = Array.isArray(r.data.lines) ? (r.data.lines as Row[]) : [];
-        if (editing) {
-          const known = new Set(lines.map((l) => String(l.id)));
-          setHeader((h) => ({
-            ...h,
-            branchId: String(r.data.branchId ?? ""),
-            customerId: String(r.data.customerId ?? ""),
-            shippingAddressId: h.shippingAddressId || String(r.data.shippingAddressId ?? ""),
+      .then(({ data }) => {
+        if (!live) return;
+        const lines = Array.isArray(data.lines) ? data.lines as Row[] : [];
+        const options = lines.map((line) => {
+          const remaining = remainingQty(line, "qtyDeliveredBase", "qtyShortClosedBase");
+          return {
+            id: String(line.id ?? ""), itemId: String(line.itemId ?? ""), uomId: String(line.uomId ?? ""),
+            warehouseId: String(line.warehouseId ?? ""), remaining,
+            label: `${String(line.itemName ?? "Barang")} (sisa ${formatDecimal(remaining)})`,
+          };
+        });
+        setOrderLines(options);
+        if (editing && appliedOrder.current !== header.salesOrderId) {
+          appliedOrder.current = header.salesOrderId;
+          setHeader((current) => ({
+            ...current, branchId: String(data.branchId ?? ""), customerId: String(data.customerId ?? ""),
+            shippingAddressId: String(data.shippingAddressId ?? ""),
           }));
-          // Baris milik pesanan sebelumnya tidak berlaku lagi.
-          setRows((prev) => prev.map((row) => (row.salesOrderLineId && !known.has(row.salesOrderLineId) ? {} : row)));
+          setRows(options.filter((line) => line.remaining !== "0").map((line) => pickOrderLine({}, line)));
         }
-        setOrderLines(
-          lines.map((l) => ({
-            id: String(l.id ?? ""),
-            itemId: String(l.itemId ?? ""),
-            uomId: String(l.uomId ?? ""),
-            warehouseId: String(l.warehouseId ?? ""),
-            label: `${String(l.itemName ?? "Barang")} (sisa ${formatDecimal(remainingQty(l, "qtyDeliveredBase", "qtyShortClosedBase"))})`,
-            remaining: remainingQty(l, "qtyDeliveredBase", "qtyShortClosedBase"),
-          })),
-        );
       })
-      .catch(() => setOrderLines([]));
-  }, [cfg.slug, header.salesOrderId]);
+      .catch(() => { if (live) setOrderLines([]); });
+    return () => { live = false; };
+  }, [cfg.slug, header.salesOrderId, editing]);
 
-  // Load source DN lines for sales returns.
   useEffect(() => {
     if (cfg.slug !== "sales-returns" || !header.deliveryNoteId) {
       setDeliveryLines([]);
       return;
     }
+    let live = true;
     api<{ data: Row }>(`/delivery-notes/${encodeURIComponent(header.deliveryNoteId)}`)
-      .then((r) => {
-        const lines = Array.isArray(r.data.lines) ? (r.data.lines as Row[]) : [];
-        setDeliveryLines(
-          lines.map((l) => ({
-            id: String(l.id ?? ""),
-            itemId: String(l.itemId ?? ""),
-            uomId: String(l.uomId ?? ""),
-            label: `${String(l.itemName ?? "Barang")} (kirim ${formatDecimal(String(l.qty ?? "0"))})`,
-            remaining: String(l.qty ?? "0"),
-          })),
-        );
+      .then(({ data }) => {
+        if (!live) return;
+        if (editing) setHeader((current) => ({
+          ...current, branchId: String(data.branchId ?? ""), customerId: String(data.customerId ?? ""),
+        }));
+        const lines = Array.isArray(data.lines) ? data.lines as Row[] : [];
+        setDeliveryLines(lines.map((line) => {
+          const remaining = remainingQty(line, "qtyReturnedBase");
+          return {
+            id: String(line.id ?? ""), itemId: String(line.itemId ?? ""), uomId: String(line.uomId ?? ""),
+            remaining, label: `${String(line.itemName ?? "Barang")} (sisa ${formatDecimal(remaining)})`,
+          };
+        }));
       })
-      .catch(() => setDeliveryLines([]));
-  }, [cfg.slug, header.deliveryNoteId]);
+      .catch(() => { if (live) setDeliveryLines([]); });
+    return () => { live = false; };
+  }, [cfg.slug, header.deliveryNoteId, editing]);
 
   async function reload(msg?: string) {
     if (!id) return;
     const res = await api<{ data: Row }>(`${cfg.apiBase}/${encodeURIComponent(id)}`);
     setDoc(res.data);
-    setEditing(res.data.status === "draft" && has(user, [perms.create]));
+    setEditing(false);
     if (msg) setNotice(msg);
   }
 
   async function saveDraft() {
     if (!opts) return;
+    if (!header.branchId) { setProblem("Cabang wajib diisi."); return; }
+    if (cfg.slug === "quotations" && header.validUntil && header.validUntil < header.docDate) {
+      setProblem("Tanggal berlaku sampai harus sama dengan atau setelah tanggal dokumen."); return;
+    }
     setProblem("");
     setNotice("");
     setSaving(true);
@@ -384,6 +392,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         router.replace(`/sales/${cfg.route}/${encodeURIComponent(String(res.data.id))}`);
       } else {
         setDoc(res.data);
+        setEditing(false);
         custom.reload();
         setNotice("Draft tersimpan.");
       }
@@ -418,8 +427,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         }
       }
       if (res.data) setDoc(res.data);
-      setEditing(res.data?.status === "draft" && has(user, [perms.create]));
-      setNotice(msg);
+      setEditing(false);
+      setNotice([msg, res.data?.priceWarning].filter(Boolean).join(" "));
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Aksi gagal.");
     } finally {
@@ -427,19 +436,22 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
     }
   }
 
-  async function resolveLinePrice(idx: number, row: Dict) {
-    if (!header.customerId || !row.itemId) return;
+  const pricingRequests = useRef(new Map<number, symbol>());
+  async function resolveLinePrice(idx: number, row: Dict, context = header) {
+    if (!["quotations", "sales-orders"].includes(cfg.slug) || !context.customerId || !row.itemId || row.manualPrice === "true") return;
+    const request = Symbol();
+    pricingRequests.current.set(idx, request);
     const params = new URLSearchParams({
-      customerId: header.customerId,
+      customerId: context.customerId,
       itemId: row.itemId,
       uomId: row.uomId || "",
       qty: row.qty || "1",
-      date: header.docDate || new Date().toISOString().slice(0, 10),
+      date: context.docDate || today(),
     });
     try {
       const res = await api<{ data: { unitPrice?: string } }>(`/price-lists/resolve?${params.toString()}`);
-      if (res.data?.unitPrice) {
-        setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, unitPrice: trimDecimal(String(res.data.unitPrice)) } : r)));
+      if (res.data?.unitPrice && pricingRequests.current.get(idx) === request) {
+        setRows((prev) => prev.map((r, i) => (i === idx && r.itemId === row.itemId && r.uomId === row.uomId && r.qty === row.qty && r.manualPrice !== "true" ? { ...r, unitPrice: trimDecimal(String(res.data.unitPrice)) } : r)));
       }
     } catch {
       // No matching price list; leave user price unchanged.
@@ -455,7 +467,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
       itemId: row.itemId,
       warehouseId: row.warehouseId,
       qty: row.qty || "1",
-      postingDate: header.postingDate || new Date().toISOString().slice(0, 10),
+      postingDate: header.postingDate || today(),
       customerId: header.customerId || "",
     });
     try {
@@ -488,12 +500,21 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const status = String(doc?.status ?? "draft");
   const version = Number(doc?.version ?? 1);
   const docLines: Row[] = Array.isArray(doc?.lines) ? (doc.lines as Row[]).map(scalarFields) : [];
-  const docNumber = String(doc?.docNumber || (creating ? `${cfg.title} baru` : "Draft"));
+  const docNumber = String(doc?.docNumber || (creating ? `${cfg.title} baru` : "Belum bernomor"));
   const canCreate = has(user, [perms.create]);
   const canPost = has(user, [perms.post]);
   const canCancel = has(user, [perms.cancel]);
   const extraActions = (doc && cfg.actions ? cfg.actions(doc, opts) : [])
-    .filter((a) => !a.perm || has(user, [perms[a.perm]]));
+    .filter((a) => !a.perm || has(user, [perms[a.perm]]))
+    .filter((action) => {
+      switch (action.key) {
+        case "outcome": case "to-order": case "mark-received": return status === "posted";
+        case "hold": return status === "posted" && !doc?.isShortClosed;
+        case "short-close": return status === "posted" && !doc?.isShortClosed;
+        case "reopen": return status === "posted" && doc?.isShortClosed === true;
+        default: return true;
+      }
+    });
 
   return (
     <>
@@ -543,12 +564,18 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               Proforma
             </a>
           )}
+          {!creating && !editing && status === "draft" && canCreate && (
+            <button type="button" className="button" onClick={() => {
+              appliedOrder.current = header.salesOrderId ?? "";
+              setEditing(true);
+            }}>Ubah</button>
+          )}
           {(creating || (editing && status === "draft")) && canCreate && (
             <button type="button" className="button primary" disabled={saving} onClick={() => void saveDraft()}>
               {saving ? "Menyimpan…" : "Simpan"}
             </button>
           )}
-          {!creating && status === "draft" && canCreate && (
+          {!creating && !editing && status === "draft" && canCreate && (
             <button
               type="button"
               className="button"
@@ -558,7 +585,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               Ajukan
             </button>
           )}
-          {!creating && (status === "draft" || status === "approved") && canPost && (
+          {!creating && !editing && !doc?.isHeld && (status === "draft" || status === "approved") && canPost && (
             <button
               type="button"
               className="button primary"
@@ -568,7 +595,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               Posting
             </button>
           )}
-          {!creating && status === "posted" && canCancel && (
+          {!creating && !editing && (status === "posted" || (cfg.slug === "sales-orders" && ["draft", "pending_approval", "approved"].includes(status))) && canCancel && (
             <button type="button" className="button" disabled={saving} onClick={() => setReasonAction("cancel")}>
               Batalkan
             </button>
@@ -588,7 +615,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               </button>
             </>
           )}
-          {!creating &&
+          {!creating && !editing &&
             extraActions.map((a) => (
               <button
                 key={a.key}
@@ -646,14 +673,30 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         )}
 
         <DocTabs
-          fields={cfg.header(opts, ctx)}
+          readOnly={!editing}
+          fields={cfg.header({ ...opts, warehouses: opts.warehouses.filter((warehouse) => warehouse.branchId === header.branchId) }, ctx)}
           values={header}
-          onChange={editing ? (next) => setHeader(
-            // Persen dan nominal saling menggantikan: yang terakhir diketik berlaku.
-            next.docDiscountPercent !== header.docDiscountPercent ? { ...next, docDiscountAmount: "" }
-              : next.docDiscountAmount !== header.docDiscountAmount ? { ...next, docDiscountPercent: "" }
-                : next,
-          ) : () => undefined}
+          onChange={editing ? (next) => {
+            if (next.branchId !== header.branchId) {
+              next = { ...next, warehouseId: "" };
+              setRows((current) => current.map((line) => ({ ...line, warehouseId: "" })));
+            }
+            if (next.salesOrderId !== header.salesOrderId && cfg.slug === "delivery-notes") {
+              appliedOrder.current = "";
+              setOrderLines([]);
+              setRows([]);
+            }
+            if (next.deliveryNoteId !== header.deliveryNoteId && cfg.slug === "sales-returns") {
+              setDeliveryLines([]);
+              setRows([]);
+            }
+            if (next.docDiscountPercent !== header.docDiscountPercent) next = { ...next, docDiscountAmount: "" };
+            else if (next.docDiscountAmount !== header.docDiscountAmount) next = { ...next, docDiscountPercent: "" };
+            setHeader(next);
+            if (next.customerId !== header.customerId || next.docDate !== header.docDate) {
+              rows.forEach((line, index) => void resolveLinePrice(index, line, next));
+            }
+          } : () => undefined}
           decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}
         >
         <CustomFields state={custom} disabled={!editing} />
@@ -707,13 +750,19 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                       {cfg.columns.map((c) => {
                         const val = r[c.key] ?? "";
                         const update = (v: string) =>
+                          {
+                          if (c.key === "qty" || c.key === "uomId") void resolveLinePrice(idx, { ...r, [c.key]: v });
                           setRows((prev) => prev.map((row, i) => {
                             if (i !== idx) return row;
                             const source = c.key === "salesOrderLineId" ? orderLines.find((l) => l.id === v) : undefined;
                             if (source) return pickOrderLine(row, source);
+                            const returned = c.key === "deliveryNoteLineId" ? deliveryLines.find((line) => line.id === v) : undefined;
+                            if (returned) return { ...row, deliveryNoteLineId: returned.id, itemId: returned.itemId, uomId: returned.uomId, qty: returned.remaining };
+
                             // Persen diubah: nominal lama tidak lagi berlaku.
-                            return { ...row, [c.key]: v, ...(c.key === "discountPercent" && v !== (row.discountPercent ?? "") ? { discountAmount: "" } : {}) };
+                            return { ...row, [c.key]: v, ...(c.key === "unitPrice" ? { manualPrice: "true" } : {}), ...(c.key === "discountPercent" && v !== (row.discountPercent ?? "") ? { discountAmount: "" } : {}) };
                           }));
+                          };
                         if (c.kind === "item") {
                           return (
                             <td key={c.key}>
@@ -724,8 +773,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                                 onChange={(e) => {
                                   const itemId = e.target.value;
                                   const item = opts.itemById[itemId];
-                                  const picked = pickItem(r, itemId, item?.baseUomId ?? "");
-                                  setRows((prev) => prev.map((row, i) => (i === idx ? pickItem(row, itemId, item?.baseUomId ?? "") : row)));
+                                  const picked = { ...pickItem(r, itemId, item?.baseUomId ?? ""), manualPrice: "", unitPrice: "" };
+                                  setRows((prev) => prev.map((row, i) => (i === idx ? picked : row)));
                                   if (itemId && (cfg.slug === "quotations" || cfg.slug === "sales-orders")) {
                                     void resolveLinePrice(idx, picked);
                                   }
@@ -773,12 +822,12 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                         if (c.kind === "qty" || c.kind === "price") {
                           return (
                             <td key={c.key} className="numeric">
-                              <DecimalInput
+                              {!editing ? formatDecimal(val) || "—" : <DecimalInput
                                 value={val}
                                 qty={c.kind === "qty"}
                                 label={c.label}
-                                onChange={editing ? update : () => undefined}
-                              />
+                                onChange={update}
+                              />}
                             </td>
                           );
                         }
@@ -1165,7 +1214,7 @@ function CreditNoteAllocationsPanel({ doc, opts, onDone }: { doc: Row; opts: Sal
           submitLabel="Refund"
           fields={[
             { name: "bankAccountId", label: "Rekening kas/bank", kind: "select", required: true, options: opts.banks },
-            { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+            { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: today() },
             { name: "amount", label: "Jumlah refund", kind: "decimal", required: true },
             reasonField(true),
           ]}

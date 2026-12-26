@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Calculator, Download } from "lucide-react";
 import { api, apiAll, has, type Named } from "@/lib/api";
@@ -12,7 +14,9 @@ import { PageHeader } from "@/components/page-header";
 import { Status } from "@/components/table";
 import { DateInput } from "@/components/date-input";
 import { CustomFieldsInput, useCustomColumns, useHasCustomFields, withCustomValues } from "@/components/custom-fields";
+import { PartyPeople } from "./party-people";
 import { WarehouseTree } from "@/features/masters/warehouse-tree";
+import { AccountTree } from "@/features/masters/account-tree";
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path)!;
@@ -85,8 +89,12 @@ export function FiscalYearsScreen() {
   }} />;
 }
 
+const accountReports = ["/keuangan/neraca-saldo", "/keuangan/buku-besar", "/finance/balance-sheet", "/finance/income-statement", "/finance/cash-flow", "/pembelian/aging-utang", "/sales/ar-aging"];
+
 export function AccountsScreen() {
   const user = useSession();
+  const asTable = useSearchParams().get("bentuk") === "tabel";
+  const reports = accountReports.map(findScreen).filter((item) => item && (item.permissions ?? []).some((permission) => has(user, permission)));
   const canEdit = has(user, "accounting:create");
   const screen = findScreen("/keuangan/akun");
   const rootTypes = { asset: "Aset", liability: "Kewajiban", equity: "Ekuitas", income: "Pendapatan", expense: "Beban" };
@@ -102,6 +110,14 @@ export function AccountsScreen() {
   return <ResourceList screen={screen} config={{
     endpoint: "/accounts", item: "Akun",
     columns,
+    renderRows: asTable ? undefined : (rows, open) => <AccountTree rows={rows} onOpen={open} />,
+    headerAction: () => <>
+      <Link className="button outline" href={asTable ? "/keuangan/akun" : "/keuangan/akun?bentuk=tabel"}>{asTable ? "Tampilan pohon" : "Tampilan tabel"}</Link>
+      <details className="menu">
+        <summary className="button outline">Lihat</summary>
+        <div className="popover">{reports.map((item) => <Link key={item.path} href={item.path}>{item.title}</Link>)}</div>
+      </details>
+    </>,
     filters: [
       q("Cari kode atau nama"),
       { key: "rootType", label: "Semua kelompok", options: choices(rootTypes) },
@@ -534,6 +550,36 @@ export function PartiesScreen() {
   const kinds = { customer: "Pelanggan", supplier: "Pemasok", both: "Keduanya" };
   const customColumns = useCustomColumns("party");
   const hasCustomParty = useHasCustomFields("party");
+  async function contactFields(row?: Row) {
+    const owners = has(user, "admin_settings:view") ? "/users?active=true" : has(user, "sales_orders:view") ? "/salespeople" : null;
+    const [groups, territories, terms, people] = await Promise.all([
+      apiAll<Named>("/party-groups").then((result) => result.data),
+      apiAll<Named>("/territories").then((result) => result.data),
+      apiAll<Named>("/payment-terms").then((result) => result.data),
+      owners ? apiAll<Named & { active?: boolean }>(owners).then((result) => result.data.filter((person) => person.active !== false)) : [],
+    ]);
+    return withValues([
+      field("name", "Nama", { required: true }),
+      field("isCustomer", "Pelanggan", { kind: "check", value: true }),
+      field("isSupplier", "Pemasok", { kind: "check" }),
+      field("npwp", "NPWP"), field("nik", "NIK"), field("nitku", "NITKU"), field("taxCategory", "Kategori pajak"),
+      field("creditLimit", "Limit kredit", { kind: "decimal", value: row ? "" : "0.00" }),
+      field("groupId", "Grup kontak", { kind: "select", options: options(groups) }),
+      field("territoryId", "Wilayah", { kind: "select", options: options(territories) }),
+      field("paymentTermId", "Termin pembayaran", { kind: "select", options: options(terms) }),
+      ...(owners ? [field("ownerId", "Penanggung jawab sales", { kind: "select", options: options(people) })] : []),
+      ...(row ? [field("active", "Aktif", { kind: "check" })] : [field("branchId", "Cabang", { kind: "select", options: options(user.branches) })]),
+    ], row);
+  }
+
+  function contactValues(values: Record<string, unknown>) {
+    const payload = withCustomValues(values);
+    for (const key of ["addresses", "contacts"]) {
+      if (typeof payload[key] === "string") payload[key] = JSON.parse(payload[key]);
+    }
+    if (!payload.isCustomer && !payload.isSupplier) throw new Error("Pilih pelanggan, pemasok, atau keduanya.");
+    return payload;
+  }
   return <ResourceList screen={screen} config={{
     endpoint: "/parties", item: "Kontak", paged: true,
     detailEndpoint: (row) => idPath("/parties", row),
@@ -561,34 +607,24 @@ export function PartiesScreen() {
         <Download /> Ekspor CSV
       </a>
     ) : undefined,
-    create: canEdit ? () => ({
+    create: canEdit ? async () => ({
       title: "Tambah kontak", path: "/parties",
       fields: [
         field("code", "Kode", { required: true }),
-        field("name", "Nama", { required: true }),
-        field("isCustomer", "Pelanggan", { kind: "check", value: true }),
-        field("isSupplier", "Pemasok", { kind: "check" }),
-        field("npwp", "NPWP"),
-        field("nik", "NIK"),
-        field("nitku", "NITKU"),
-        field("taxCategory", "Kategori pajak"),
-        field("creditLimit", "Limit kredit", { kind: "decimal", value: "0.00" }),
+        ...await contactFields(),
+        field("addresses", "Alamat", { render: () => <PartyPeople /> }),
+        field("contacts", "Narahubung", { render: () => null }),
         ...(hasCustomParty ? [field("custom", "Isian tambahan", { render: () => <CustomFieldsInput entity="party" /> })] : []),
       ],
-      mapValues: withCustomValues,
+      mapValues: contactValues,
     }) : undefined,
     actions: (row) => canEdit ? [
       {
         label: "Ubah",
-        edit: () => ({
+        edit: async () => ({
           title: "Ubah kontak", path: idPath("/parties", row), method: "PUT",
-          fields: [...withValues([
-            field("name", "Nama", { required: true }),
-            field("npwp", "NPWP"),
-            field("creditLimit", "Limit kredit", { kind: "decimal" }),
-            field("active", "Aktif", { kind: "check" }),
-          ], row), ...(hasCustomParty ? [field("custom", "Isian tambahan", { render: () => <CustomFieldsInput entity="party" id={row.id} /> })] : [])],
-          mapValues: withCustomValues,
+          fields: [...await contactFields(row), ...(hasCustomParty ? [field("custom", "Isian tambahan", { render: () => <CustomFieldsInput entity="party" id={row.id} /> })] : [])],
+          mapValues: contactValues,
         }),
       },
       ...(row.isCustomer ? [

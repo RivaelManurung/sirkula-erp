@@ -1,5 +1,10 @@
 "use client";
 
+import { currentMonthStart, showDate, today } from "@/lib/business-date";
+import Link from "next/link";
+import { useSession } from "@/components/session";
+import { chainTypeToHref } from "@/lib/purchasing";
+import { salesChainTypeToHref } from "@/lib/sales";
 import { useEffect, useState } from "react";
 import { CircleAlert, ShieldAlert } from "lucide-react";
 import { ResourceList, type Edit, type ListConfig, type Pair, type Row, str } from "@/components/resource-list";
@@ -35,7 +40,7 @@ export function PurchaseListScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const configs: Record<string, ListConfig> = {
     "permintaan": listConfig("permintaan", "/purchase-requests", [
-      { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal" }, { key: "status", label: "Status", render: docStatus.render },
+      { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "status", label: "Status", render: docStatus.render },
       statusColumn("orderStatus", "Dipesan", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "pesanan": listConfig("pesanan", "/purchase-orders", [
@@ -262,6 +267,7 @@ export function ApprovalRulesScreen({ path }: { path: string }) {
 }
 
 export function ApprovalsScreen({ path }: { path: string }) {
+  const user = useSession();
   const screen = findScreen(path);
   const [rows, setRows] = useState<Record<string, unknown>[]>();
   const [notice, setNotice] = useState("");
@@ -316,7 +322,14 @@ export function ApprovalsScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada persetujuan" description="Tidak ada permintaan persetujuan pada filter ini." />
         : <DataTable rows={rows.map((r): Rec => ({ ...r, id: String(r.id) }))} title="Daftar persetujuan" columns={[
-          { key: "docType", label: "Jenis dokumen", render: (r) => docTypeNames[String(r.docType)] ?? String(r.docType ?? "—") }, { key: "docNumber", label: "Nomor", render: (r) => String(r.docNumber ?? "Belum bernomor") },
+          { key: "docType", label: "Jenis dokumen", render: (r) => docTypeNames[String(r.docType)] ?? String(r.docType ?? "—") }, { key: "docNumber", label: "Nomor", render: (r) => {
+            const type = String(r.docType === "vendor_bill_match" ? "vendor_bill" : r.docType);
+            const id = str(r, "docId");
+            const href = id && (chainTypeToHref(type, id) || salesChainTypeToHref(type, id));
+            const label = String(r.docNumber ?? "Belum bernomor");
+            return href ? <Link href={href}>{label}</Link> : label;
+          } },
+          { key: "branchId", label: "Cabang", render: (r) => user.branches.find((branch) => branch.id === r.branchId)?.name ?? "—" },
           { key: "amount", label: "Nilai", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
           { key: "requiredRole", label: "Peran penyetuju", render: (r) => String(r.requiredRole || "—") },
           { key: "status", label: "Status", render: (r) => {
@@ -352,7 +365,7 @@ function ReportTable({ title, endpoint, columns }: { title: string; endpoint: st
 
 export function APAgingScreen({ path }: { path: string }) {
   const screen = findScreen(path);
-  const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
+  const [asOf, setAsOf] = useState(() => today());
   const [branchId, setBranchId] = useState("");
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -382,8 +395,8 @@ export function APAgingScreen({ path }: { path: string }) {
 
 export function PurchasingReportScreen({ path }: { path: string }) {
   const screen = findScreen(path);
-  const [from, setFrom] = useState(() => new Date().toISOString().slice(0, 8) + "01");
-  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(() => currentMonthStart());
+  const [to, setTo] = useState(() => today());
   const [branchId, setBranchId] = useState("");
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {

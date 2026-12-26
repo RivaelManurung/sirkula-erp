@@ -1,5 +1,6 @@
 "use client";
 
+import { showDate } from "@/lib/business-date";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert, Plus, Settings2, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -137,7 +138,7 @@ export function PipelineScreen({ path }: { path: string }) {
                 <strong>{row.title}</strong>
                 <span className="muted">{row.subjectName}</span>
                 <span>Rp {formatDecimal(row.value)} · {formatDecimal(row.probability)}%</span>
-                <span className="muted">{row.ownerName}{row.expectedCloseDate && ` · tutup ${row.expectedCloseDate}`}</span>
+                <span className="muted">{row.ownerName}{row.expectedCloseDate && ` · tutup ${showDate(row.expectedCloseDate)}`}</span>
                 {row.quotationNumber && <span className="muted">Penawaran: {row.quotationNumber}</span>}
                 {row.lossReason && <span className="muted">Alasan kalah: {row.lossReason}</span>}
                 {canEdit && <>

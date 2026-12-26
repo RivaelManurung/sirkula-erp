@@ -461,8 +461,9 @@ func TestPhaseF1_EndToEndAndAcceptance(t *testing.T) {
 	})
 
 	// 7. AC-37: Stock Value Adjustment +100 without changing qty
+	// A-08: warehouse role without costing:view is rejected (403); user with costing:view + inventory:create/post succeeds.
 	t.Run("AC-37_ValueAdjustment", func(t *testing.T) {
-		valAdj := mustDataMap(t, doF1Req(t, env.router, http.MethodPost, "/api/stock-value-adjustments", map[string]any{
+		valBody := map[string]any{
 			"branchId":    "branch-jkt",
 			"docDate":     "2026-12-04",
 			"postingDate": "2026-12-04",
@@ -472,8 +473,27 @@ func TestPhaseF1_EndToEndAndAcceptance(t *testing.T) {
 				"warehouseId": "wh-jkt-utama",
 				"valueDelta":  "100.00",
 			}},
-		}, gudang, nil), http.StatusCreated)
-		mustDataMap(t, doF1Req(t, env.router, http.MethodPost, "/api/stock-value-adjustments/"+valAdj["id"].(string)+"/post", map[string]any{"version": 1}, gudang, nil), http.StatusOK)
+		}
+		if rec := doF1Req(t, env.router, http.MethodPost, "/api/stock-value-adjustments", valBody, gudang, nil); rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for warehouse without costing:view, got %d: %s", rec.Code, rec.Body.String())
+		}
+		// Grant a user with both inventory:create/post and costing:view (role-gudang + role-akuntan).
+		costUserRec := doF1Req(t, env.router, http.MethodPost, "/api/users", map[string]any{
+			"name":      "Gudang Biaya F1",
+			"email":     "gudang.biaya@sirkula.local",
+			"password":  "TestPass123!",
+			"roleIds":   []string{"role-gudang", "role-akuntan"},
+			"branchIds": []string{"branch-jkt"},
+		}, admin, nil)
+		mustDataMap(t, costUserRec, http.StatusCreated)
+		costUser := loginCookie(t, env.router, "gudang.biaya@sirkula.local", "TestPass123!")
+
+		valAdj := mustDataMap(t, doF1Req(t, env.router, http.MethodPost, "/api/stock-value-adjustments", valBody, costUser, nil), http.StatusCreated)
+		// Warehouse without costing:view cannot post it either.
+		if rec := doF1Req(t, env.router, http.MethodPost, "/api/stock-value-adjustments/"+valAdj["id"].(string)+"/post", map[string]any{"version": 1}, gudang, nil); rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 posting value adj without costing:view, got %d: %s", rec.Code, rec.Body.String())
+		}
+		mustDataMap(t, doF1Req(t, env.router, http.MethodPost, "/api/stock-value-adjustments/"+valAdj["id"].(string)+"/post", map[string]any{"version": 1}, costUser, nil), http.StatusOK)
 
 		balRec := doF1Req(t, env.router, http.MethodGet, "/api/inventory/balances?itemId="+itemAC02, nil, admin, nil)
 		body := balRec.Body.String()

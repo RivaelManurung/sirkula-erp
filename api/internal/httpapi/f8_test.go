@@ -379,10 +379,10 @@ func TestPhaseF8_Production(t *testing.T) {
 			"completedQty": "6.000000", "scrapQty": "0", "pendingQty": "4.000000", "postingDate": "2026-12-26",
 		}, prodA, http.StatusCreated, nil)
 
-		// AC-F8-07: job card qty > operation qty must be rejected
+		// AC-F8-07 / D-09: completed + scrap > operation qty must be rejected (pending is not permanent consumption).
 		call("POST", "/api/mfg/job-cards", map[string]any{
 			"workOrderId": wo.ID, "operationId": wo.Operations[0].ID, "hours": "0.5",
-			"completedQty": "1.000000", "scrapQty": "0", "pendingQty": "0", "postingDate": "2026-12-26",
+			"completedQty": "5.000000", "scrapQty": "0", "pendingQty": "0", "postingDate": "2026-12-26",
 		}, prodA, http.StatusBadRequest, nil)
 
 		call("POST", "/api/mfg/work-orders/"+wo.ID+"/outputs", map[string]any{
@@ -407,11 +407,30 @@ func TestPhaseF8_Production(t *testing.T) {
 			t.Fatalf("WIP not balanced: WO=%s ACC=%s", wipSum.TotalWipWorkOrders, wipSum.WipAccountBalance)
 		}
 
-		// AC-F8-04: extra A=1, output 4, close -> variance 10.000, WIP 0
+		// AC-F8-04 / D-07: extra A=1 without isExtra must be rejected (400).
 		call("POST", "/api/mfg/work-orders/"+wo.ID+"/issues", map[string]any{
 			"postingDate": "2026-12-26",
 			"lines":       []map[string]any{{"itemId": itemA, "qty": "1.000000", "allocations": []map[string]any{{"batchNo": "A1", "baseQty": "1.000000"}}}},
-		}, prodA, http.StatusCreated, nil)
+		}, prodA, http.StatusBadRequest, nil)
+		// Extra A=1 with isExtra by user WITHOUT production:approve must be rejected (403).
+		call("POST", "/api/mfg/work-orders/"+wo.ID+"/issues", map[string]any{
+			"postingDate": "2026-12-26", "isExtra": true, "extraReason": "Tambahan susut proses uji",
+			"lines": []map[string]any{{"itemId": itemA, "qty": "1.000000", "allocations": []map[string]any{{"batchNo": "A1", "baseQty": "1.000000"}}}},
+		}, prodA, http.StatusForbidden, nil)
+		// Approver with production:approve + production:post succeeds -> output 4, close -> variance 10.000, WIP 0.
+		apprRole := mustDataMap(t, doJSON(t, env.router, "POST", "/api/roles", map[string]any{
+			"code": "f8_prod_appr", "name": "Approver Produksi F8", "reason": "Uji D-07",
+			"permissions": []map[string]string{
+				{"resource": "production", "action": "view"},
+				{"resource": "production", "action": "post"},
+				{"resource": "production", "action": "approve"},
+			},
+		}, admin, nil), http.StatusCreated)["id"].(string)
+		prodAppr := f2CreateUser(t, env, admin, "Prod Approver F8", "prod.appr@sirkula.local", "TestPass123!", []string{apprRole}, []string{branchA})
+		call("POST", "/api/mfg/work-orders/"+wo.ID+"/issues", map[string]any{
+			"postingDate": "2026-12-26", "isExtra": true, "extraReason": "Tambahan susut proses uji",
+			"lines": []map[string]any{{"itemId": itemA, "qty": "1.000000", "allocations": []map[string]any{{"batchNo": "A1", "baseQty": "1.000000"}}}},
+		}, prodAppr, http.StatusCreated, nil)
 		call("POST", "/api/mfg/work-orders/"+wo.ID+"/outputs", map[string]any{
 			"postingDate": "2026-12-26", "qty": "4.000000",
 			"allocations": []map[string]any{{"batchNo": "FG-003", "mfgDate": "2026-12-26", "baseQty": "4.000000"}},
@@ -518,6 +537,26 @@ func TestPhaseF8_Production(t *testing.T) {
 		}
 		b1 := one(`SELECT id FROM batch WHERE item_id=$1 AND batch_no='IN-Q1'`, itemA)
 		b2 := one(`SELECT id FROM batch WHERE item_id=$1 AND batch_no='IN-Q2'`, itemA)
+		// D-02: fake goods_receipt sourceId must be rejected (404).
+		call("POST", "/api/mfg/quality-inspections", map[string]any{
+			"branchId": branchA, "sourceType": "goods_receipt", "sourceId": "gr-fake-999",
+			"itemId": itemA, "batchId": b1, "warehouseId": whQ, "targetWarehouseId": whRM,
+			"qty": "5.000000", "unitCost": "10000.00", "inspectionDate": "2026-12-26",
+		}, prodA, http.StatusNotFound, nil)
+		// Seed real posted goods receipts matching D-02 source validation.
+		suppID := one(`SELECT id FROM party WHERE is_supplier = true LIMIT 1`)
+		for _, grID := range []string{"gr-test-1", "gr-test-2"} {
+			mustExec(`
+				INSERT INTO goods_receipt (id, branch_id, vendor_id, warehouse_id, doc_date, posting_date, status, inspection_required, created_by)
+				VALUES ($1, $2, $3, $4, '2026-12-26', '2026-12-26', 'posted', false, 'test')
+				ON CONFLICT (id) DO NOTHING
+			`, grID, branchA, suppID, whQ)
+			mustExec(`
+				INSERT INTO goods_receipt_line (id, receipt_id, line_no, item_id, stock_warehouse_id, uom_id, qty_received, conversion_factor, base_qty, unit_cost, line_value)
+				VALUES ($1, $2, 1, $3, $4, $5, 5.000000, 1.000000000, 5.000000, 10000.000000, 50000.00)
+				ON CONFLICT (id) DO NOTHING
+			`, grID+"-l1", grID, itemA, whQ, uomPCS)
+		}
 		var qi1, qi2 struct {
 			ID     string `json:"id"`
 			Status string `json:"status"`
@@ -594,7 +633,8 @@ func TestPhaseF8_Production(t *testing.T) {
 
 	// AC-F8-13: MRP netting idempotent (run twice doesn't duplicate proposals)
 	t.Run("AC-F8-13_MRP_Idempotent", func(t *testing.T) {
-		onHandFG, _ := decimal.NewFromString(one(`SELECT COALESCE(SUM(sb.qty),0)::text FROM stock_balance sb JOIN warehouse w ON w.id=sb.warehouse_id WHERE sb.item_id=$1 AND w.branch_id=$2 AND w.type='regular'`, itemFG, branchA))
+		// D-19: stok tersedia MRP mengecualikan batch ditolak/ditahan/kedaluwarsa.
+		onHandFG, _ := decimal.NewFromString(one(`SELECT COALESCE(SUM(sbb.qty),0)::text FROM stock_batch_balance sbb JOIN batch b ON b.id=sbb.batch_id JOIN warehouse w ON w.id=sbb.warehouse_id WHERE sbb.item_id=$1 AND w.branch_id=$2 AND w.type='regular' AND b.quality_status='tersedia' AND b.active=true`, itemFG, branchA))
 		openWO, _ := decimal.NewFromString(one(`SELECT COALESCE(SUM(GREATEST(planned_qty-produced_qty,0)),0)::text FROM mfg_work_order WHERE item_id=$1 AND branch_id=$2 AND status IN ('released','in_progress','partial')`, itemFG, branchA))
 		demandFG := onHandFG.Add(openWO).Add(decimal.NewFromInt(15))
 		// Run twice on 2027-01

@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Download, ShieldAlert } from "lucide-react";
 import { MonthInput } from "@/components/month-input";
@@ -18,7 +19,7 @@ function findScreen(path: string) {
 
 export function UnificationTaxScreen({ path }: { path: string }) {
   const screen = findScreen(path);
-  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
+  const [period, setPeriod] = useState(() => today().slice(0, 7));
   const [rows, setRows] = useState<Rec[]>();
   const [problem, setProblem] = useState("");
 

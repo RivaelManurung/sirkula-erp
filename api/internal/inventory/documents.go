@@ -100,18 +100,21 @@ func normalizePaging(limit, offset int) (int, int) {
 func defaultDate(d string) string {
 	t := strings.TrimSpace(d)
 	if t == "" {
-		return time.Now().UTC().Format("2006-01-02")
+		return shared.TodayDate(shared.DefaultTimezone)
 	}
 	return t
 }
 
 func parsePostingAt(postingDate string) time.Time {
-	now := time.Now().UTC()
-	d, err := time.Parse("2006-01-02", postingDate)
+	t, err := shared.ResolvePostingAt(postingDate, shared.DefaultTimezone)
 	if err != nil {
-		return now
+		return shared.NowFunc().UTC()
 	}
-	return time.Date(d.Year(), d.Month(), d.Day(), now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), time.UTC)
+	return t
+}
+
+func resolvePostingAtTx(ctx context.Context, tx pgx.Tx, postingDate string) (time.Time, error) {
+	return shared.ResolvePostingAt(postingDate, shared.LookupTimezoneTx(ctx, tx))
 }
 
 func resolveWarehouseBranchTx(ctx context.Context, tx pgx.Tx, warehouseID string) (string, string, error) {
@@ -971,11 +974,36 @@ func insertAdjLinesTx(ctx context.Context, tx pgx.Tx, adjID, branchID string, in
 		if whBranch != branchID {
 			return shared.BadRequest(fmt.Sprintf("Gudang baris %d tidak berada di cabang dokumen.", i+1))
 		}
+		var itemActive bool
+		if err := tx.QueryRow(ctx, `SELECT active FROM item WHERE id = $1`, in.ItemID).Scan(&itemActive); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return shared.BadRequest(fmt.Sprintf("Barang baris %d tidak ditemukan.", i+1))
+			}
+			return shared.Internal("Gagal memeriksa status barang.", err)
+		}
+		if !itemActive {
+			return shared.BadRequest(fmt.Sprintf("Barang baris %d sudah nonaktif dan tidak dapat disesuaikan.", i+1))
+		}
 		factor, err := resolveConversionFactorTx(ctx, tx, in.ItemID, in.UOMID)
 		if err != nil {
 			return err
 		}
 		baseQD := qd.Mul(factor).Round(6)
+		// A-10: tolak qty pecahan untuk satuan bulat.
+		var baseUomID string
+		_ = tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, in.ItemID).Scan(&baseUomID)
+		var baseIntOnly bool
+		_ = tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, baseUomID).Scan(&baseIntOnly)
+		if baseIntOnly && !baseQD.Equal(baseQD.Truncate(0)) {
+			return shared.BadRequest(fmt.Sprintf("Selisih qty baris %d harus bilangan bulat untuk satuan dasar barang.", i+1))
+		}
+		if in.UOMID != "" && in.UOMID != baseUomID {
+			var lineIntOnly bool
+			_ = tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, in.UOMID).Scan(&lineIntOnly)
+			if lineIntOnly && !qd.Equal(qd.Truncate(0)) {
+				return shared.BadRequest(fmt.Sprintf("Selisih qty baris %d harus bilangan bulat untuk satuan yang dipilih.", i+1))
+			}
+		}
 		var ucPtr *string
 		if in.UnitCost != nil && strings.TrimSpace(*in.UnitCost) != "" {
 			uc, err := shared.ParseQty(*in.UnitCost)
@@ -1620,6 +1648,9 @@ func (s *Service) CreateStockValueAdjustment(ctx context.Context, actor *auth.Ac
 	if err := auth.Authorize(actor, "inventory:create", in.BranchID); err != nil {
 		return nil, err
 	}
+	if err := auth.Authorize(actor, "costing:view", in.BranchID); err != nil {
+		return nil, err
+	}
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
 		return nil, shared.BadRequest("Alasan penyesuaian nilai wajib diisi (INV-21).")
@@ -1674,6 +1705,9 @@ func (s *Service) UpdateStockValueAdjustment(ctx context.Context, actor *auth.Ac
 		return nil, shared.Internal("Gagal mengunci dokumen.", err)
 	}
 	if err := auth.Authorize(actor, "inventory:create", prev.BranchID); err != nil {
+		return nil, err
+	}
+	if err := auth.Authorize(actor, "costing:view", prev.BranchID); err != nil {
 		return nil, err
 	}
 	if prev.Version != in.Version {
@@ -1779,6 +1813,9 @@ func (s *Service) PostStockValueAdjustment(ctx context.Context, actor *auth.Acto
 		return nil, shared.Internal("Gagal membaca dokumen.", err)
 	}
 	if err := auth.Authorize(actor, "inventory:post", branchID); err != nil {
+		return nil, err
+	}
+	if err := auth.Authorize(actor, "costing:view", branchID); err != nil {
 		return nil, err
 	}
 
@@ -3447,6 +3484,18 @@ func (s *Service) PostStockCount(ctx context.Context, actor *auth.Actor, id stri
 			}
 		}
 
+		// A-15: untuk kelebihan barang tanpa batch/saldo yang sudah ada, gunakan HPP rata-rata saat ini bila biaya kosong.
+		if diffQty.IsPositive() && unitCost.IsZero() && l.BatchNo == nil && l.SerialNo == nil {
+			var curQtyStr, curValStr string
+			if err := tx.QueryRow(ctx, `SELECT qty::text, value::text FROM stock_balance WHERE item_id = $1 AND warehouse_id = $2`, l.ItemID, prev.WarehouseID).Scan(&curQtyStr, &curValStr); err == nil {
+				curQty, _ := decimal.NewFromString(curQtyStr)
+				curVal, _ := decimal.NewFromString(curValStr)
+				if curQty.IsPositive() && curVal.IsPositive() {
+					unitCost = curVal.DivRound(curQty, 6)
+				}
+			}
+		}
+
 		res, err := ApplyStockMovementTx(ctx, tx, actor, StockMovementInput{
 			ItemID:           l.ItemID,
 			WarehouseID:      prev.WarehouseID,
@@ -3595,6 +3644,18 @@ func (s *Service) CancelStockCount(ctx context.Context, actor *auth.Actor, id st
 				BaseQty:    revQty.Abs(),
 			})
 		}
+		// A-15: untuk kelebihan barang tanpa batch/saldo yang sudah ada, gunakan HPP rata-rata saat ini bila biaya kosong.
+		if diffQty.IsPositive() && unitCost.IsZero() && l.BatchNo == nil && l.SerialNo == nil {
+			var curQtyStr, curValStr string
+			if err := tx.QueryRow(ctx, `SELECT qty::text, value::text FROM stock_balance WHERE item_id = $1 AND warehouse_id = $2`, l.ItemID, prev.WarehouseID).Scan(&curQtyStr, &curValStr); err == nil {
+				curQty, _ := decimal.NewFromString(curQtyStr)
+				curVal, _ := decimal.NewFromString(curValStr)
+				if curQty.IsPositive() && curVal.IsPositive() {
+					unitCost = curVal.DivRound(curQty, 6)
+				}
+			}
+		}
+
 		res, err := ApplyStockMovementTx(ctx, tx, actor, StockMovementInput{
 			ItemID:           l.ItemID,
 			WarehouseID:      prev.WarehouseID,

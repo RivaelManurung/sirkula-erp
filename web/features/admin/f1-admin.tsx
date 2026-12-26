@@ -124,7 +124,7 @@ export function EffectiveAccessScreen() {
 export function UserDefaultsScreen() {
   const user = useSession();
   const screen = findSetting("/pengaturan/default-saya");
-  const [warehouses, setWarehouses] = useState<{ id: string; code: string; name: string }[]>([]);
+  const [warehouses, setWarehouses] = useState<{ id: string; code: string; name: string; branchId: string; type: string; active: boolean }[]>([]);
   const [defaults, setDefaults] = useState<{
     defaultBranchId: string | null;
     defaultWarehouseId: string | null;
@@ -133,6 +133,8 @@ export function UserDefaultsScreen() {
   }>();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [defaultBranch, setDefaultBranch] = useState("");
+  const [defaultWarehouse, setDefaultWarehouse] = useState("");
   const [passwordOpen, setPasswordOpen] = useState(false);
 
   async function load() {
@@ -141,10 +143,12 @@ export function UserDefaultsScreen() {
       const [defRes, whRes] = await Promise.all([
         api<{ data: typeof defaults }>("/user/defaults"),
         has(user, ["inventory:view", "branches:view"])
-          ? api<{ data: { id: string; code: string; name: string }[] | null }>("/warehouses").then((r) => r.data ?? [])
+          ? api<{ data: typeof warehouses | null }>("/warehouses?active=true").then((r) => (r.data ?? []).filter((warehouse) => warehouse.active && warehouse.type === "regular"))
           : Promise.resolve([]),
       ]);
       setDefaults(defRes.data);
+      setDefaultBranch(defRes.data?.defaultBranchId ?? "");
+      setDefaultWarehouse(defRes.data?.defaultWarehouseId ?? "");
       setWarehouses(whRes);
     } catch (err) {
       setError((err as Error).message);
@@ -185,16 +189,16 @@ export function UserDefaultsScreen() {
       <form onSubmit={saveDefaults} className="form-fields">
         <label className="form-field wide">
           <span>Cabang bawaan</span>
-          <Select name="defaultBranchId" defaultValue={defaults?.defaultBranchId ?? ""} key={`b-${defaults?.defaultBranchId ?? ""}`}>
+          <Select name="defaultBranchId" value={defaultBranch} onChange={(event) => { setDefaultBranch(event.target.value); setDefaultWarehouse(""); }}>
             <option value="">Ikuti default perusahaan / pilihan sesi</option>
             {user.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}
           </Select>
         </label>
         <label className="form-field wide">
           <span>Gudang bawaan</span>
-          <Select name="defaultWarehouseId" defaultValue={defaults?.defaultWarehouseId ?? ""} key={`w-${defaults?.defaultWarehouseId ?? ""}`}>
+          <Select name="defaultWarehouseId" value={defaultWarehouse} onChange={(event) => setDefaultWarehouse(event.target.value)}>
             <option value="">Ikuti default cabang</option>
-            {warehouses.map((wh) => <option key={wh.id} value={wh.id}>{wh.code} — {wh.name}</option>)}
+            {warehouses.filter((warehouse) => warehouse.branchId === (defaultBranch || defaults?.resolvedBranchId)).map((wh) => <option key={wh.id} value={wh.id}>{wh.code} — {wh.name}</option>)}
           </Select>
         </label>
         <div className="wide muted" style={{ fontSize: 12 }}>
@@ -236,9 +240,9 @@ export function AppSettingsScreen() {
     sessionTtlMinutes: "Masa sesi (menit)",
   });
   const settingFields = [
-    field("timezone", "Zona waktu", { required: true }),
-    field("dateFormat", "Format tanggal", { required: true }),
-    field("numberFormat", "Format angka", { required: true }),
+    field("timezone", "Zona waktu", { kind: "select", required: true, options: ["Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura"].map((value) => ({ value, label: value })), hint: "Tanggal operasional pada layar memakai WIB." }),
+    field("dateFormat", "Format tanggal", { kind: "select", required: true, options: ["DD-MM-YYYY", "DD/MM/YYYY", "YYYY-MM-DD", "DD MMM YYYY"].map((value) => ({ value, label: value })), hint: "Tersimpan sebagai preferensi. Sebagian layar memakai format tanggal Indonesia bawaan." }),
+    field("numberFormat", "Format angka", { kind: "select", required: true, options: [{ value: "id-ID", label: "Indonesia" }, { value: "en-US", label: "Amerika Serikat" }], hint: "Tersimpan sebagai preferensi. Isian angka memakai format Indonesia." }),
     field("sessionTtlMinutes", "Masa sesi (menit)", { kind: "integer", min: 15 }),
     field("passwordMinLength", "Panjang minimal sandi", { kind: "integer", min: 8 }),
     field("passwordRequireUpper", "Wajib huruf kapital", { kind: "check" }),
@@ -298,7 +302,13 @@ const importStatus: Record<string, string> = { preview: "Pratinjau", committed: 
 
 export function ImportsScreen() {
   const screen = findSetting("/pengaturan/impor");
-  const [kind, setKind] = useState("items");
+  const user = useSession();
+  const canImport = has(user, "admin_settings:create");
+  const permissions: Record<string, string> = { accounts: "admin_settings:create", items: "items:create", parties: "contacts:create",
+    stock_opening: "inventory:create", finance_opening: "accounting:post" };
+  const availableKinds = canImport ? importKinds.filter((entry) => has(user, permissions[entry.value])) : [];
+  const [selection, setKind] = useState("items");
+  const kind = availableKinds.some((entry) => entry.value === selection) ? selection : availableKinds[0]?.value ?? "";
   const [preview, setPreview] = useState<ImportPreview>();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -349,24 +359,25 @@ export function ImportsScreen() {
 
   return <>
     <PageHeader title={screen.title}>
-      <a className="button outline" href={`/api/imports/templates/${encodeURIComponent(kind)}`} download>
-        <Download /> Unduh template CSV
-      </a>
+      {kind && <a className="button outline" href={`/api/imports/templates/${encodeURIComponent(kind)}`} download>
+        <Download /> Unduh templat CSV
+      </a>}
     </PageHeader>
     {notice && <p className="notice" role="status">{notice}</p>}
     {error && <p className="form-message" style={{ margin: "12px 16px" }} role="alert">{error}</p>}
-    <div className="panel" style={{ maxWidth: 880 }}>
+    {kind && <div className="panel" style={{ maxWidth: 880 }}>
       <form onSubmit={handlePreview} className="form-fields">
         <label className="form-field">
           <span>Jenis data</span>
           <Select value={kind} onChange={(e) => { setKind(e.target.value); setPreview(undefined); }}>
-            {importKinds.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            {availableKinds.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
           </Select>
         </label>
         <label className="form-field">
           <span>File CSV</span>
           <input type="file" accept=".csv,text/csv" />
         </label>
+        {kind === "stock_opening" && <p className="muted wide">Gunakan angka tanpa titik ribuan, misalnya 1000 atau 12.5. Untuk barang terlacak, isi kolom batch atau seri pada templat.</p>}
         <div className="wide inline-actions" style={{ justifyContent: "flex-end" }}>
           <button type="submit" className="button primary" disabled={busy}>
             <Upload /> {busy ? "Memvalidasi…" : "Pratinjau & validasi"}
@@ -381,7 +392,7 @@ export function ImportsScreen() {
             </span>
             <button type="button" className="button primary" disabled={busy || preview.errorRows > 0 || preview.validRows === 0}
               onClick={handleCommit}>
-              Commit impor
+              Simpan hasil impor
             </button>
           </div>
           {!!preview.errors?.length && (
@@ -404,7 +415,7 @@ export function ImportsScreen() {
           )}
         </div>
       )}
-    </div>
+    </div>}
     <ResourceList key={version} screen={{ ...screen, title: "Riwayat impor", description: "Riwayat unggahan dan commit impor." }} config={{
       endpoint: "/imports",
       item: "Batch impor",

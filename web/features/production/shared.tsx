@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { DateInput } from "@/components/date-input";
@@ -47,7 +48,7 @@ export const docLabel = (row: Row) => str(row, "docNo") || str(row, "number") ||
 export const itemLabel = (row: Row) => [str(row, "itemSku"), str(row, "itemName")].filter(Boolean).join(" — ");
 export const itemOptions = () => list("/items?active=true").then((rows) => rows.filter((row) => row.itemType !== "service"));
 export const warehouseOptions = () => list("/warehouses?active=true");
-export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta" }).format(new Date());
+export { today };
 export const postingDate = () => field("postingDate", "Tanggal posting", { kind: "date", required: true, value: today() });
 export const notes = field("notes", "Catatan", { kind: "textarea" });
 

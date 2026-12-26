@@ -409,3 +409,10 @@ test("impor prakiraan memetakan SKU, mempertahankan presisi, dan menolak duplika
   assert.throws(() => forecastImportRows("sku,periode,kuantitas\nFG,2027-13,10", items), /YYYY-MM/);
   assert.throws(() => forecastImportRows('sku,periode,kuantitas\nFG,2027-01,"10', items), /belum ditutup/);
 });
+
+test("tanggal bisnis berganti saat tengah malam di Jakarta", async () => {
+  const { today, currentMonthStart } = await import("../lib/business-date.ts");
+  assert.equal(today(new Date("2026-12-26T17:30:00Z")), "2026-12-27");
+  assert.equal(today(new Date("2026-12-31T16:59:59Z")), "2026-12-31");
+  assert.equal(currentMonthStart(new Date("2026-12-31T17:00:00Z")), "2027-01-01");
+});

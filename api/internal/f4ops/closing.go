@@ -116,15 +116,19 @@ func (s *Service) GetPeriodChecklist(ctx context.Context, actor *auth.Actor, per
 		Details: fmt.Sprintf("%d rekening koran belum final", openStatements),
 	})
 
-	// 3. Stock balance = GL stock accounts (INV-T06)
+	// 3. Stock ledger value as of endDate = GL stock + stock_transit accounts (INV-T06, C-11)
 	var stockValStr, glStockStr string
-	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(value), 0)::text FROM stock_balance`).Scan(&stockValStr)
+	_ = s.pool.QueryRow(ctx, `
+		SELECT COALESCE(sum(value_delta), 0)::text
+		FROM stock_ledger
+		WHERE posting_date <= $1::date
+	`, endDate).Scan(&stockValStr)
 	_ = s.pool.QueryRow(ctx, `
 		SELECT COALESCE(sum(jl.debit - jl.credit), 0)::text
 		FROM journal_line jl
 		JOIN journal_entry je ON je.id = jl.entry_id
 		JOIN account a ON a.id = jl.account_id
-		WHERE a.account_type = 'stock' AND je.posting_date <= $1::date
+		WHERE a.account_type IN ('stock', 'stock_transit') AND je.posting_date <= $1::date
 	`, endDate).Scan(&glStockStr)
 	stockVal, _ := decimal.NewFromString(stockValStr)
 	glStock, _ := decimal.NewFromString(glStockStr)

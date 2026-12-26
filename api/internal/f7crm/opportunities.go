@@ -432,6 +432,16 @@ func (s *Service) CreateQuotation(ctx context.Context, actor *auth.Actor, id str
 	if len(in.Lines) == 0 {
 		return nil, shared.BadRequest("Minimal harus ada satu baris barang.")
 	}
+	// D-23: validasi semua barang pada baris penawaran ada sebelum mengonversi lead menjadi pelanggan.
+	for _, li := range in.Lines {
+		var exists bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM item WHERE id = $1)`, strings.TrimSpace(li.ItemID)).Scan(&exists); err != nil {
+			return nil, shared.Internal("Gagal memeriksa barang penawaran.", err)
+		}
+		if !exists {
+			return nil, shared.NotFound("Barang pada baris penawaran tidak ditemukan.")
+		}
+	}
 	if o.PartyID == "" {
 		if err := need(actor, "contacts:create"); err != nil {
 			return nil, err

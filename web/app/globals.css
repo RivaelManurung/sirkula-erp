@@ -357,3 +357,17 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .workspace > :is(form, div:not([class]), section:not([class])) .pagination { margin-inline: 0; }
 .workspace > .page-header + :is(.tabs, .filters) { margin-top: 8px; }
 .filters > .control { flex: 0 1 220px; }
+
+.account-tree > ul { border-left: 0; margin: 0; padding: 0; }
+.account-tree > ul > li::before { display: none; }
+.account-tree li.tree-group { display: block; }
+.account-tree li.tree-group::before { display: none; }
+.account-tree summary { display: list-item; font-weight: 400; line-height: 32px; }
+.account-tree summary > :not(:first-child) { margin-left: 8px; }
+.account-tree summary > button { border: 0; background: none; padding: 0; font-weight: 500; }
+.account-tree .tree-amount { float: right; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.account-tree summary { display: block; }
+.account-tree summary::-webkit-details-marker { display: none; }
+.account-tree summary::before { content: "▸"; display: inline-block; width: 16px; color: var(--muted); }
+.account-tree details[open] > summary::before { content: "▾"; }
+.account-tree .badge { padding: 1px 8px; border-radius: 999px; background: var(--active); color: var(--muted); font-size: 12px; font-weight: 400; }

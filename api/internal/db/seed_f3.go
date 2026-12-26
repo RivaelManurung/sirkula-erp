@@ -131,9 +131,10 @@ func SeedF3(ctx context.Context, connStr string) error {
 		{"role-akuntan", "delivery_notes", "view"},
 		{"role-pemilik", "delivery_notes", "view"},
 		{"role-auditor", "delivery_notes", "view"},
-		{"role-manajer_penjualan", "inventory", "post"},
 		{"role-gudang", "inventory", "create"},
 		{"role-gudang", "inventory", "post"},
+		{"role-gudang", "inventory", "cancel"},
+		{"role-pemilik", "inventory", "cancel"},
 	}
 	for _, p := range perms {
 		rpID := "rp-" + p.roleID + "-" + p.resource + "-" + p.action

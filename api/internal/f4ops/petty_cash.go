@@ -787,6 +787,99 @@ func (s *Service) SubmitExpenseClaim(ctx context.Context, actor *auth.Actor, id 
 	return s.GetExpenseClaim(ctx, actor, id)
 }
 
+// ApproveExpenseClaim menyetujui klaim biaya (pembuat tidak boleh menyetujui sendiri, D-12).
+func (s *Service) ApproveExpenseClaim(ctx context.Context, actor *auth.Actor, id string, version int, meta system.AuditMeta) (*ExpenseClaim, error) {
+	if err := auth.Authorize(actor, "invoices_payments:approve", ""); err != nil {
+		if err2 := auth.Authorize(actor, "invoices_payments:post", ""); err2 != nil {
+			return nil, err
+		}
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var status, branchID, createdBy string
+	var curVer int
+	err = tx.QueryRow(ctx, `SELECT status, branch_id, created_by, version FROM expense_claim WHERE id = $1 FOR UPDATE`, id).Scan(&status, &branchID, &createdBy, &curVer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Klaim biaya tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, shared.Internal("Gagal mengunci klaim biaya.", err)
+	}
+	if err := requireBranchAccess(actor, branchID); err != nil {
+		return nil, err
+	}
+	if status != "pending_approval" {
+		return nil, shared.Conflict("Hanya klaim berstatus menunggu persetujuan yang dapat disetujui.")
+	}
+	if createdBy == actor.ID {
+		return nil, shared.Forbidden("Pembuat klaim biaya tidak boleh menyetujui klaimnya sendiri.")
+	}
+	if version > 0 && version != curVer {
+		return nil, shared.Conflict("Versi dokumen sudah berubah.")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE expense_claim SET status = 'approved', version = version + 1, updated_at = now() WHERE id = $1`, id); err != nil {
+		return nil, shared.Internal("Gagal menyetujui klaim biaya.", err)
+	}
+	if err := system.WriteAuditTx(ctx, tx, actor, "expense_claim_approve", "expense_claim", &id, &branchID, map[string]any{"status": status}, map[string]any{"status": "approved"}, "Setujui klaim biaya", meta); err != nil {
+		return nil, shared.Internal("Gagal mencatat audit.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, shared.Internal("Gagal commit persetujuan klaim biaya.", err)
+	}
+	return s.GetExpenseClaim(ctx, actor, id)
+}
+
+// RejectExpenseClaim menolak klaim biaya menunggu persetujuan dan mengembalikannya ke draft (D-12).
+func (s *Service) RejectExpenseClaim(ctx context.Context, actor *auth.Actor, id string, version int, reason string, meta system.AuditMeta) (*ExpenseClaim, error) {
+	if err := auth.Authorize(actor, "invoices_payments:approve", ""); err != nil {
+		if err2 := auth.Authorize(actor, "invoices_payments:post", ""); err2 != nil {
+			return nil, err
+		}
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return nil, shared.BadRequest("Alasan penolakan klaim biaya wajib diisi.")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var status, branchID string
+	var curVer int
+	err = tx.QueryRow(ctx, `SELECT status, branch_id, version FROM expense_claim WHERE id = $1 FOR UPDATE`, id).Scan(&status, &branchID, &curVer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Klaim biaya tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, shared.Internal("Gagal mengunci klaim biaya.", err)
+	}
+	if err := requireBranchAccess(actor, branchID); err != nil {
+		return nil, err
+	}
+	if status != "pending_approval" {
+		return nil, shared.Conflict("Hanya klaim berstatus menunggu persetujuan yang dapat ditolak.")
+	}
+	if version > 0 && version != curVer {
+		return nil, shared.Conflict("Versi dokumen sudah berubah.")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE expense_claim SET status = 'draft', version = version + 1, updated_at = now() WHERE id = $1`, id); err != nil {
+		return nil, shared.Internal("Gagal menolak klaim biaya.", err)
+	}
+	if err := system.WriteAuditTx(ctx, tx, actor, "expense_claim_reject", "expense_claim", &id, &branchID, map[string]any{"status": status}, map[string]any{"status": "draft", "reason": reason}, reason, meta); err != nil {
+		return nil, shared.Internal("Gagal mencatat audit.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, shared.Internal("Gagal commit penolakan klaim biaya.", err)
+	}
+	return s.GetExpenseClaim(ctx, actor, id)
+}
+
 // PostExpenseClaim posts a claim to the general ledger in one DB transaction (FIN-09).
 func (s *Service) PostExpenseClaim(ctx context.Context, actor *auth.Actor, id string, version int, idempotencyKey string, meta system.AuditMeta) (*ExpenseClaim, error) {
 	if err := auth.Authorize(actor, "invoices_payments:post", ""); err != nil {
@@ -833,8 +926,9 @@ func (s *Service) PostExpenseClaim(ctx context.Context, actor *auth.Actor, id st
 	if err := requireBranchAccess(actor, branchID); err != nil {
 		return nil, err
 	}
-	if status != "draft" && status != "pending_approval" && status != "approved" {
-		return nil, shared.Conflict("Dokumen tidak dapat diposting dari status " + status + ".")
+	// D-12: klaim biaya wajib disetujui sebelum diposting.
+	if status != "approved" {
+		return nil, shared.Conflict("Klaim biaya harus disetujui terlebih dahulu sebelum diposting (status saat ini: " + status + ").")
 	}
 	if version > 0 && version != curVer {
 		return nil, shared.Conflict("Versi dokumen sudah berubah.")
@@ -1229,6 +1323,8 @@ func reverseJournalEntryTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, or
 	if len(revLines) == 0 {
 		return shared.BadRequest("Jurnal asal tidak memiliki baris untuk dibalik.")
 	}
+	var isClosing bool
+	_ = tx.QueryRow(ctx, `SELECT COALESCE(is_closing, false) FROM journal_entry WHERE id = $1`, origEntryID).Scan(&isClosing)
 	_, _, err = accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
 		DocType:       "JE",
 		DefaultPrefix: "JE",
@@ -1238,6 +1334,7 @@ func reverseJournalEntryTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, or
 		SourceID:      sourceID,
 		Purpose:       "reverse",
 		ReversesID:    origEntryID,
+		IsClosing:     isClosing,
 		Memo:          memo,
 		Lines:         revLines,
 	}, meta)

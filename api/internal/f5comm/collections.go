@@ -124,7 +124,7 @@ func (s *Service) ListOverdueInvoices(ctx context.Context, actor *auth.Actor, br
 			COALESCE(p.name, ''),
 			si.doc_date::text,
 			si.due_date::text,
-			(CURRENT_DATE - si.due_date)::int AS days_overdue,
+			(`+shared.TodaySQL+` - si.due_date)::int AS days_overdue,
 			si.grand_total::text,
 			COALESCE((
 				SELECT SUM(o.amount)
@@ -160,10 +160,10 @@ func (s *Service) ListOverdueInvoices(ctx context.Context, actor *auth.Actor, br
 		) prm ON true
 		WHERE si.status = 'posted'
 		  AND si.due_date IS NOT NULL
-		  AND si.due_date < CURRENT_DATE
+		  AND si.due_date < `+shared.TodaySQL+`
 		  AND si.branch_id = ANY($1)
 		  AND ($2 = '' OR si.customer_id = $2)
-		  AND (CURRENT_DATE - si.due_date)::int >= $3
+		  AND (`+shared.TodaySQL+` - si.due_date)::int >= $3
 		ORDER BY days_overdue DESC, si.due_date ASC, si.doc_number ASC
 	`, branchIDs, customerID, minDays)
 	if err != nil {

@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -105,7 +106,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
         submitLabel="Simpan Draft"
         fields={[
           { name: "branchId", label: "Cabang", kind: "select", required: true, value: branches[0]?.id ?? "", options: branches.map((b) => ({ value: b.id, label: b.name ?? b.code ?? "" })) },
-          { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: today() },
           {
             name: "allocationMethod",
             label: "Metode alokasi",

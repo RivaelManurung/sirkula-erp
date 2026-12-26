@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { api } from "@/lib/api";
 import type { Field } from "@/components/document-form";
 import type { Option } from "@/components/filter-bar";
@@ -42,7 +43,7 @@ export type SalesOpts = {
   branches: Option[];
   customers: Option[];
   parties: Option[];
-  warehouses: Option[];
+  warehouses: (Option & { branchId?: string })[];
   banks: Option[];
   uoms: Option[];
   taxCodes: Option[];
@@ -146,9 +147,11 @@ function listOf<T = Row>(res: { data?: T[] }): T[] {
   return Array.isArray(res.data) ? res.data : [];
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
 
-export async function loadSalesOpts(branchList?: { id: string; name: string }[]): Promise<SalesOpts> {
+export async function loadSalesOpts(branchList?: { id: string; name: string }[], permissions?: string[]): Promise<SalesOpts> {
+  const allow = (...requested: string[]) => !permissions || requested.some((permission) => permissions.includes(permission));
+  const lookup = <T,>(path: string, allowed: boolean) => allowed
+    ? api<{ data: T[] }>(path).then(listOf).catch(() => [] as T[]) : Promise.resolve([] as T[]);
   const [
     branchRes, parties, warehouses, banks, uoms, taxCodes, terms, termsTemplates,
     priceLists, withholding, accounts, users, items, quotations, orders, deliveries,
@@ -156,22 +159,22 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
   ] = await Promise.all([
     branchList ? Promise.resolve(branchList) : api<{ data: { id: string; name: string }[] }>("/branches").then(listOf).catch(() => []),
     loadAll<Row>("/parties").catch((): Row[] => []),
-    api<{ data: { id: string; name: string; type?: string; branchId?: string }[] }>("/warehouses").then(listOf).catch(() => []),
-    api<{ data: { id: string; name: string; branchId: string }[] }>("/bank-accounts").then(listOf).catch(() => []),
+    api<{ data: { id: string; name: string; type?: string; branchId?: string; active?: boolean }[] }>("/warehouses?active=true").then(listOf).catch(() => []),
+    lookup<{ id: string; name: string; branchId: string }>("/bank-accounts", allow("invoices_payments:view", "accounting:view")),
     api<{ data: { id: string; name: string }[] }>("/uoms").then(listOf).catch(() => []),
     api<{ data: { id: string; code: string; name: string }[] }>("/tax-codes").then(listOf).catch(() => []),
     api<{ data: { id: string; name: string }[] }>("/payment-terms").then(listOf).catch(() => []),
-    api<{ data: { id: string; name: string }[] }>("/terms-templates").then(listOf).catch(() => []),
+    lookup<{ id: string; name: string }>("/terms-templates", allow("documents:view")),
     api<{ data: { id: string; code: string; name: string }[] }>("/price-lists").then(listOf).catch(() => []),
-    api<{ data: { id: string; code: string; name: string; ratePercent?: string }[] }>("/withholding-types").then(listOf).catch(() => []),
+    lookup<{ id: string; code: string; name: string; ratePercent?: string }>("/withholding-types", allow("tax:view", "accounting:view", "invoices_payments:view")),
     api<{ data: { id: string; code: string; name: string }[] }>("/accounts").then(listOf).catch(() => []),
     api<{ data: { id: string; name: string }[] }>("/salespeople").then(listOf).catch(() => []),
     loadAll<Row>("/items").catch((): Row[] => []),
-    api<{ data: Row[] }>("/quotations?limit=200").then(listOf).catch(() => []),
-    api<{ data: Row[] }>("/sales-orders?limit=200").then(listOf).catch(() => []),
-    loadAll<Row>("/delivery-notes").catch((): Row[] => []),
-    api<{ data: Row[] }>("/sales-invoices?limit=200").then(listOf).catch(() => []),
-    api<{ data: Row[] }>("/vendor-bills?limit=200").then(listOf).catch(() => []),
+    allow("sales_orders:view") ? loadAll<Row>("/quotations?status=posted").catch(() => []) : [],
+    allow("sales_orders:view") ? loadAll<Row>("/sales-orders?status=posted").catch(() => []) : [],
+    allow("deliveries:view") ? loadAll<Row>("/delivery-notes?status=posted").catch((): Row[] => []) : [],
+    allow("invoices_payments:view") ? loadAll<Row>("/sales-invoices?status=posted").catch(() => []) : [],
+    allow("invoices_payments:view") ? loadAll<Row>("/vendor-bills?status=posted").catch(() => []) : [],
   ]);
 
   const branchName: Record<string, string> = {};
@@ -192,9 +195,9 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
   }
 
   const warehouseName: Record<string, string> = {};
-  const warehouseOpts = warehouses.map((w) => {
+  const warehouseOpts = warehouses.filter((warehouse) => warehouse.active !== false && warehouse.type !== "transit").map((w) => {
     warehouseName[w.id] = w.name;
-    return { value: w.id, label: w.type && w.type !== "regular" ? `${w.name} (${w.type})` : w.name };
+    return { value: w.id, label: w.name, branchId: w.branchId };
   });
 
   const bankName: Record<string, string> = {};
@@ -226,7 +229,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
 
   return {
     branches,
-    customers: customers.length ? customers : allParties,
+    customers,
     parties: allParties,
     warehouses: warehouseOpts,
     banks: bankOpts,
@@ -273,7 +276,7 @@ const postingDateField = (): Field => ({
 });
 const itemCol: SalesCol = { key: "itemId", label: "Barang", kind: "item", width: "240px" };
 const uomCol: SalesCol = { key: "uomId", label: "Satuan", kind: "uom", width: "120px" };
-const whCol: SalesCol = { key: "warehouseId", label: "Gudang", kind: "select", options: (o) => o.warehouses, width: "160px" };
+const whCol: SalesCol = { key: "warehouseId", label: "Gudang", kind: "select", options: (o, h) => o.warehouses.filter((warehouse) => warehouse.branchId === h.branchId), width: "160px" };
 const taxCol: SalesCol = { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes, width: "150px" };
 
 const salesLineBase = (row: Dict, o: SalesOpts) => {

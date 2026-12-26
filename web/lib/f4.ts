@@ -1,4 +1,5 @@
-// Helper murni Fase F4 — bebas impor relatif agar dapat diuji langsung oleh node --test.
+import { readCsv } from "./csv.ts";
+import { parseSignedIdrAmount } from "./decimal.ts";
 
 export const efakturStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
   belum: { label: "Belum diekspor", tone: "warn" },
@@ -123,42 +124,52 @@ export type BankStatementCsvLine = {
   runningBalance?: string;
 };
 
-/** Parse CSV mutasi bank sederhana: txDate,description,reference,amount,direction,runningBalance. */
+function csvMoney(raw: string) {
+  return /^-?\d+\.\d{1,2}$/.test(raw) ? parseSignedIdrAmount(raw.replace(".", ",")) : parseSignedIdrAmount(raw);
+}
+
 export function parseBankStatementCsv(csvText: string): { lines: BankStatementCsvLine[]; errors: string[] } {
-  const rawLines = csvText
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
   const lines: BankStatementCsvLine[] = [];
   const errors: string[] = [];
-  rawLines.forEach((raw, idx) => {
-    const cols = raw.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
-    if (idx === 0 && /date|tanggal/i.test(cols[0] ?? "")) return;
-    const [txDate = "", description = "", reference = "", amount = "", rawDir = "", runningBalance = ""] = cols;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(txDate)) {
-      errors.push(`Baris ${idx + 1}: tanggal harus YYYY-MM-DD (${txDate || "kosong"}).`);
+  let rows: string[][];
+  try {
+    const firstLine = csvText.trimStart().split(/\r?\n/, 1)[0];
+    rows = readCsv(csvText, /^(?:txdate|tanggal)\s*;/i.test(firstLine) ? ";" : ",");
+  } catch (error) {
+    return { lines, errors: [(error as Error).message] };
+  }
+  rows.forEach((cols, index) => {
+    if (index === 0 && /^(?:txdate|tanggal)$/i.test(cols[0] ?? "")) return;
+    const [txDate = "", description = "", reference = "", rawAmount = "", rawDir = "", balance = ""] = cols;
+    const label = `Baris ${index + 1}`;
+    if (cols.length < 5 || cols.length > 6) {
+      errors.push(`${label}: jumlah kolom harus lima atau enam.`);
       return;
     }
-    const scaled = toScaled(amount, 2);
-    if (scaled === null || scaled <= ZERO) {
-      errors.push(`Baris ${idx + 1}: nominal tidak valid (${amount || "kosong"}).`);
+    const date = new Date(`${txDate}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(txDate) || !Number.isFinite(date.valueOf()) || !date.toISOString().startsWith(txDate)) {
+      errors.push(`${label}: tanggal harus valid dengan format YYYY-MM-DD.`);
       return;
     }
-    const dirLower = rawDir.toLowerCase();
-    const direction: "debit" | "credit" = dirLower === "debit" || dirLower === "db" || dirLower === "keluar" ? "debit" : "credit";
-    const line: BankStatementCsvLine = {
-      txDate,
-      description,
-      reference,
-      amount: fromScaled(scaled, 2),
-      direction,
-    };
-    if (runningBalance && toScaled(runningBalance, 2) !== null) {
-      line.runningBalance = fromScaled(toScaled(runningBalance, 2) as bigint, 2);
+    const amount = csvMoney(rawAmount);
+    const scaled = amount === null ? null : toScaled(amount, 2);
+    if (amount === null || scaled === null || scaled <= ZERO) {
+      errors.push(`${label}: nominal harus valid dan lebih dari nol.`);
+      return;
     }
-    lines.push(line);
+    const dir = rawDir.toLowerCase();
+    const direction = ["debit", "db", "keluar"].includes(dir) ? "debit"
+      : ["credit", "kredit", "cr", "masuk"].includes(dir) ? "credit" : null;
+    if (!direction) {
+      errors.push(`${label}: arah harus debit/keluar atau kredit/masuk.`);
+      return;
+    }
+    const runningBalance = balance ? csvMoney(balance) : undefined;
+    if (runningBalance === null) {
+      errors.push(`${label}: saldo berjalan tidak valid.`);
+      return;
+    }
+    lines.push({ txDate, description, reference, amount, direction, runningBalance });
   });
   return { lines, errors };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { currentMonthStart, today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
@@ -39,7 +40,7 @@ function useBranches() {
 export function BalanceSheetScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const branches = useBranches();
-  const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
+  const [asOf, setAsOf] = useState(() => today());
   const [compareAsOf, setCompareAsOf] = useState("");
   const [branchId, setBranchId] = useState("");
   const [data, setData] = useState<Record<string, unknown> | null>(null);
@@ -99,8 +100,8 @@ export function BalanceSheetScreen({ path }: { path: string }) {
 export function IncomeStatementScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const branches = useBranches();
-  const [from, setFrom] = useState(() => new Date().toISOString().slice(0, 8) + "01");
-  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(() => currentMonthStart());
+  const [to, setTo] = useState(() => today());
   const [compareFrom, setCompareFrom] = useState("");
   const [compareTo, setCompareTo] = useState("");
   const [branchId, setBranchId] = useState("");
@@ -159,8 +160,8 @@ export function IncomeStatementScreen({ path }: { path: string }) {
 export function CashFlowScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const branches = useBranches();
-  const [from, setFrom] = useState(() => new Date().toISOString().slice(0, 8) + "01");
-  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(() => currentMonthStart());
+  const [to, setTo] = useState(() => today());
   const [branchId, setBranchId] = useState("");
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [problem, setProblem] = useState("");
@@ -204,7 +205,7 @@ export function CashFlowScreen({ path }: { path: string }) {
         <div><span className="muted">Kas awal</span><div><strong className="num">{formatDecimal(String(data.openingCash ?? "0"))}</strong></div></div>
         <div><span className="muted">Kenaikan kas laporan</span><div><strong className="num">{formatDecimal(String(data.netCashChange ?? "0"))}</strong></div></div>
         <div><span className="muted">Kas akhir</span><div><strong className="num">{formatDecimal(String(data.closingCash ?? "0"))}</strong></div></div>
-        <div><span className="muted">Selisih buku kas</span><div><strong className="num">{formatDecimal(String(data.ledgerCashChange ?? "0"))}</strong></div></div>
+        <div><span className="muted">Perubahan kas menurut buku</span><div><strong className="num">{formatDecimal(String(data.ledgerCashChange ?? "0"))}</strong></div></div>
         <div><span className="muted">Kecocokan</span><div><Status tone={data.reconciled ? "good" : "bad"}>{data.reconciled ? "Cocok" : "Belum cocok"}</Status></div></div>
       </div>
     )}

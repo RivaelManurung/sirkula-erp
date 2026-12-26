@@ -498,7 +498,8 @@ func (s *Service) ReopenPeriod(ctx context.Context, actor *auth.Actor, id, reaso
 	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var branch string
-		if err := tx.QueryRow(ctx, `SELECT branch_id FROM hr_attendance_period WHERE id=$1`, id).Scan(&branch); err != nil {
+		var pStart, pEnd time.Time
+		if err := tx.QueryRow(ctx, `SELECT branch_id, start_date, end_date FROM hr_attendance_period WHERE id=$1`, id).Scan(&branch, &pStart, &pEnd); err != nil {
 			return err
 		}
 		if err := access(actor, branch, PermApprove); err != nil {
@@ -506,6 +507,20 @@ func (s *Service) ReopenPeriod(ctx context.Context, actor *auth.Actor, id, reaso
 		}
 		if err := lockBranchAttendance(ctx, tx, branch); err != nil {
 			return err
+		}
+		// D-28: tolak buka ulang periode jika sudah ada payroll run posted/paid pada masa yang beririsan.
+		var payrollPosted bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM payroll_run
+				WHERE branch_id = $1 AND status IN ('posted', 'paid')
+				  AND period >= $2 AND period <= $3
+			)
+		`, branch, pStart.Format("2006-01"), pEnd.Format("2006-01")).Scan(&payrollPosted); err != nil {
+			return err
+		}
+		if payrollPosted {
+			return shared.Conflict("Periode absensi tidak dapat dibuka karena payroll untuk masa ini sudah diposting atau dibayar.")
 		}
 		tag, err := tx.Exec(ctx, `UPDATE hr_attendance_period SET status='open', reopened_by=$2, reopened_at=now(), reopen_reason=$3 WHERE id=$1 AND status='locked'`, id, actor.ID, reason)
 		if err != nil {
