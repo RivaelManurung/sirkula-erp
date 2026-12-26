@@ -160,20 +160,37 @@ type LoginResult struct {
 	Actor     *Actor
 }
 
-func (s *Service) writeAuthAudit(ctx context.Context, actorID *string, email, action, reason string, meta LoginMeta) {
-	after, _ := json.Marshal(map[string]any{"email": email})
-	_, _ = s.pool.Exec(ctx, `
+func (s *Service) writeAuthAuditTx(ctx context.Context, tx pgx.Tx, actorID *string, email, action, reason string, meta LoginMeta, extra map[string]any) error {
+	payload := map[string]any{"email": email}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	after, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal audit payload: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO audit_log (id, actor_id, actor_email, action, entity, entity_id, after, reason, request_id, ip)
 		VALUES ($1, $2, $3, $4, 'auth', $5, $6, $7, $8, $9)
-	`, shared.NewID("aud"), actorID, email, action, actorID, after, reason, meta.RequestID, meta.IP)
+	`, shared.NewID("aud"), actorID, email, action, actorID, after, reason, meta.RequestID, meta.IP); err != nil {
+		return err
+	}
+	return nil
 }
 
-// Login enforces active check, lockout (5x -> 15m), bcrypt verify, session creation, and audit logging.
+// Login locks the user row inside a transaction, always verifies bcrypt before revealing
+// lockout/inactive status, updates failed attempts atomically, and writes audit logs in-tx.
 func (s *Service) Login(ctx context.Context, email, password string, meta LoginMeta) (*LoginResult, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" || password == "" {
 		return nil, shared.BadRequest("Email dan kata sandi wajib diisi.")
 	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, shared.Internal("Gagal memulai transaksi login.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var (
 		userID       string
@@ -182,68 +199,93 @@ func (s *Service) Login(ctx context.Context, email, password string, meta LoginM
 		active       bool
 		failed       int
 		lockedUntil  *time.Time
+		now          time.Time
 	)
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, password_hash, active, failed_login_attempts, locked_until
+	err = tx.QueryRow(ctx, `
+		SELECT id, name, password_hash, active, failed_login_attempts, locked_until, now()
 		FROM app_user
 		WHERE lower(email) = $1
-	`, email).Scan(&userID, &name, &passwordHash, &active, &failed, &lockedUntil)
+		FOR UPDATE
+	`, email).Scan(&userID, &name, &passwordHash, &active, &failed, &lockedUntil, &now)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			s.writeAuthAudit(ctx, nil, email, "login_failed", "Email tidak terdaftar", meta)
+			if err := s.writeAuthAuditTx(ctx, tx, nil, email, "auth.login_failed", "Email tidak terdaftar", meta, nil); err != nil {
+				return nil, shared.Internal("Gagal mencatat audit login.", err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return nil, shared.Internal("Gagal commit audit login.", err)
+			}
 			return nil, shared.Unauthenticated("Email atau kata sandi salah.")
 		}
 		return nil, shared.Internal("Gagal memeriksa akun.", err)
 	}
 
-	now := time.Now().UTC()
-
-	// Active check first
-	if !active {
-		s.writeAuthAudit(ctx, &userID, email, "login_blocked_inactive", "Akun nonaktif", meta)
-		return nil, shared.Forbidden("Akun Anda sedang dinonaktifkan.")
-	}
-
-	// Lockout check BEFORE password check (cannot bypass with correct password!)
-	if lockedUntil != nil && lockedUntil.After(now) {
-		s.writeAuthAudit(ctx, &userID, email, "login_blocked_locked", "Akun terkunci sementara", meta)
-		return nil, shared.AccountLocked("Terlalu banyak percobaan gagal. Akun dikunci sementara selama 15 menit.")
-	}
-
+	// Verify bcrypt hash before checking locked/active status to avoid account enumeration.
 	if !CheckPassword(passwordHash, password) {
 		newFailed := failed + 1
-		var newLockedUntil *time.Time
+		alreadyLocked := lockedUntil != nil && lockedUntil.After(now)
 		reason := fmt.Sprintf("Kata sandi salah (%d/%d)", newFailed, MaxFailedLoginAttempts)
-		if newFailed >= MaxFailedLoginAttempts {
-			t := now.Add(LockoutDuration)
-			newLockedUntil = &t
+		if !alreadyLocked && newFailed >= MaxFailedLoginAttempts {
 			reason = "Akun dikunci 15 menit karena percobaan gagal berulang"
 		}
-		_, _ = s.pool.Exec(ctx, `
-			UPDATE app_user
-			SET failed_login_attempts = $1, locked_until = $2, updated_at = now()
-			WHERE id = $3
-		`, newFailed, newLockedUntil, userID)
-		s.writeAuthAudit(ctx, &userID, email, "login_failed", reason, meta)
-		if newLockedUntil != nil {
-			return nil, shared.AccountLocked("Terlalu banyak percobaan gagal. Akun dikunci sementara selama 15 menit.")
+		if alreadyLocked {
+			if _, err := tx.Exec(ctx, `
+				UPDATE app_user
+				SET failed_login_attempts = failed_login_attempts + 1, updated_at = now()
+				WHERE id = $1
+			`, userID); err != nil {
+				return nil, shared.Internal("Gagal memperbarui status login.", err)
+			}
+		} else {
+			if _, err := tx.Exec(ctx, `
+				UPDATE app_user
+				SET failed_login_attempts = failed_login_attempts + 1,
+				    locked_until = CASE
+				        WHEN failed_login_attempts + 1 >= $2 THEN now() + interval '15 minutes'
+				        ELSE locked_until
+				    END,
+				    updated_at = now()
+				WHERE id = $1
+			`, userID, MaxFailedLoginAttempts); err != nil {
+				return nil, shared.Internal("Gagal memperbarui status login.", err)
+			}
+		}
+		if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "auth.login_failed", reason, meta, nil); err != nil {
+			return nil, shared.Internal("Gagal mencatat audit login.", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, shared.Internal("Gagal commit login.", err)
 		}
 		return nil, shared.Unauthenticated("Email atau kata sandi salah.")
 	}
 
-	// Success: reset failed counter, create session
+	if lockedUntil != nil && lockedUntil.After(now) {
+		if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "auth.login_locked", "Akun terkunci sementara", meta, nil); err != nil {
+			return nil, shared.Internal("Gagal mencatat audit login.", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, shared.Internal("Gagal commit audit login.", err)
+		}
+		return nil, shared.AccountLocked("Terlalu banyak percobaan gagal. Akun dikunci sementara selama 15 menit.")
+	}
+
+	if !active {
+		if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "auth.login_inactive", "Akun nonaktif", meta, nil); err != nil {
+			return nil, shared.Internal("Gagal mencatat audit login.", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, shared.Internal("Gagal commit audit login.", err)
+		}
+		return nil, shared.Forbidden("Akun Anda sedang dinonaktifkan.")
+	}
+
+	// Success: reset failed counter, create session, write audit log in the same tx.
 	token, err := generateOpaqueToken()
 	if err != nil {
 		return nil, shared.Internal("Gagal membuat token sesi.", err)
 	}
-	expiresAt := now.Add(s.sessionTTL)
+	expiresAt := now.UTC().Add(s.sessionTTL)
 	tokenHash := HashSessionToken(token)
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, shared.Internal("Gagal memulai transaksi login.", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE app_user
@@ -261,11 +303,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta LoginM
 		return nil, shared.Internal("Gagal menyimpan sesi.", err)
 	}
 
-	after, _ := json.Marshal(map[string]any{"email": email, "sessionId": sessID})
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (id, actor_id, actor_email, action, entity, entity_id, after, reason, request_id, ip)
-		VALUES ($1, $2, $3, 'login_success', 'auth', $2, $4, 'Login berhasil', $5, $6)
-	`, shared.NewID("aud"), userID, email, after, meta.RequestID, meta.IP); err != nil {
+	if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "auth.login_success", "Login berhasil", meta, map[string]any{"sessionId": sessID}); err != nil {
 		return nil, shared.Internal("Gagal mencatat audit login.", err)
 	}
 
@@ -288,17 +326,33 @@ func (s *Service) Logout(ctx context.Context, rawToken string, meta LoginMeta) e
 	if rawToken == "" {
 		return nil
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return shared.Internal("Gagal memulai transaksi logout.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	tokenHash := HashSessionToken(rawToken)
 	var userID, email string
-	err := s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		UPDATE session s
 		SET revoked_at = now(), updated_at = now()
 		FROM app_user u
 		WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND u.id = s.user_id
 		RETURNING u.id, u.email
 	`, tokenHash).Scan(&userID, &email)
-	if err == nil {
-		s.writeAuthAudit(ctx, &userID, email, "logout", "Logout pengguna", meta)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return shared.Internal("Gagal mencabut sesi.", err)
+	}
+
+	if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "logout", "Logout pengguna", meta, nil); err != nil {
+		return shared.Internal("Gagal mencatat audit logout.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return shared.Internal("Gagal commit logout.", err)
 	}
 	return nil
 }
