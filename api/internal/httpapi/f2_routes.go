@@ -1079,7 +1079,18 @@ func (s *Server) registerF2Routes(prot *gin.RouterGroup) {
 	printRoute("/purchase-returns/:id/print", "purchase_return", p.PrintPurchaseReturn)
 	printRoute("/debit-notes/:id/print", "debit_note", p.PrintDebitNote)
 	prot.GET("/document-chain/:type/:id", func(c *gin.Context) {
-		data, err := p.DocumentChain(c.Request.Context(), currentActor(c), c.Param("type"), c.Param("id"))
+		docType := c.Param("type")
+		switch docType {
+		case "quotation", "sales_order", "delivery_note", "sales_invoice", "customer_receipt", "sales_return", "credit_note", "stock_disposal":
+			data, err := s.sales.GetSalesDocumentChain(c.Request.Context(), currentActor(c), docType, c.Param("id"))
+			if err != nil {
+				writeErr(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{"data": data})
+			return
+		}
+		data, err := p.DocumentChain(c.Request.Context(), currentActor(c), docType, c.Param("id"))
 		if err != nil {
 			writeErr(c, err)
 			return

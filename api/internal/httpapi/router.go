@@ -19,6 +19,7 @@ import (
 	"sirkula/api/internal/master"
 	"sirkula/api/internal/platform"
 	"sirkula/api/internal/purchasing"
+	"sirkula/api/internal/sales"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
 )
@@ -38,6 +39,7 @@ type Server struct {
 	platform   *platform.Service
 	imp        *imports.Service
 	purchasing *purchasing.Service
+	sales      *sales.Service
 }
 
 func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sysSvc *system.Service, jobSvc *jobs.Service) *gin.Engine {
@@ -57,6 +59,7 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 		platform:   platform.NewService(pool, cfg.UploadDir),
 		imp:        imports.NewService(pool),
 		purchasing: purchasing.NewService(pool),
+		sales:      sales.NewService(pool),
 	}
 
 	r := gin.New()
@@ -150,6 +153,7 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 
 	// Phase F2 routes
 	s.registerF2Routes(prot)
+	s.registerF3Routes(prot)
 
 	return r
 }
