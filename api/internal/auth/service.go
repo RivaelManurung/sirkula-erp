@@ -25,6 +25,18 @@ const (
 	LockoutDuration        = 15 * time.Minute
 )
 
+// dummyPasswordHash is precomputed at init so unknown-email login attempts
+// still pay the same bcrypt cost and avoid timing-based email enumeration.
+var dummyPasswordHash []byte
+
+func init() {
+	h, err := bcrypt.GenerateFromPassword([]byte("sirkula-dummy-password-for-timing"), bcrypt.DefaultCost)
+	if err != nil {
+		panic(fmt.Sprintf("failed to initialize dummy bcrypt hash: %v", err))
+	}
+	dummyPasswordHash = h
+}
+
 type RoleRef struct {
 	ID   string `json:"id"`
 	Code string `json:"code"`
@@ -209,6 +221,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta LoginM
 	`, email).Scan(&userID, &name, &passwordHash, &active, &failed, &lockedUntil, &now)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(password))
 			if err := s.writeAuthAuditTx(ctx, tx, nil, email, "auth.login_failed", "Email tidak terdaftar", meta, nil); err != nil {
 				return nil, shared.Internal("Gagal mencatat audit login.", err)
 			}
@@ -220,45 +233,10 @@ func (s *Service) Login(ctx context.Context, email, password string, meta LoginM
 		return nil, shared.Internal("Gagal memeriksa akun.", err)
 	}
 
-	// Verify bcrypt hash before checking locked/active status to avoid account enumeration.
-	if !CheckPassword(passwordHash, password) {
-		newFailed := failed + 1
-		alreadyLocked := lockedUntil != nil && lockedUntil.After(now)
-		reason := fmt.Sprintf("Kata sandi salah (%d/%d)", newFailed, MaxFailedLoginAttempts)
-		if !alreadyLocked && newFailed >= MaxFailedLoginAttempts {
-			reason = "Akun dikunci 15 menit karena percobaan gagal berulang"
-		}
-		if alreadyLocked {
-			if _, err := tx.Exec(ctx, `
-				UPDATE app_user
-				SET failed_login_attempts = failed_login_attempts + 1, updated_at = now()
-				WHERE id = $1
-			`, userID); err != nil {
-				return nil, shared.Internal("Gagal memperbarui status login.", err)
-			}
-		} else {
-			if _, err := tx.Exec(ctx, `
-				UPDATE app_user
-				SET failed_login_attempts = failed_login_attempts + 1,
-				    locked_until = CASE
-				        WHEN failed_login_attempts + 1 >= $2 THEN now() + interval '15 minutes'
-				        ELSE locked_until
-				    END,
-				    updated_at = now()
-				WHERE id = $1
-			`, userID, MaxFailedLoginAttempts); err != nil {
-				return nil, shared.Internal("Gagal memperbarui status login.", err)
-			}
-		}
-		if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "auth.login_failed", reason, meta, nil); err != nil {
-			return nil, shared.Internal("Gagal mencatat audit login.", err)
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return nil, shared.Internal("Gagal commit login.", err)
-		}
-		return nil, shared.Unauthenticated("Email atau kata sandi salah.")
-	}
+	// Always run bcrypt to keep timing consistent across all branches.
+	passwordOK := CheckPassword(passwordHash, password)
 
+	// Active lockout: respond identically regardless of password correctness.
 	if lockedUntil != nil && lockedUntil.After(now) {
 		if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "auth.login_locked", "Akun terkunci sementara", meta, nil); err != nil {
 			return nil, shared.Internal("Gagal mencatat audit login.", err)
@@ -269,6 +247,20 @@ func (s *Service) Login(ctx context.Context, email, password string, meta LoginM
 		return nil, shared.AccountLocked("Terlalu banyak percobaan gagal. Akun dikunci sementara selama 15 menit.")
 	}
 
+	// Expired lockout: reset counter and lock timestamp before evaluating this attempt.
+	if lockedUntil != nil && !lockedUntil.After(now) {
+		failed = 0
+		lockedUntil = nil
+		if _, err := tx.Exec(ctx, `
+			UPDATE app_user
+			SET failed_login_attempts = 0, locked_until = NULL, updated_at = now()
+			WHERE id = $1
+		`, userID); err != nil {
+			return nil, shared.Internal("Gagal mereset status kunci akun.", err)
+		}
+	}
+
+	// Inactive account: do not leak active status via 403 or password-dependent responses.
 	if !active {
 		if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "auth.login_inactive", "Akun nonaktif", meta, nil); err != nil {
 			return nil, shared.Internal("Gagal mencatat audit login.", err)
@@ -276,7 +268,34 @@ func (s *Service) Login(ctx context.Context, email, password string, meta LoginM
 		if err := tx.Commit(ctx); err != nil {
 			return nil, shared.Internal("Gagal commit audit login.", err)
 		}
-		return nil, shared.Forbidden("Akun Anda sedang dinonaktifkan.")
+		return nil, shared.Unauthenticated("Email atau kata sandi salah.")
+	}
+
+	if !passwordOK {
+		newFailed := failed + 1
+		reason := fmt.Sprintf("Kata sandi salah (%d/%d)", newFailed, MaxFailedLoginAttempts)
+		if newFailed >= MaxFailedLoginAttempts {
+			reason = "Akun dikunci 15 menit karena percobaan gagal berulang"
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE app_user
+			SET failed_login_attempts = $2::int,
+			    locked_until = CASE
+			        WHEN $2::int >= $3::int THEN now() + interval '15 minutes'
+			        ELSE NULL
+			    END,
+			    updated_at = now()
+			WHERE id = $1
+		`, userID, newFailed, MaxFailedLoginAttempts); err != nil {
+			return nil, shared.Internal("Gagal memperbarui status login.", err)
+		}
+		if err := s.writeAuthAuditTx(ctx, tx, &userID, email, "auth.login_failed", reason, meta, nil); err != nil {
+			return nil, shared.Internal("Gagal mencatat audit login.", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, shared.Internal("Gagal commit login.", err)
+		}
+		return nil, shared.Unauthenticated("Email atau kata sandi salah.")
 	}
 
 	// Success: reset failed counter, create session, write audit log in the same tx.

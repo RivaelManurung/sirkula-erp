@@ -1,6 +1,8 @@
 package shared
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -20,6 +22,51 @@ func TestMoneyDecimalNoFloatDrift(t *testing.T) {
 	}
 	if got2 != "1110000.00" {
 		t.Fatalf("expected 1110000.00, got %s", got2)
+	}
+}
+
+func TestParseMoneyStrictValidation(t *testing.T) {
+	validCases := []struct {
+		input string
+		want  string
+	}{
+		{"0", "0.00"},
+		{"150000", "150000.00"},
+		{"150000.0", "150000.00"},
+		{"150000.00", "150000.00"},
+		{"-10.50", "-10.50"},
+		{"999999999999999999.99", "999999999999999999.99"},
+	}
+	for _, tc := range validCases {
+		got, err := ParseMoney(tc.input)
+		if err != nil {
+			t.Fatalf("ParseMoney(%q) unexpected error: %v", tc.input, err)
+		}
+		if FormatMoney(got) != tc.want {
+			t.Fatalf("ParseMoney(%q) = %s, want %s", tc.input, FormatMoney(got), tc.want)
+		}
+	}
+
+	invalidCases := []string{
+		"",
+		"150.000",
+		"1.500",
+		"10.005",
+		"1e5",
+		"1E-2",
+		"100,00",
+		"999999999999999999999",
+		"abc",
+	}
+	for _, input := range invalidCases {
+		_, err := ParseMoney(input)
+		if err == nil {
+			t.Fatalf("ParseMoney(%q) expected error, got nil", input)
+		}
+		var appErr *AppError
+		if !errors.As(err, &appErr) || appErr.HTTPStatus != http.StatusBadRequest {
+			t.Fatalf("ParseMoney(%q) expected 400 AppError, got %v", input, err)
+		}
 	}
 }
 
