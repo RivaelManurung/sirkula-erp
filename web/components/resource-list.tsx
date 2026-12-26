@@ -38,6 +38,7 @@ export type ListConfig = {
   details?: Pair[];
   detailEndpoint?: (row: Row) => string;
   detailHref?: (row: Row) => string;
+  wideDetail?: boolean;
   filters?: Filter[];
   searchKeys?: string[];
   paged?: boolean;
@@ -68,7 +69,7 @@ export function display(value: unknown): ReactNode {
 
 export function labelOf(row: Row) {
   // ID database tidak pernah ditampilkan ke pengguna.
-  return str(row, "name") || str(row, "number") || str(row, "code") || str(row, "serialNo") || str(row, "batchNo") || str(row, "itemName") || str(row, "docType") || "Rincian";
+  return str(row, "name") || str(row, "docNo") || str(row, "number") || str(row, "code") || str(row, "serialNo") || str(row, "batchNo") || str(row, "itemName") || str(row, "docType") || "Rincian";
 }
 
 function readData(result: unknown, single?: boolean): { rows: Row[]; total?: number } {
@@ -302,7 +303,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         action={filtersActive ? <button className="button" onClick={clear}>Hapus filter</button>
           : offset ? <button className="button" onClick={() => update({ offset: "" }, false)}>Halaman pertama</button>
           : createButton(false)} />}
-    {detail && !edit && <dialog className="dialog" ref={dialog} aria-label={labelOf(detail)} onClose={() => setDetail(undefined)}>
+    {detail && !edit && <dialog className={config.wideDetail ? "dialog full" : "dialog"} ref={dialog} aria-label={labelOf(detail)} onClose={() => setDetail(undefined)}>
       <header className="form-header">
         <h2>{labelOf(detail)}</h2>
         <button className="button icon-button" aria-label="Tutup" onClick={() => dialog.current?.close()}><X /></button>

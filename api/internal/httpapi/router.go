@@ -190,6 +190,7 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	s.registerF7CRM(prot)
 	s.registerF7HR(prot)
 	s.registerF7Payroll(prot)
+	s.registerF8Routes(prot)
 
 	return r
 }

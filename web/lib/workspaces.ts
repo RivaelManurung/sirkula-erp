@@ -58,6 +58,19 @@ export const workspaces: Workspace[] = [
     ],
   },
   {
+    slug: "production", module: "Produksi", guide: "Rencanakan dan catat produksi",
+    steps: [
+      { title: "Susun daftar bahan", description: "Tetapkan bahan, kuantitas hasil, scrap, dan operasi.", href: "/production/boms", action: "Buka BOM", endpoint: "/mfg/boms" },
+      { title: "Rilis perintah kerja", description: "Tentukan BOM dan kuantitas yang akan diproduksi.", href: "/production/work-orders", action: "Buka perintah kerja", endpoint: "/mfg/work-orders", match: (row) => row.status !== "draft" && row.status !== "cancelled" },
+      { title: "Periksa mutu hasil", description: "Catat hasil pemeriksaan untuk batch yang ditahan.", href: "/production/quality-inspections", action: "Buka inspeksi mutu", endpoint: "/mfg/quality-inspections", optional: true },
+    ],
+    stats: [
+      { label: "Perintah kerja terbuka", endpoint: "/mfg/work-orders", href: "/production/work-orders", count: (rows) => rows.filter((row) => row.status !== "closed" && row.status !== "cancelled").length },
+      { label: "Inspeksi menunggu", endpoint: "/mfg/quality-inspections", href: "/production/quality-inspections", count: pending },
+      { label: "Usulan MRP terbuka", endpoint: "/mfg/mrp/proposals", href: "/production/mrp", count: (rows) => rows.filter((row) => row.status === "open").length },
+    ],
+  },
+  {
     slug: "inventory", module: "Persediaan", guide: "Kelola barang dan stok",
     steps: [
       { title: "Tambah barang", importable: true, description: "Tentukan satuan dan pelacakan batch atau nomor seri.", href: "/persediaan/barang", action: "Buka barang", endpoint: "/items" },

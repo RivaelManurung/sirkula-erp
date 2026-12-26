@@ -120,7 +120,25 @@ import { BadDebtWriteoffsScreen, BudgetsScreen, CashProjectionScreen, Currencies
 import { DropShipsScreen, MarketplaceSettlementsScreen, Pph22MarketplaceScreen, UmkmTaxScreen, WarehouseBinsScreen } from "@/features/ops-f6";
 import { ApprovalDelegationsScreen, BulkApprovalsScreen, DocumentArchiveScreen, OverdueApprovalsScreen, PivotScreen, PrintTemplatesScreen } from "@/features/workflow-f6";
 
+import { BomsScreen, RoutingsScreen, WorkCentersScreen } from "@/features/production/masters";
+import { JobCardsScreen, WorkOrdersScreen } from "@/features/production/orders";
+import { ForecastsScreen, MrpScreen } from "@/features/production/planning";
+import { QualityScreen } from "@/features/production/quality";
+import { ProductionBatchTraceScreen, WipScreen } from "@/features/production/reports";
+import { SubcontractScreen } from "@/features/production/subcontract";
+
 const content = {
+  "/production/work-centers": WorkCentersScreen,
+  "/production/routings": RoutingsScreen,
+  "/production/boms": BomsScreen,
+  "/production/work-orders": WorkOrdersScreen,
+  "/production/job-cards": JobCardsScreen,
+  "/production/wip": WipScreen,
+  "/production/batch-trace": ProductionBatchTraceScreen,
+  "/production/quality-inspections": QualityScreen,
+  "/production/subcontract-orders": SubcontractScreen,
+  "/production/demand-forecasts": ForecastsScreen,
+  "/production/mrp": MrpScreen,
   "/dokumen": DocumentsScreen,
   "/assignments": () => <AssignmentsScreen path="/assignments" />,
   "/related-entries": () => <RelatedEntriesScreen path="/related-entries" />,

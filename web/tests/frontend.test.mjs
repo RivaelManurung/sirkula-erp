@@ -397,3 +397,15 @@ test("prefill penerimaan dan tagihan dari PO memakai sisa yang belum diterima / 
     [["l1", "g1", "1", "12000", "ppn"], ["l2", "", "2", "5000", ""]],
   );
 });
+
+test("impor prakiraan memetakan SKU, mempertahankan presisi, dan menolak duplikat", async () => {
+  const { forecastImportRows } = await import("../features/production/forecast-import.ts");
+  const items = new Map([["FG", "item-fg"]]);
+  assert.deepEqual(
+    forecastImportRows('\uFEFFsku,periode,kuantitas,catatan\r\nFG,2027-01,12345678901234.123456,"Promo, ""Januari""\nlanjutan"\r\n', items),
+    [{ itemId: "item-fg", period: "2027-01", forecastQty: "12345678901234.123456", notes: 'Promo, "Januari"\nlanjutan' }],
+  );
+  assert.throws(() => forecastImportRows("sku,periode,kuantitas\nFG,2027-01,10\nFG,2027-01,20", items), /sudah muncul/);
+  assert.throws(() => forecastImportRows("sku,periode,kuantitas\nFG,2027-13,10", items), /YYYY-MM/);
+  assert.throws(() => forecastImportRows('sku,periode,kuantitas\nFG,2027-01,"10', items), /belum ditutup/);
+});

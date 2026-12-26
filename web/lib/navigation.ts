@@ -3,7 +3,7 @@ import {
   ClipboardList, FileSpreadsheet, FileStack, FolderTree, GitBranch, Hash, House,
   Landmark, Layers, MapPin, Package, Percent, ReceiptText, Ruler, Scale,
   ScrollText, Settings2, ShieldCheck, ShoppingBag, SlidersHorizontal, Tag, Tags, Upload,
-  UserCheck, Users, Wallet, Warehouse, Truck, Store, Clock, FileText, Archive, Table2, KeyRound, Webhook, SquareKanban, UserPlus, CalendarCheck, Contact, Target, TrendingUp, Handshake, Banknote, HandCoins, DoorOpen, type LucideIcon,
+  UserCheck, Users, Wallet, Warehouse, Truck, Store, Clock, FileText, Archive, Table2, KeyRound, Webhook, SquareKanban, UserPlus, CalendarCheck, Contact, Target, TrendingUp, Handshake, Banknote, HandCoins, DoorOpen, Factory, type LucideIcon,
 } from "lucide-react";
 
 export type Screen = {
@@ -216,11 +216,27 @@ export const hrScreens: Screen[] = [
   { path: "/hr/payslips", title: "Slip Gaji Saya", description: "Slip gaji dan bukti potong sendiri.", feature: "HR-12", icon: ReceiptText },
 ];
 
+const productionView = ["production:view"];
+export const productionScreens: Screen[] = [
+  { path: "/production/work-orders", title: "Perintah Kerja", description: "Rilis perintah kerja, pakai bahan, dan catat hasil produksi.", feature: "MFG-02, MFG-04", icon: ClipboardList, permissions: productionView },
+  { path: "/production/job-cards", title: "Kartu Kerja", description: "Catat waktu, hasil, scrap, dan kuantitas tertunda per operasi.", feature: "MFG-11", icon: Clock, permissions: productionView },
+  { path: "/production/quality-inspections", title: "Inspeksi Mutu", description: "Periksa hasil produksi dan barang masuk dari pemasok.", feature: "MFG-09, INV-16", icon: ClipboardCheck, permissions: ["production:view", "goods_receipts:view", "inventory:view"] },
+  { path: "/production/subcontract-orders", title: "Subkontrak", description: "Kirim bahan ke pemasok dan terima hasil beserta biaya jasa.", feature: "MFG-08", icon: Truck, permissions: productionView },
+  { path: "/production/demand-forecasts", title: "Prakiraan Permintaan", description: "Simpan atau impor kebutuhan barang per periode.", feature: "INV-17", icon: TrendingUp, permissions: ["production:view", "inventory:view"] },
+  { path: "/production/mrp", title: "Perencanaan Material (MRP)", description: "Hitung usulan produksi dan pembelian dari kebutuhan bersih.", feature: "MFG-06", icon: Layers, permissions: productionView },
+  { path: "/production/boms", title: "Daftar Bahan (BOM)", description: "Kelola versi, bahan, scrap, dan hasil standar.", feature: "MFG-01", icon: FileStack, permissions: productionView },
+  { path: "/production/work-centers", title: "Pusat Kerja", description: "Kelola pusat kerja dan tarif per jam.", feature: "MFG-03", icon: Factory, permissions: productionView },
+  { path: "/production/routings", title: "Urutan Operasi", description: "Susun operasi, pusat kerja, dan jam standar.", feature: "MFG-03", icon: GitBranch, permissions: productionView },
+  { path: "/production/wip", title: "Biaya Produksi & WIP", description: "Rekonsiliasi saldo barang dalam proses dengan akun WIP.", feature: "MFG-05", icon: Scale, permissions: productionView },
+  { path: "/production/batch-trace", title: "Telusur Batch Produksi", description: "Telusuri batch bahan dan batch hasil lewat perintah kerja.", feature: "AC-F8-08", icon: Layers, permissions: ["production:view", "inventory:view"] },
+];
+
 export const modules = [
   { title: "Ruang kerja", icon: House, screens: [home, documents, assignmentsScreen, relatedEntriesScreen] },
   { title: "Penjualan", icon: ShoppingBag, screens: salesScreens },
   { title: "CRM", icon: Handshake, screens: crmScreens },
   { title: "Persediaan", icon: Boxes, screens: inventoryScreens },
+  { title: "Produksi", icon: Factory, screens: productionScreens },
   { title: "Pembelian", icon: Package, screens: purchasingScreens },
   { title: "Kontak", icon: Users, screens: contactScreens },
   { title: "Keuangan", icon: Landmark, screens: financeScreens },
