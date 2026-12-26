@@ -1,0 +1,74 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sirkula
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sirkula"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      target: builder
+    command: ["sh", "-c", "npx tsx src/db/migrate.ts && npx tsx src/db/seed.ts"]
+    environment:
+      DATABASE_MIGRATE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/sirkula
+      DATABASE_URL: postgres://sirkula_app:${APP_DB_PASSWORD:-sirkula_app_change_me}@db:5432/sirkula
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@sirkula.local}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-GantiPasswordAwalIni123!}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4500:4500"
+    environment:
+      DATABASE_URL: postgres://sirkula_app:${APP_DB_PASSWORD:-sirkula_app_change_me}@db:5432/sirkula
+      DATABASE_MIGRATE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/sirkula
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET wajib diisi}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://127.0.0.1:4500}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE wajib diisi}
+      BACKUP_DIR: /backups
+    volumes:
+      - backups:/backups
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build:
+      context: .
+      target: builder
+    restart: unless-stopped
+    command: ["npx", "tsx", "src/jobs/worker.ts"]
+    environment:
+      DATABASE_URL: postgres://sirkula_app:${APP_DB_PASSWORD:-sirkula_app_change_me}@db:5432/sirkula
+      DATABASE_MIGRATE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/sirkula
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  gotenberg:
+    image: gotenberg/gotenberg:8.17
+    restart: unless-stopped
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+    # Tidak dibuka ke internet; hanya di jaringan internal Docker
+
+volumes:
+  pgdata:
+  backups:

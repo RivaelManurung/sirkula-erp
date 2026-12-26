@@ -1,0 +1,28 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js
+/.next/
+/out/
+next-env.d.ts
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local PostgreSQL & backups
+/.pgdata/
+/backups/
+/storage/
+*.dump
+*.sql.enc
+*.sql.gz
+
+# Logs & misc
+npm-debug.log*
+*.tsbuildinfo
+.DS_Store
+/tmp/
