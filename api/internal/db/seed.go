@@ -174,35 +174,34 @@ func SeedF0(ctx context.Context, connStr string, opts SeedOptions) error {
 	if err != nil {
 		return fmt.Errorf("hash sandi admin: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO app_user (id, name, email, password_hash, active)
 		VALUES ('user-admin', $1, $2, $3, true)
 		ON CONFLICT (email) DO NOTHING
-	`, adminName, adminEmail, hash); err != nil {
+	`, adminName, adminEmail, hash)
+	if err != nil {
 		return fmt.Errorf("seed admin user: %w", err)
 	}
 
-	// Assign roles (admin_sistem, pemilik, akuntan) and all branches to user-admin
-	var actualAdminID string
-	if err := tx.QueryRow(ctx, `SELECT id FROM app_user WHERE email = $1`, adminEmail).Scan(&actualAdminID); err != nil {
-		return fmt.Errorf("fetch admin id: %w", err)
-	}
-	for _, rCode := range []string{"admin_sistem", "pemilik", "akuntan"} {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO user_role (user_id, role_id, assigned_by)
-			VALUES ($1, $2, 'seed')
-			ON CONFLICT (user_id, role_id) DO NOTHING
-		`, actualAdminID, "role-"+rCode); err != nil {
-			return fmt.Errorf("seed admin role %s: %w", rCode, err)
+	// Assign roles (admin_sistem, pemilik, akuntan) and all branches only when admin user is newly created (REV-A15)
+	if tag.RowsAffected() == 1 {
+		for _, rCode := range []string{"admin_sistem", "pemilik", "akuntan"} {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO user_role (user_id, role_id, assigned_by)
+				VALUES ('user-admin', $1, 'seed')
+				ON CONFLICT (user_id, role_id) DO NOTHING
+			`, "role-"+rCode); err != nil {
+				return fmt.Errorf("seed admin role %s: %w", rCode, err)
+			}
 		}
-	}
-	for _, b := range branches {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO user_branch (user_id, branch_id, assigned_by)
-			VALUES ($1, $2, 'seed')
-			ON CONFLICT (user_id, branch_id) DO NOTHING
-		`, actualAdminID, b.id); err != nil {
-			return fmt.Errorf("seed admin branch %s: %w", b.code, err)
+		for _, b := range branches {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO user_branch (user_id, branch_id, assigned_by)
+				VALUES ('user-admin', $1, 'seed')
+				ON CONFLICT (user_id, branch_id) DO NOTHING
+			`, b.id); err != nil {
+				return fmt.Errorf("seed admin branch %s: %w", b.code, err)
+			}
 		}
 	}
 
