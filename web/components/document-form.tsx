@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { formatDecimal, idrInputError, idrInputHint, parseIdrAmount } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
 
 export type Field = {
@@ -66,9 +67,8 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
       if (busy) return;
       setBusy(true);
       setError("");
-      const body = readFormValues(event.currentTarget, fields);
       try {
-        await onSave(body);
+        await onSave(readFormValues(event.currentTarget, fields));
       } catch (failure) {
         const problem = failure as Error & { status?: number };
         setError(problem.message);
@@ -103,6 +103,12 @@ export function readFormValues(form: HTMLFormElement, fields: Field[]): Record<s
     switch (field.kind) {
       case "check": return [field.name, values.has(field.name)];
       case "integer": return [field.name, value ? Number.parseInt(value, 10) : undefined];
+      case "decimal": {
+        if (!value.trim() && !field.required) return [field.name, ""];
+        const parsed = parseIdrAmount(value);
+        if (parsed === null) throw new Error(`${field.label}. ${idrInputError}`);
+        return [field.name, parsed];
+      }
       case "multi": return [field.name, values.getAll(field.name)];
       case "password": return [field.name, value];
       default: return [field.name, value.trim()];
@@ -110,10 +116,44 @@ export function readFormValues(form: HTMLFormElement, fields: Field[]): Record<s
   }));
 }
 
+function DecimalField({ name, label, value, required, hint }: {
+  name: string;
+  label: string;
+  value: string;
+  required?: boolean;
+  hint?: string;
+}) {
+  const noteId = useId();
+  const [error, setError] = useState("");
+  function validate(input: HTMLInputElement) {
+    const invalid = input.value !== "" && parseIdrAmount(input.value) === null;
+    input.setCustomValidity(invalid ? idrInputError : "");
+    setError(invalid ? idrInputError : "");
+    return invalid;
+  }
+  return <label className="form-field">
+    <span>{label}{required && " *"}</span>
+    <input name={name} inputMode="decimal" required={required} defaultValue={formatDecimal(value)}
+      aria-describedby={noteId} aria-invalid={!!error}
+      onChange={(event) => validate(event.currentTarget)}
+      onInvalid={(event) => setError(event.currentTarget.validationMessage)}
+      onBlur={(event) => {
+        const input = event.currentTarget;
+        const amount = parseIdrAmount(input.value);
+        if (amount !== null) input.value = formatDecimal(amount);
+      }} />
+    <span id={noteId} className={error ? "form-note field-error" : "form-note"}>
+      {error || hint || idrInputHint}
+    </span>
+  </label>;
+}
+
 export function FormFields({ fields, onChange }: { fields: Field[]; onChange?: () => void }) {
   return <>{fields.map(({ name, label, kind, value, options, required, hint, min, max, render }) => {
     if (render) return <div className="wide" key={name}>{render()}</div>;
     const text = value === null || value === undefined ? "" : String(value);
+    if (kind === "decimal") return <DecimalField key={name} name={name} label={label}
+      value={text} required={required} hint={hint} />;
     if (kind === "multi") return <div key={name} className="form-field wide" role="group" aria-label={label}>
       <span>{label}</span>
       <div className="form-choices">
@@ -130,9 +170,8 @@ export function FormFields({ fields, onChange }: { fields: Field[]; onChange?: (
         : kind === "select" ? <select name={name} required={required} defaultValue={text}>
           <option value="">Pilih {label.toLocaleLowerCase("id")}</option>
           {options?.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
-        </select> : <input name={name} type={kind === "integer" ? "number" : kind === "decimal" ? "text" : kind ?? "text"}
-          min={min} max={max} inputMode={kind === "decimal" ? "decimal" : undefined}
-          pattern={kind === "decimal" ? "-?[0-9]+([.][0-9]+)?" : undefined}
+        </select> : <input name={name} type={kind === "integer" ? "number" : kind ?? "text"}
+          min={min} max={max}
           autoComplete={kind === "password" ? "new-password" : undefined}
           defaultValue={text} required={required} onKeyDown={(event) => {
             if (kind === "date" && event.key.toLowerCase() === "t" && !event.ctrlKey && !event.metaKey && !event.altKey) {

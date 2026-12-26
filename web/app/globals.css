@@ -181,6 +181,7 @@ td:first-child { font-weight: 550; }
 .form-field input[type="checkbox"] { justify-self: start; min-height: 16px; margin: 4px 0; }
 .form-field.wide, .form-message { grid-column: 1 / -1; }
 .form-note { font-size: 12px; color: var(--muted); }
+.field-error { color: var(--red); }
 .form-message { padding: 8px 10px; border-radius: 8px; background: var(--red-bg); color: var(--red); }
 .notice { background: var(--amber-bg); color: var(--amber); padding: 8px 12px; border-radius: 8px; margin: 8px 16px; }
 .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px; margin: 0; gap: 16px; }

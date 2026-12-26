@@ -15,9 +15,9 @@ import { useActorName } from "@/lib/use-actor-name";
 
 const system = settings[5];
 const backupStatuses = { success: "Berhasil", completed: "Selesai", failed: "Gagal" };
-const offsiteStatuses = { belum_dikonfigurasi: "Belum dikonfigurasi" };
+const offsiteStatuses = { synced: "Tersalin", failed: "Gagal menyalin", belum_dikonfigurasi: "Belum dikonfigurasi" };
 const jobStatuses = { queued: "Dalam antrean", running: "Berjalan", completed: "Selesai", failed: "Gagal" };
-const queueLabels: Record<string, string> = { invariant_check: "Pemeriksaan invariant" };
+const queueLabels: Record<string, string> = { invariant_check: "Pemeriksaan invariant", backup_run: "Pembuatan cadangan" };
 const configCategories: Record<string, string> = { tax: "Pajak", compliance: "Kepatuhan" };
 const configLabels: Record<string, string> = {
   rate_percent: "Tarif (%)",
@@ -95,7 +95,7 @@ function Backups({ toolbar }: TabProps) {
   const columns = [
     ...pairs({ fileName: "Berkas" }),
     { key: "sizeBytes", label: "Ukuran (byte)", numeric: true, render: (row: Row) => formatDecimal(str(row, "sizeBytes")) || "—" },
-    statusColumn("offsiteStatus", "Salinan luar server", offsiteStatuses, ["success"], ["failed"], ["belum_dikonfigurasi"]),
+    statusColumn("offsiteStatus", "Salinan luar server", offsiteStatuses, ["synced"], ["failed"], ["belum_dikonfigurasi"]),
     dateColumn("createdAt", "Dibuat (WIB)", true),
     statusColumn("status", "Status", backupStatuses, ["success", "completed"], ["failed"]),
   ];
@@ -114,6 +114,7 @@ function Backups({ toolbar }: TabProps) {
     filters: [
       { key: "fileName", label: "Cari berkas" },
       { key: "status", label: "Semua status", options: choices(backupStatuses) },
+      { key: "offsiteStatus", label: "Semua status salinan luar server", options: choices(offsiteStatuses) },
     ],
     createLabel: "Buat cadangan",
     create: has(user, ["admin_settings:create", "admin_settings:post"]) ? () => ({
@@ -153,7 +154,9 @@ function Jobs({ toolbar }: TabProps) {
     actions: (row) => canEdit && row.status === "failed" ? [{
       label: "Jadwalkan ulang", edit: () => ({
         title: "Jadwalkan ulang job", path: `${idPath("/system/jobs", row)}/retry`, label: "Jadwalkan ulang", fields: [],
-        description: "Pemeriksaan akan dijalankan kembali di latar belakang.",
+        description: row.queue === "backup_run" ? "Pembuatan cadangan akan dijalankan kembali di latar belakang."
+          : row.queue === "invariant_check" ? "Pemeriksaan invariant akan dijalankan kembali di latar belakang."
+          : "Job akan dijalankan kembali di latar belakang.",
       }),
     }] : [],
   }} />;

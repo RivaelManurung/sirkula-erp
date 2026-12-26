@@ -134,7 +134,7 @@ export function NumberingScreen() {
     field("period", "Periode", { required: true, hint: "Gunakan format YYMM." }), field("prefix", "Awalan", { required: true }),
     field("padding", "Panjang urutan", { kind: "integer", min: 1, max: 10, value: 4, required: true }),
     field("format", "Format", { required: true, value: "{PREFIX}-{SERIES}-{PERIOD}-{SEQ}",
-      hint: "Sertakan {SERIES}, {PERIOD}, dan {SEQ}." }),
+      hint: "Sertakan {PREFIX}, {SERIES}, {PERIOD}, dan {SEQ}." }),
   ];
   const form = (row?: Row) => ({
     title: row ? "Ubah penomoran" : "Tambah penomoran", path: "/numbering", method: "PUT" as const,

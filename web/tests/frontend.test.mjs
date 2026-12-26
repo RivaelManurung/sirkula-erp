@@ -1,13 +1,46 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GET, POST } from "../app/api/[...path]/route.ts";
-import { formatDecimal } from "../lib/decimal.ts";
+import { formatDecimal, parseIdrAmount } from "../lib/decimal.ts";
 
 test("format angka IDR menjaga presisi dan jumlah angka desimal", () => {
   assert.equal(formatDecimal("150000.00"), "150.000,00");
   assert.equal(formatDecimal("-9007199254740993.5000"), "-9.007.199.254.740.993,5000");
   assert.equal(formatDecimal("0.01"), "0,01");
   assert.equal(formatDecimal("1234567"), "1.234.567");
+});
+
+test("parseIdrAmount menerima format Indonesia secara ketat dan menolak bentuk ambigu", () => {
+  assert.equal(parseIdrAmount("150.000,50"), "150000.50");
+  assert.equal(parseIdrAmount("150.000"), "150000.00");
+  assert.equal(parseIdrAmount("1.500"), "1500.00");
+  assert.equal(parseIdrAmount("150000,5"), "150000.50");
+  assert.equal(parseIdrAmount("150000"), "150000.00");
+  assert.equal(parseIdrAmount("0"), "0.00");
+  assert.equal(parseIdrAmount("0,5"), "0.50");
+  assert.equal(parseIdrAmount("0,01"), "0.01");
+  assert.equal(parseIdrAmount(" 1.234.567,89 "), "1234567.89");
+  assert.equal(parseIdrAmount("999.999.999.999.999.999,99"), "999999999999999999.99");
+  assert.equal(formatDecimal(parseIdrAmount("150.000,00")), "150.000,00");
+
+  // Bentuk ambigu, desimal titik, eksponen, negatif, >2 desimal, atau overflow numeric(20,2)
+  assert.equal(parseIdrAmount(""), null);
+  assert.equal(parseIdrAmount("   "), null);
+  assert.equal(parseIdrAmount("150.00"), null);
+  assert.equal(parseIdrAmount("10.5"), null);
+  assert.equal(parseIdrAmount("0.00"), null);
+  assert.equal(parseIdrAmount("150000.50"), null);
+  assert.equal(parseIdrAmount("1.5000"), null);
+  assert.equal(parseIdrAmount("150.000,123"), null);
+  assert.equal(parseIdrAmount("1e5"), null);
+  assert.equal(parseIdrAmount("-100"), null);
+  assert.equal(parseIdrAmount("01"), null);
+  assert.equal(parseIdrAmount("00,50"), null);
+  assert.equal(parseIdrAmount("150,") , null);
+  assert.equal(parseIdrAmount(",50"), null);
+  assert.equal(parseIdrAmount("150..000"), null);
+  assert.equal(parseIdrAmount("1.23,45"), null);
+  assert.equal(parseIdrAmount("1000000000000000000"), null);
 });
 
 test("proxy membaca alamat upstream saat runtime dan meneruskan sesi & idempotensi", async (t) => {

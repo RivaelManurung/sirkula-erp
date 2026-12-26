@@ -57,7 +57,7 @@ function draftFields(branches: ReturnType<typeof options>, creating: boolean, so
     ] : []),
     field("docDate", "Tanggal dokumen", { kind: "date", required: true, value: source?.docDate }),
     field("postingDate", "Tanggal posting", { kind: "date", required: true, value: source?.postingDate }),
-    field("totalAmount", "Total", { kind: "decimal", required: true, value: source?.totalAmount ?? "0.00", hint: "Gunakan titik sebagai pemisah desimal." }),
+    field("totalAmount", "Total", { kind: "decimal", required: true, value: source?.totalAmount ?? "0.00" }),
     field("notes", "Catatan", { kind: "textarea", value: source?.notes }),
   ];
 }
@@ -200,7 +200,13 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
   async function saveDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingLock.current || !showForm || (!creating && !dirty)) return;
-    const values = readFormValues(event.currentTarget, fields);
+    let values: Record<string, unknown>;
+    try {
+      values = readFormValues(event.currentTarget, fields);
+    } catch (error) {
+      showProblem(asProblem(error));
+      return;
+    }
     if (typeof values.totalAmount === "string" && values.totalAmount.startsWith("-") && /[1-9]/.test(values.totalAmount)) {
       showProblem({ status: 400, message: "Total tidak boleh negatif." });
       return;

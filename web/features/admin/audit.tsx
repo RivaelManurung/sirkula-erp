@@ -16,6 +16,10 @@ export const auditEntities: Record<string, string> = {
 
 export const auditActions: Record<string, string> = {
   audit_export: "Ekspor audit",
+  "auth.login_failed": "Masuk gagal",
+  "auth.login_inactive": "Masuk ditolak karena akun nonaktif",
+  "auth.login_locked": "Masuk ditolak karena akun terkunci",
+  "auth.login_success": "Masuk berhasil",
   backup_create: "Buat cadangan",
   branch_create: "Tambah cabang",
   branch_export: "Ekspor cabang",
@@ -32,10 +36,6 @@ export const auditActions: Record<string, string> = {
   doc_update: "Ubah draft",
   job_enqueue: "Antrekan pemeriksaan",
   job_retry: "Jadwalkan ulang job",
-  login_blocked_inactive: "Masuk ditolak karena akun nonaktif",
-  login_blocked_locked: "Masuk ditolak karena akun terkunci",
-  login_failed: "Masuk gagal",
-  login_success: "Masuk berhasil",
   logout: "Keluar",
   numbering_upsert: "Simpan penomoran",
   period_create: "Tambah periode",
