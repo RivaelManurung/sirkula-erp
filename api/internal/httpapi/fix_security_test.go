@@ -21,7 +21,7 @@ import (
 
 // Regression tests for the verified access-control holes.
 func TestFixSecurity(t *testing.T) {
-	env := setupF6Env(t, "fixsec", 54382)
+	env := setupEnterpriseEnv(t, "fixsec", 54382)
 	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)
 	ctx := context.Background()
 	mig, err := db.OpenPool(ctx, env.migConn)
@@ -40,7 +40,7 @@ func TestFixSecurity(t *testing.T) {
 	mk := func(name, role string, branches ...string) *http.Cookie {
 		t.Helper()
 		email := name + "@x.local"
-		d := f2PostCreated(t, env, "/api/users", map[string]any{
+		d := testPostCreated(t, env, "/api/users", map[string]any{
 			"name": name, "email": email, "password": "PassWord123!x", "roleIds": []string{role}, "branchIds": branches, "reason": "uji",
 		}, admin)
 		userIDs[name] = d["id"].(string)
@@ -57,8 +57,8 @@ func TestFixSecurity(t *testing.T) {
 	sysadmJkt := mk("sysjkt", "role-admin_sistem", "branch-jkt")
 	mk("own", "role-pemilik", "branch-jkt")
 
-	vendor := f2PostCreated(t, env, "/api/parties", map[string]any{"code": "PEM-X", "name": "Vendor X", "isSupplier": true}, admin)["id"].(string)
-	pay := f2PostCreated(t, env, "/api/payments", map[string]any{"branchId": "branch-jkt", "docDate": "2026-12-08", "postingDate": "2026-12-08", "vendorId": vendor,
+	vendor := testPostCreated(t, env, "/api/parties", map[string]any{"code": "PEM-X", "name": "Vendor X", "isSupplier": true}, admin)["id"].(string)
+	pay := testPostCreated(t, env, "/api/payments", map[string]any{"branchId": "branch-jkt", "docDate": "2026-12-08", "postingDate": "2026-12-08", "vendorId": vendor,
 		"kind": "advance", "bankAccountId": "bank-JKT-bank", "amount": "5000000"}, fin)["id"].(string)
 	exec(`INSERT INTO audit_log (id, actor_id, action, entity, entity_id, branch_id, after)
 		VALUES ('aud-fixsec', $1, 'payment_post', 'payment', $2, 'branch-jkt', '{"amount":"5000000"}')`, userIDs["fin"], pay)
@@ -69,7 +69,7 @@ func TestFixSecurity(t *testing.T) {
 		if len(headers) > 0 {
 			h = headers[0]
 		}
-		r := doF1Req(t, env.router, method, path, body, c, h)
+		r := doCoreReq(t, env.router, method, path, body, c, h)
 		if r.Code != code {
 			t.Errorf("%s %s: want %d got %d: %s", method, path, code, r.Code, r.Body.String())
 		}
@@ -158,7 +158,7 @@ func TestFixSecurity(t *testing.T) {
 	t.Run("tax branch scope", func(t *testing.T) {
 		exec(`INSERT INTO tax_withholding_slip (id, party_id, branch_id, slip_number, slip_date, base_amount, tax_amount, withholding_type_id, created_by)
 			SELECT 'slip-jkt', $1, 'branch-jkt', 'SLIP-JKT', '2026-12-05', 1000, 20, (SELECT id FROM withholding_tax LIMIT 1), $2`, vendor, userIDs["fin"])
-		cust := f2PostCreated(t, env, "/api/parties", map[string]any{"code": "PEL-T", "name": "Pelanggan T", "isCustomer": true}, admin)["id"].(string)
+		cust := testPostCreated(t, env, "/api/parties", map[string]any{"code": "PEL-T", "name": "Pelanggan T", "isCustomer": true}, admin)["id"].(string)
 		exec(`INSERT INTO sales_invoice (id, doc_number, branch_id, customer_id, doc_date, posting_date, due_date, status, subtotal, tax_total, grand_total, created_by)
 			VALUES ('si-jkt', 'SI-JKT-SECRET', 'branch-jkt', $1, '2026-12-05', '2026-12-05', '2026-12-05', 'posted', 1000, 110, 1110, $2)`, cust, userIDs["fin"])
 		for _, path := range []string{"/api/tax/efaktur?period=2026-12", "/api/tax/unification?period=2026-12", "/api/tax/unification/export?period=2026-12"} {
@@ -221,7 +221,7 @@ func TestFixSecurity(t *testing.T) {
 	})
 
 	t.Run("assignments", func(t *testing.T) {
-		a := f2PostCreated(t, env, "/api/assignments", map[string]any{"entity": "payment", "entityId": pay, "branchId": "branch-jkt", "assigneeId": userIDs["fin"]}, admin)["id"].(string)
+		a := testPostCreated(t, env, "/api/assignments", map[string]any{"entity": "payment", "entityId": pay, "branchId": "branch-jkt", "assigneeId": userIDs["fin"]}, admin)["id"].(string)
 		body := map[string]any{"status": "done"}
 		want(t, 403, "PUT", "/api/assignments/"+a, body, kas)
 		want(t, 403, "PUT", "/api/assignments/"+a, body, finSby)

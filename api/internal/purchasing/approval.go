@@ -11,10 +11,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"sirkula/api/internal/auth"
-	"sirkula/api/internal/f6workflow/delegation"
 	"sirkula/api/internal/platform"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
+	"sirkula/api/internal/workflow/delegation"
 )
 
 var validApprovalDocTypes = map[string]bool{

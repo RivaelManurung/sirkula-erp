@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"sirkula/api/internal/auth"
-	"sirkula/api/internal/f6workflow/printtpl"
 	"sirkula/api/internal/shared"
+	"sirkula/api/internal/workflow/printtpl"
 )
 
 type printLine struct {

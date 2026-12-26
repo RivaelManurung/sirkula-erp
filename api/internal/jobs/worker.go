@@ -38,7 +38,7 @@ func (w *InvariantCheckWorker) Work(ctx context.Context, job *river.Job[Invarian
 		UPDATE job_record SET status = 'running', attempts = $2, updated_at = now() WHERE id = $1
 	`, recID, job.Attempt)
 
-	report, err := system.RunF0Invariants(ctx, w.Pool)
+	report, err := system.RunCoreInvariants(ctx, w.Pool)
 	if err != nil {
 		_, _ = w.Pool.Exec(ctx, `
 			UPDATE job_record SET status = 'failed', last_error = $2, updated_at = now() WHERE id = $1

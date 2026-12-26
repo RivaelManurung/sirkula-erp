@@ -24,7 +24,7 @@ import (
 )
 
 // Ordered so foreign keys are satisfied on restore.
-var BackupTablesF0 = []string{
+var BackupTablesCore = []string{
 	"company",
 	"branch",
 	"role",
@@ -202,9 +202,9 @@ func (s *Service) createEncryptedBackup(ctx context.Context, actor *auth.Actor, 
 	payload := BackupPayload{
 		Version:   "f0-v1",
 		CreatedAt: now,
-		Tables:    make(map[string][]json.RawMessage, len(BackupTablesF0)),
+		Tables:    make(map[string][]json.RawMessage, len(BackupTablesCore)),
 	}
-	for _, tbl := range BackupTablesF0 {
+	for _, tbl := range BackupTablesCore {
 		rows, err := snapTx.Query(ctx, fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s t`, tbl))
 		if err != nil {
 			return nil, "", shared.Internal("Gagal membaca tabel "+tbl+" untuk backup.", err)
@@ -327,7 +327,7 @@ func RestoreEncryptedBackup(ctx context.Context, targetPool *pgxpool.Pool, fileP
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	for _, tbl := range BackupTablesF0 {
+	for _, tbl := range BackupTablesCore {
 		rows := payload.Tables[tbl]
 		if len(rows) == 0 {
 			continue

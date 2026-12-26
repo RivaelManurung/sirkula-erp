@@ -13,7 +13,7 @@ import (
 
 // Regresi temuan review pembelian, payroll, landed cost, dan invariant.
 func TestFixPurchasing(t *testing.T) {
-	env := setupF6Env(t, "fixpurch", 54381)
+	env := setupEnterpriseEnv(t, "fixpurch", 54381)
 	ctx := context.Background()
 	pool, err := db.OpenPool(ctx, env.migConn)
 	if err != nil {
@@ -22,7 +22,7 @@ func TestFixPurchasing(t *testing.T) {
 	defer pool.Close()
 	q := func(t *testing.T, query string, args ...any) string {
 		t.Helper()
-		return f6oCount(t, pool, query, args...)
+		return testCount(t, pool, query, args...)
 	}
 	exec := func(t *testing.T, query string, args ...any) {
 		t.Helper()
@@ -40,7 +40,7 @@ func TestFixPurchasing(t *testing.T) {
 	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)
 	both := []string{"branch-jkt", "branch-sby"}
 	user := func(name, role string, branches []string) *http.Cookie {
-		return f2CreateUser(t, env, admin, name, name+"@sirkula.local", "FixPurchPass123!", []string{role}, branches)
+		return testCreateUser(t, env, admin, name, name+"@sirkula.local", "FixPurchPass123!", []string{role}, branches)
 	}
 	fin := user("fx.fin", "role-finance", both)
 	finB := user("fx.finb", "role-finance", both)
@@ -54,10 +54,10 @@ func TestFixPurchasing(t *testing.T) {
 	const br, wh, bank, kas = "branch-jkt", "wh-jkt-utama", "bank-JKT-bank", "bank-JKT-kas"
 	today := time.Now().UTC().Format("2006-01-02")
 
-	vendor := f2PostCreated(t, env, "/api/parties", map[string]any{"code": "FX-V", "name": "Pemasok Fix", "isSupplier": true}, admin)["id"].(string)
-	svc := f2PostCreated(t, env, "/api/items", map[string]any{"sku": "FX-SVC", "name": "Jasa", "itemType": "service", "baseUomId": "uom-pcs"}, admin)["id"].(string)
+	vendor := testPostCreated(t, env, "/api/parties", map[string]any{"code": "FX-V", "name": "Pemasok Fix", "isSupplier": true}, admin)["id"].(string)
+	svc := testPostCreated(t, env, "/api/items", map[string]any{"sku": "FX-SVC", "name": "Jasa", "itemType": "service", "baseUomId": "uom-pcs"}, admin)["id"].(string)
 	newItem := func(sku string) string {
-		return f2PostCreated(t, env, "/api/items", map[string]any{"sku": sku, "name": sku, "itemType": "stock", "baseUomId": "uom-pcs"}, admin)["id"].(string)
+		return testPostCreated(t, env, "/api/items", map[string]any{"sku": sku, "name": sku, "itemType": "stock", "baseUomId": "uom-pcs"}, admin)["id"].(string)
 	}
 	expense := q(t, `SELECT id FROM account WHERE account_type='expense' AND NOT is_group ORDER BY code LIMIT 1`)
 
@@ -69,19 +69,19 @@ func TestFixPurchasing(t *testing.T) {
 		return m
 	}
 	ver := func(t *testing.T, d map[string]any) map[string]any {
-		return map[string]any{"version": f2Int(t, d, "version")}
+		return map[string]any{"version": testInt(t, d, "version")}
 	}
 	cancelBody := func(t *testing.T, d map[string]any) map[string]any {
-		return map[string]any{"version": f2Int(t, d, "version"), "reason": "uji"}
+		return map[string]any{"version": testInt(t, d, "version"), "reason": "uji"}
 	}
 	// post memposting draft tanpa pengajuan.
 	post := func(t *testing.T, base string, d map[string]any, c *http.Cookie) map[string]any {
 		t.Helper()
-		return f2Post(t, env, base+"/"+d["id"].(string)+"/post", ver(t, d), c)
+		return testPost(t, env, base+"/"+d["id"].(string)+"/post", ver(t, d), c)
 	}
 	create := func(t *testing.T, base string, body map[string]any, c *http.Cookie) map[string]any {
 		t.Helper()
-		return f2PostCreated(t, env, base, body, c)
+		return testPostCreated(t, env, base, body, c)
 	}
 	serviceBill := func(t *testing.T, no, amount string) map[string]any {
 		return create(t, "/api/vendor-bills", head(map[string]any{"vendorId": vendor, "vendorBillNo": no,
@@ -93,7 +93,7 @@ func TestFixPurchasing(t *testing.T) {
 	decide := map[string]any{"decision": "setujui", "reason": "ok"}
 	invariants := func(t *testing.T) map[string]bool {
 		t.Helper()
-		rec := doF1Req(t, env.router, http.MethodGet, "/api/system/invariants", nil, admin, nil)
+		rec := doCoreReq(t, env.router, http.MethodGet, "/api/system/invariants", nil, admin, nil)
 		var out struct {
 			Checks []struct {
 				ID string `json:"id"`
@@ -122,7 +122,7 @@ func TestFixPurchasing(t *testing.T) {
 		rules := map[string]string{"payment": "role-finance", "cash_transfer": "role-pemilik", "cash_transaction": "role-pemilik",
 			"vendor_bill": "role-pemilik", "purchase_order": "role-pemilik"}
 		for doc, role := range rules {
-			f2PostCreated(t, env, "/api/approval-rules", map[string]any{"docType": doc, "minAmount": "900000000", "roleId": role}, admin)
+			testPostCreated(t, env, "/api/approval-rules", map[string]any{"docType": doc, "minAmount": "900000000", "roleId": role}, admin)
 		}
 		const big = "900000000"
 		pay := create(t, "/api/payments", head(map[string]any{"vendorId": vendor, "kind": "advance", "bankAccountId": bank, "amount": big}), fin)
@@ -139,7 +139,7 @@ func TestFixPurchasing(t *testing.T) {
 				"lines": []map[string]any{{"itemId": newItem("FX-PO"), "uomId": "uom-pcs", "qty": "1", "unitPrice": big}}}), buyer), buyer},
 		}
 		for _, d := range docs {
-			rec := doF1Req(t, env.router, http.MethodPost, d.base+"/"+d.doc["id"].(string)+"/post", ver(t, d.doc), d.by, nil)
+			rec := doCoreReq(t, env.router, http.MethodPost, d.base+"/"+d.doc["id"].(string)+"/post", ver(t, d.doc), d.by, nil)
 			if rec.Code != http.StatusConflict {
 				t.Errorf("%s draft tanpa persetujuan: %d %s", d.base, rec.Code, rec.Body.String())
 			}
@@ -149,16 +149,16 @@ func TestFixPurchasing(t *testing.T) {
 		}
 		// Dibuat A, diajukan B: A tetap tidak boleh menyetujui.
 		id := pay["id"].(string)
-		f2Post(t, env, "/api/payments/"+id+"/submit", ver(t, pay), finB)
+		testPost(t, env, "/api/payments/"+id+"/submit", ver(t, pay), finB)
 		apr := approvalID(t, id)
-		rec := doF1Req(t, env.router, http.MethodGet, "/api/approvals/"+apr, nil, fin, nil)
+		rec := doCoreReq(t, env.router, http.MethodGet, "/api/approvals/"+apr, nil, fin, nil)
 		if !strings.Contains(rec.Body.String(), `"canDecide":false`) {
 			t.Errorf("canDecide pembuat: %s", rec.Body.String())
 		}
-		f2Expect(t, env, http.MethodPost, "/api/approvals/"+apr+"/decide", decide, fin, http.StatusForbidden)
-		f2Post(t, env, "/api/approvals/"+apr+"/decide", decide, finC)
+		testExpect(t, env, http.MethodPost, "/api/approvals/"+apr+"/decide", decide, fin, http.StatusForbidden)
+		testPost(t, env, "/api/approvals/"+apr+"/decide", decide, finC)
 		version := q(t, `SELECT version::int FROM payment WHERE id=$1`, id)
-		f2Post(t, env, "/api/payments/"+id+"/post", json.RawMessage(`{"version":`+version+`}`), fin)
+		testPost(t, env, "/api/payments/"+id+"/post", json.RawMessage(`{"version":`+version+`}`), fin)
 	})
 
 	t.Run("B3_BatalPenerimaanSetelahTolakInspeksi", func(t *testing.T) {
@@ -167,10 +167,10 @@ func TestFixPurchasing(t *testing.T) {
 			"inspectionWarehouseId": "wh-jkt-karantina",
 			"lines":                 []map[string]any{{"itemId": item, "uomId": "uom-pcs", "qtyReceived": "4", "unitCost": "100000"}}}), gudang)
 		gr = post(t, "/api/goods-receipts", gr, gudang)
-		line := f2List(t, gr, "lines")[0].(map[string]any)["id"].(string)
-		gr = f2Post(t, env, "/api/goods-receipts/"+gr["id"].(string)+"/inspect", map[string]any{"version": f2Int(t, gr, "version"),
+		line := testList(t, gr, "lines")[0].(map[string]any)["id"].(string)
+		gr = testPost(t, env, "/api/goods-receipts/"+gr["id"].(string)+"/inspect", map[string]any{"version": testInt(t, gr, "version"),
 			"lines": []map[string]any{{"lineId": line, "decision": "tolak", "reason": "rusak"}}}, gudang)
-		f2Post(t, env, "/api/goods-receipts/"+gr["id"].(string)+"/cancel", cancelBody(t, gr), gudang)
+		testPost(t, env, "/api/goods-receipts/"+gr["id"].(string)+"/cancel", cancelBody(t, gr), gudang)
 		for _, typ := range []string{"stock", "grni"} {
 			want(t, q(t, `SELECT COALESCE(sum(l.debit-l.credit),0)::numeric(20,2) FROM journal_line l JOIN journal_entry e ON e.id=l.entry_id
 				JOIN account a ON a.id=l.account_id WHERE e.source_id=$1 AND a.account_type=$2`, gr["id"], typ), "0.00", "saldo "+typ)
@@ -185,7 +185,7 @@ func TestFixPurchasing(t *testing.T) {
 			po := create(t, "/api/purchase-orders", head(map[string]any{"vendorId": vendor, "warehouseId": wh, "charges": charge,
 				"lines": []map[string]any{{"itemId": item, "uomId": "uom-pcs", "qty": "10", "unitPrice": "100000"}}}), buyer)
 			po = post(t, "/api/purchase-orders", po, buyer)
-			pl := f2List(t, po, "lines")[0].(map[string]any)["id"].(string)
+			pl := testList(t, po, "lines")[0].(map[string]any)["id"].(string)
 			gr := create(t, "/api/goods-receipts", head(map[string]any{"vendorId": vendor, "poId": po["id"], "warehouseId": wh,
 				"lines": []map[string]any{{"poLineId": pl, "qtyReceived": "10"}}}), gudang)
 			post(t, "/api/goods-receipts", gr, gudang)
@@ -199,12 +199,12 @@ func TestFixPurchasing(t *testing.T) {
 				bill := create(t, "/api/vendor-bills", body, fin)
 				id := bill["id"].(string)
 				// Ongkir membuat 3-way match bisa selisih; ajukan lalu setujui bila diminta.
-				sub := f2Post(t, env, "/api/vendor-bills/"+id+"/submit", ver(t, bill), fin)
+				sub := testPost(t, env, "/api/vendor-bills/"+id+"/submit", ver(t, bill), fin)
 				if sub["status"] == "pending_approval" {
-					f2Post(t, env, "/api/approvals/"+approvalID(t, id)+"/decide", decide, owner)
+					testPost(t, env, "/api/approvals/"+approvalID(t, id)+"/decide", decide, owner)
 				}
 				v := q(t, `SELECT version::int FROM vendor_bill WHERE id=$1`, id)
-				f2Post(t, env, "/api/vendor-bills/"+id+"/post", json.RawMessage(`{"version":`+v+`}`), fin)
+				testPost(t, env, "/api/vendor-bills/"+id+"/post", json.RawMessage(`{"version":`+v+`}`), fin)
 				ids = append(ids, id)
 			}
 			want(t, q(t, `SELECT value::text FROM stock_balance WHERE item_id=$1 AND warehouse_id=$2`, item, wh), "1050000.00", sku+" nilai stok")
@@ -224,13 +224,13 @@ func TestFixPurchasing(t *testing.T) {
 		pay = post(t, "/api/payments", pay, fin)
 		id := pay["id"].(string)
 		alloc := q(t, `SELECT id FROM payment_allocation WHERE payment_id=$1 AND bill_id IS NOT NULL`, id)
-		pay = f2Post(t, env, "/api/payment-allocations/"+alloc+"/release", map[string]any{"reason": "uji"}, fin)
+		pay = testPost(t, env, "/api/payment-allocations/"+alloc+"/release", map[string]any{"reason": "uji"}, fin)
 		// Alokasi ulang dari uang muka lalu lepas lagi: ada jurnal posting, lepas, dan alokasi.
-		pay = f2Post(t, env, "/api/payments/"+id+"/allocate", map[string]any{"version": f2Int(t, pay, "version"),
+		pay = testPost(t, env, "/api/payments/"+id+"/allocate", map[string]any{"version": testInt(t, pay, "version"),
 			"allocations": []map[string]any{{"billId": billID, "amount": "400000"}}}, fin)
 		alloc = q(t, `SELECT id FROM payment_allocation WHERE payment_id=$1 AND bill_id IS NOT NULL AND status='aktif'`, id)
-		pay = f2Post(t, env, "/api/payment-allocations/"+alloc+"/release", map[string]any{"reason": "uji"}, fin)
-		f2Post(t, env, "/api/payments/"+id+"/cancel", cancelBody(t, pay), fin)
+		pay = testPost(t, env, "/api/payment-allocations/"+alloc+"/release", map[string]any{"reason": "uji"}, fin)
+		testPost(t, env, "/api/payments/"+id+"/cancel", cancelBody(t, pay), fin)
 		want(t, q(t, `SELECT sum(amount)::text FROM open_item_entry WHERE target_type='vendor_bill' AND target_id=$1`, billID), "1000000.00", "sisa tagihan")
 		want(t, q(t, `SELECT COALESCE(sum(amount),0)::numeric(20,2) FROM open_item_entry WHERE target_type='advance' AND target_id=$1`, id), "0.00", "uang muka")
 		want(t, q(t, `SELECT count(*) FROM journal_entry e WHERE (e.source_id=$1 OR e.source_id IN (SELECT id FROM payment_allocation WHERE payment_id=$1))
@@ -243,7 +243,7 @@ func TestFixPurchasing(t *testing.T) {
 		note := create(t, "/api/debit-notes", head(map[string]any{"vendorId": vendor, "billId": bill["id"], "direction": "debit", "reason": "potongan",
 			"lines": []map[string]any{{"description": "x", "qty": "1", "unitPrice": "100000"}}}), fin)
 		post(t, "/api/debit-notes", note, fin)
-		f2Expect(t, env, http.MethodPost, "/api/vendor-bills/"+bill["id"].(string)+"/cancel", cancelBody(t, bill), fin, http.StatusConflict)
+		testExpect(t, env, http.MethodPost, "/api/vendor-bills/"+bill["id"].(string)+"/cancel", cancelBody(t, bill), fin, http.StatusConflict)
 	})
 
 	t.Run("B7_BatalPencairanKasbonSudahDipotong", func(t *testing.T) {
@@ -257,10 +257,10 @@ func TestFixPurchasing(t *testing.T) {
 			VALUES ('fx-loan','FX-KSB','fx-emp',$1,1000000,300000,'2026-01','approved',$2,'seed')`, br, cash["id"])
 		exec(t, `INSERT INTO payroll_loan_repayment (id, loan_id, run_id, employee_id, amount) VALUES ('fx-rep','fx-loan','fx-run','fx-emp',300000)`)
 		path := "/api/cash-transactions/" + cash["id"].(string) + "/cancel"
-		f2Expect(t, env, http.MethodPost, path, cancelBody(t, cash), fin, http.StatusConflict)
+		testExpect(t, env, http.MethodPost, path, cancelBody(t, cash), fin, http.StatusConflict)
 		// Potongan yang sudah dibalik payroll tidak menghalangi.
 		exec(t, `INSERT INTO payroll_loan_repayment (id, loan_id, run_id, employee_id, amount) VALUES ('fx-rep2','fx-loan','fx-run','fx-emp',-300000)`)
-		f2Post(t, env, path, cancelBody(t, cash), fin)
+		testPost(t, env, path, cancelBody(t, cash), fin)
 	})
 
 	t.Run("B8_BatalLandedCostSetelahBarangKeluar", func(t *testing.T) {
@@ -270,12 +270,12 @@ func TestFixPurchasing(t *testing.T) {
 		gr = post(t, "/api/goods-receipts", gr, gudang)
 		lc := create(t, "/api/landed-costs", head(map[string]any{"receiptIds": []string{gr["id"].(string)},
 			"charges": []map[string]any{{"description": "Bea", "expenseAccountId": expense, "amount": "500000"}}}), admin)
-		lcRec := doF1Req(t, env.router, http.MethodPost, "/api/landed-costs/"+lc["id"].(string)+"/post", ver(t, lc), admin, nil)
+		lcRec := doCoreReq(t, env.router, http.MethodPost, "/api/landed-costs/"+lc["id"].(string)+"/post", ver(t, lc), admin, nil)
 		lc = mustDataMap(t, lcRec, http.StatusOK)
 		adj := create(t, "/api/stock-adjustments", head(map[string]any{"reason": "uji",
 			"lines": []map[string]any{{"itemId": item, "warehouseId": wh, "uomId": "uom-pcs", "qtyDelta": "-9"}}}), gudang)
 		post(t, "/api/stock-adjustments", adj, gudang)
-		f2Expect(t, env, http.MethodPost, "/api/landed-costs/"+lc["id"].(string)+"/cancel", cancelBody(t, lc), admin, http.StatusConflict)
+		testExpect(t, env, http.MethodPost, "/api/landed-costs/"+lc["id"].(string)+"/cancel", cancelBody(t, lc), admin, http.StatusConflict)
 		allGreen(t)
 	})
 
@@ -285,14 +285,14 @@ func TestFixPurchasing(t *testing.T) {
 			VALUES ('fx-pba',$1,'Bank Contoh','1234567890','PT X','seed','seed')`, party)
 		accounts, setting := "/api/parties/"+party+"/bank-accounts", "/api/parties/"+party+"/supplier-setting"
 		for _, path := range []string{accounts, setting} {
-			f2Expect(t, env, http.MethodGet, path, nil, sbyOnly, http.StatusForbidden)
-			f2Expect(t, env, http.MethodGet, path, nil, sales, http.StatusForbidden)
+			testExpect(t, env, http.MethodGet, path, nil, sbyOnly, http.StatusForbidden)
+			testExpect(t, env, http.MethodGet, path, nil, sales, http.StatusForbidden)
 		}
-		rec := f2Expect(t, env, http.MethodGet, accounts, nil, buyer, http.StatusOK)
+		rec := testExpect(t, env, http.MethodGet, accounts, nil, buyer, http.StatusOK)
 		if strings.Contains(rec.Body.String(), "1234567890") || !strings.Contains(rec.Body.String(), "7890") {
 			t.Errorf("nomor harus tersamar: %s", rec.Body.String())
 		}
-		rec = f2Expect(t, env, http.MethodGet, accounts, nil, fin, http.StatusOK)
+		rec = testExpect(t, env, http.MethodGet, accounts, nil, fin, http.StatusOK)
 		if !strings.Contains(rec.Body.String(), "1234567890") {
 			t.Errorf("finance harus melihat nomor: %s", rec.Body.String())
 		}
@@ -300,7 +300,7 @@ func TestFixPurchasing(t *testing.T) {
 
 	t.Run("B11_PemisahanTugasPayroll", func(t *testing.T) {
 		boss := func(name string) (*http.Cookie, string) {
-			c := f2CreateUser(t, env, admin, name, name+"@sirkula.local", "FixPurchPass123!", []string{"role-pemilik"}, both)
+			c := testCreateUser(t, env, admin, name, name+"@sirkula.local", "FixPurchPass123!", []string{"role-pemilik"}, both)
 			return c, q(t, `SELECT id FROM app_user WHERE email=$1`, name+"@sirkula.local")
 		}
 		payee, payeeID := boss("fx.payee")
@@ -317,13 +317,13 @@ func TestFixPurchasing(t *testing.T) {
 			other_deductions, loan_deduction, net, last_period, items, tax_detail, basis_stamp) VALUES ('fx-line','fx-run2','fx-emp2',1,0,1,0,0,0,0,0,0,1,false,'[]','{}','x')`)
 		exec(t, `UPDATE payroll_run SET status='calculated' WHERE id='fx-run2'`)
 		for name, c := range map[string]*http.Cookie{"penerima": payee, "penyesuaian": adjuster, "gaji": setter} {
-			rec := doF1Req(t, env.router, http.MethodPost, "/api/payroll/runs/fx-run2/approve", nil, c, nil)
+			rec := doCoreReq(t, env.router, http.MethodPost, "/api/payroll/runs/fx-run2/approve", nil, c, nil)
 			if rec.Code != http.StatusForbidden {
 				t.Errorf("%s menyetujui: %d %s", name, rec.Code, rec.Body.String())
 			}
 		}
 		if !t.Failed() {
-			f2Post(t, env, "/api/payroll/runs/fx-run2/approve", nil, clean)
+			testPost(t, env, "/api/payroll/runs/fx-run2/approve", nil, clean)
 		}
 	})
 
@@ -341,7 +341,7 @@ func TestFixPurchasing(t *testing.T) {
 		first, twin := bill("FX-SVC-1"), bill("FX-SVC-2")
 		post(t, "/api/vendor-bills", first, fin)
 		want(t, q(t, `SELECT qty_billed::numeric(20,0)::text FROM purchase_order_line WHERE id=$1`, lineID), "1", "qty tertagih PO")
-		rec := doF1Req(t, env.router, http.MethodPost, "/api/vendor-bills/"+twin["id"].(string)+"/post", ver(t, twin), fin, nil)
+		rec := doCoreReq(t, env.router, http.MethodPost, "/api/vendor-bills/"+twin["id"].(string)+"/post", ver(t, twin), fin, nil)
 		if rec.Code != http.StatusConflict {
 			t.Errorf("tagihan jasa kedua harus ditolak, dapat %d %s", rec.Code, rec.Body.String())
 		}

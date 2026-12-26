@@ -15,7 +15,7 @@ import (
 // Regresi alur penjualan: persen diskon menentukan nominal, diskon dokumen di faktur,
 // dan daftar sales untuk pengguna tanpa hak admin.
 func TestFixFlowSales(t *testing.T) {
-	env := setupF6Env(t, "fixflowsales", 54391)
+	env := setupEnterpriseEnv(t, "fixflowsales", 54391)
 	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)
 	ctx := context.Background()
 	db, err := pgx.Connect(ctx, env.migConn)
@@ -24,18 +24,18 @@ func TestFixFlowSales(t *testing.T) {
 	}
 	defer db.Close(ctx)
 
-	mgr := f2CreateUser(t, env, admin, "Mgr Flow", "flow-mgr@sirkula.local", "PassAman123!", []string{"role-manajer_penjualan"}, []string{"branch-jkt"})
-	finance := f2CreateUser(t, env, admin, "Fin Flow", "flow-fin@sirkula.local", "PassAman123!", []string{"role-finance"}, []string{"branch-jkt"})
-	sales := f2CreateUser(t, env, admin, "Sales Flow", "flow-sales@sirkula.local", "PassAman123!", []string{"role-sales"}, []string{"branch-jkt"})
-	kasir := f2CreateUser(t, env, admin, "Kasir Flow", "flow-kasir@sirkula.local", "PassAman123!", []string{"role-kasir"}, []string{"branch-jkt"})
-	f2CreateUser(t, env, admin, "Orang SBY", "flow-sby@sirkula.local", "PassAman123!", []string{"role-sales"}, []string{"branch-sby"})
+	mgr := testCreateUser(t, env, admin, "Mgr Flow", "flow-mgr@sirkula.local", "PassAman123!", []string{"role-manajer_penjualan"}, []string{"branch-jkt"})
+	finance := testCreateUser(t, env, admin, "Fin Flow", "flow-fin@sirkula.local", "PassAman123!", []string{"role-finance"}, []string{"branch-jkt"})
+	sales := testCreateUser(t, env, admin, "Sales Flow", "flow-sales@sirkula.local", "PassAman123!", []string{"role-sales"}, []string{"branch-jkt"})
+	kasir := testCreateUser(t, env, admin, "Kasir Flow", "flow-kasir@sirkula.local", "PassAman123!", []string{"role-kasir"}, []string{"branch-jkt"})
+	testCreateUser(t, env, admin, "Orang SBY", "flow-sby@sirkula.local", "PassAman123!", []string{"role-sales"}, []string{"branch-sby"})
 
 	if _, err := db.Exec(ctx, `update sales_setting set require_so_before_invoice=false, require_delivery_before_invoice=false`); err != nil {
 		t.Fatal(err)
 	}
 	id := func(d map[string]any) string { return d["id"].(string) }
-	item := id(f2PostCreated(t, env, "/api/items", map[string]any{"sku": "FL-SVC", "name": "FL-SVC", "itemType": "service", "baseUomId": "uom-pcs"}, admin))
-	cust := id(f2PostCreated(t, env, "/api/parties", map[string]any{"code": "FL-C", "name": "FL-C", "isCustomer": true}, admin))
+	item := id(testPostCreated(t, env, "/api/items", map[string]any{"sku": "FL-SVC", "name": "FL-SVC", "itemType": "service", "baseUomId": "uom-pcs"}, admin))
+	cust := id(testPostCreated(t, env, "/api/parties", map[string]any{"code": "FL-C", "name": "FL-C", "isCustomer": true}, admin))
 	today := time.Now().UTC().Format("2006-01-02")
 
 	body := func(qty, pct, amt, docPct, docAmt, tax string) map[string]any {
@@ -46,7 +46,7 @@ func TestFixFlowSales(t *testing.T) {
 	}
 	send := func(t *testing.T, method, path string, b any, c *http.Cookie, want int) map[string]any {
 		t.Helper()
-		rec := doF1Req(t, env.router, method, path, b, c, nil)
+		rec := doCoreReq(t, env.router, method, path, b, c, nil)
 		return mustDataMap(t, rec, want)
 	}
 	amounts := func(t *testing.T, d map[string]any, line, doc, grand string) {
@@ -79,7 +79,7 @@ func TestFixFlowSales(t *testing.T) {
 
 	t.Run("RevisiBarisMenghitungUlangDiskonDokumen", func(t *testing.T) {
 		d := send(t, http.MethodPost, "/api/sales-orders", body("10", "0", "", "2", "", ""), mgr, http.StatusCreated)
-		rec := doF1Req(t, env.router, http.MethodPost, "/api/sales-orders/"+id(d)+"/post", map[string]any{"version": d["version"]}, mgr, map[string]string{"Idempotency-Key": "flow-rev"})
+		rec := doCoreReq(t, env.router, http.MethodPost, "/api/sales-orders/"+id(d)+"/post", map[string]any{"version": d["version"]}, mgr, map[string]string{"Idempotency-Key": "flow-rev"})
 		d = mustDataMap(t, rec, http.StatusOK)
 		line := body("20", "0", "", "", "", "")["lines"]
 		d = send(t, http.MethodPost, "/api/sales-orders/"+id(d)+"/revise-lines", map[string]any{"version": d["version"], "reason": "uji", "lines": line}, mgr, http.StatusOK)
@@ -100,7 +100,7 @@ func TestFixFlowSales(t *testing.T) {
 	})
 
 	t.Run("DaftarSales", func(t *testing.T) {
-		rec := doF1Req(t, env.router, http.MethodGet, "/api/salespeople", nil, sales, nil)
+		rec := doCoreReq(t, env.router, http.MethodGet, "/api/salespeople", nil, sales, nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("salespeople: %d %s", rec.Code, rec.Body.String())
 		}
@@ -122,7 +122,7 @@ func TestFixFlowSales(t *testing.T) {
 		if !strings.Contains(got, "Mgr Flow") || !strings.Contains(got, "Sales Flow") || strings.Contains(got, "Orang SBY") {
 			t.Errorf("daftar harus dibatasi cabang: %s", got)
 		}
-		if rec := doF1Req(t, env.router, http.MethodGet, "/api/salespeople", nil, kasir, nil); rec.Code != http.StatusForbidden {
+		if rec := doCoreReq(t, env.router, http.MethodGet, "/api/salespeople", nil, kasir, nil); rec.Code != http.StatusForbidden {
 			t.Errorf("kasir: want 403 got %d %s", rec.Code, rec.Body.String())
 		}
 	})
@@ -143,7 +143,7 @@ func TestFixFlowSales(t *testing.T) {
 			return send(t, http.MethodPost, path, b, finance, want)
 		}
 		// Periode bisa sudah ada dari seed; bentrok tidak masalah.
-		doF1Req(t, env.router, http.MethodPost, "/api/periods", map[string]any{"code": "FL", "name": "FL",
+		doCoreReq(t, env.router, http.MethodPost, "/api/periods", map[string]any{"code": "FL", "name": "FL",
 			"startDate": today[:8] + "01", "endDate": today}, admin, nil)
 		b := body("1", "", "", "", "", "tax-fx-incl")
 		b["lines"].([]map[string]any)[0]["unitPrice"] = "111000.00"

@@ -8,9 +8,9 @@ import (
 
 	"sirkula/api/internal/accounting"
 	"sirkula/api/internal/auth"
-	"sirkula/api/internal/f6workflow/delegation"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
+	"sirkula/api/internal/workflow/delegation"
 )
 
 // requireApprovalTx menolak posting draft yang menurut approval_rule wajib disetujui (APR-01).

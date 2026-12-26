@@ -60,7 +60,7 @@ func main() {
 	}
 	log.Printf("restore selesai, menjalankan pemeriksaan invariant F0...")
 
-	report, err := system.RunF0Invariants(ctx, pool)
+	report, err := system.RunCoreInvariants(ctx, pool)
 	if err != nil {
 		log.Fatalf("gagal menjalankan pemeriksaan invariant: %v", err)
 	}

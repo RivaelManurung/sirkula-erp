@@ -75,7 +75,7 @@ func TestAuditFixImportValidation(t *testing.T) {
 }
 
 func TestAuditFixA04ToA30(t *testing.T) {
-	env := setupF6Env(t, "auditfixa", 54610)
+	env := setupEnterpriseEnv(t, "auditfixa", 54610)
 	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)
 
 	// A-04: admin cannot deactivate self
@@ -88,7 +88,7 @@ func TestAuditFixA04ToA30(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"user"`
 	}
-	meRec := doF1Req(t, env.router, http.MethodGet, "/api/auth/me", nil, admin, nil)
+	meRec := doCoreReq(t, env.router, http.MethodGet, "/api/auth/me", nil, admin, nil)
 	if meRec.Code != http.StatusOK {
 		t.Fatalf("auth/me: %d %s", meRec.Code, meRec.Body.String())
 	}
@@ -103,7 +103,7 @@ func TestAuditFixA04ToA30(t *testing.T) {
 	if adminID == "" {
 		t.Fatalf("auth/me missing id: %s", meRec.Body.String())
 	}
-	deactRec := doF1Req(t, env.router, http.MethodPut, "/api/users/"+adminID+"/access", map[string]any{
+	deactRec := doCoreReq(t, env.router, http.MethodPut, "/api/users/"+adminID+"/access", map[string]any{
 		"active": false,
 		"reason": "uji blokir nonaktif diri",
 	}, admin, nil)
@@ -112,7 +112,7 @@ func TestAuditFixA04ToA30(t *testing.T) {
 	}
 
 	// A-05: invalid email rejected
-	badEmail := doF1Req(t, env.router, http.MethodPost, "/api/users", map[string]any{
+	badEmail := doCoreReq(t, env.router, http.MethodPost, "/api/users", map[string]any{
 		"name":      "Bad Email",
 		"email":     "bukan-email",
 		"password":  "PassAman123!",
@@ -124,7 +124,7 @@ func TestAuditFixA04ToA30(t *testing.T) {
 	}
 
 	// A-06 & A-07: verify role permissions
-	rolesRec := doF1Req(t, env.router, http.MethodGet, "/api/roles", nil, admin, nil)
+	rolesRec := doCoreReq(t, env.router, http.MethodGet, "/api/roles", nil, admin, nil)
 	if rolesRec.Code != http.StatusOK {
 		t.Fatalf("get roles: %d %s", rolesRec.Code, rolesRec.Body.String())
 	}
@@ -167,8 +167,8 @@ func TestAuditFixA04ToA30(t *testing.T) {
 	}
 
 	// A-08: warehouse cannot create stock value adjustment
-	whUser := f2CreateUser(t, env, admin, "Gudang Uji", "wh.audit@sirkula.local", "PassAman123!", []string{"role-gudang"}, []string{"branch-jkt"})
-	svaRec := doF1Req(t, env.router, http.MethodPost, "/api/stock-value-adjustments", map[string]any{
+	whUser := testCreateUser(t, env, admin, "Gudang Uji", "wh.audit@sirkula.local", "PassAman123!", []string{"role-gudang"}, []string{"branch-jkt"})
+	svaRec := doCoreReq(t, env.router, http.MethodPost, "/api/stock-value-adjustments", map[string]any{
 		"branchId": "branch-jkt",
 		"docDate":  shared.TodayDate("Asia/Jakarta"),
 		"reason":   "uji tanpa hak costing",
@@ -178,14 +178,14 @@ func TestAuditFixA04ToA30(t *testing.T) {
 	}
 
 	// A-17: invalid timezone & numberFormat rejected
-	badTZ := doF1Req(t, env.router, http.MethodPut, "/api/settings", map[string]any{
+	badTZ := doCoreReq(t, env.router, http.MethodPut, "/api/settings", map[string]any{
 		"timezone": "Mars/Base",
 		"reason":   "uji tz",
 	}, admin, nil)
 	if badTZ.Code != http.StatusBadRequest {
 		t.Fatalf("A-17 bad timezone: want 400 got %d %s", badTZ.Code, badTZ.Body.String())
 	}
-	badNF := doF1Req(t, env.router, http.MethodPut, "/api/settings", map[string]any{
+	badNF := doCoreReq(t, env.router, http.MethodPut, "/api/settings", map[string]any{
 		"numberFormat": "zzz",
 		"reason":       "uji nf",
 	}, admin, nil)
@@ -194,7 +194,7 @@ func TestAuditFixA04ToA30(t *testing.T) {
 	}
 
 	// A-19: negative weight / shelfLifeDays rejected
-	badItem := doF1Req(t, env.router, http.MethodPost, "/api/items", map[string]any{
+	badItem := doCoreReq(t, env.router, http.MethodPost, "/api/items", map[string]any{
 		"sku":           "AUD-NEG-1",
 		"name":          "Barang Negatif",
 		"itemType":      "stock",
@@ -207,10 +207,10 @@ func TestAuditFixA04ToA30(t *testing.T) {
 	}
 
 	// A-18: case-insensitive duplicate SKU rejected
-	_ = f2PostCreated(t, env, "/api/items", map[string]any{
+	_ = testPostCreated(t, env, "/api/items", map[string]any{
 		"sku": "AUD-DUP-1", "name": "Dup 1", "itemType": "service", "baseUomId": "uom-pcs",
 	}, admin)
-	dupItem := doF1Req(t, env.router, http.MethodPost, "/api/items", map[string]any{
+	dupItem := doCoreReq(t, env.router, http.MethodPost, "/api/items", map[string]any{
 		"sku": "aud-dup-1", "name": "Dup 2", "itemType": "service", "baseUomId": "uom-pcs",
 	}, admin, nil)
 	if dupItem.Code != http.StatusConflict {
@@ -218,10 +218,10 @@ func TestAuditFixA04ToA30(t *testing.T) {
 	}
 
 	// A-30: GET /api/exports/items?q=... filters rows
-	_ = f2PostCreated(t, env, "/api/items", map[string]any{
+	_ = testPostCreated(t, env, "/api/items", map[string]any{
 		"sku": "UNIQ-EXP-99", "name": "Unik Ekspor", "itemType": "service", "baseUomId": "uom-pcs",
 	}, admin)
-	expRec := doF1Req(t, env.router, http.MethodGet, "/api/exports/items?q=UNIQ-EXP-99", nil, admin, nil)
+	expRec := doCoreReq(t, env.router, http.MethodGet, "/api/exports/items?q=UNIQ-EXP-99", nil, admin, nil)
 	if expRec.Code != http.StatusOK {
 		t.Fatalf("A-30 export items: %d %s", expRec.Code, expRec.Body.String())
 	}

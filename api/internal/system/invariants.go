@@ -21,7 +21,7 @@ type InvariantReport struct {
 }
 
 // RunF0Invariants verifies INV-T08, INV-T09, INV-T10, and INV-T12 on real Postgres.
-func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport, error) {
+func RunCoreInvariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport, error) {
 	checks := []InvariantCheckResult{}
 	allOK := true
 
@@ -160,12 +160,12 @@ func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport,
 	})
 
 	// Run F1 invariant checks (INV-T01..T06, T13..T16) when tables exist.
-	f1Checks, f1OK, err := runF1Invariants(ctx, pool)
+	masterChecks, masterOK, err := runMasterInvariants(ctx, pool)
 	if err != nil {
 		return nil, err
 	}
-	checks = append(checks, f1Checks...)
-	if !f1OK {
+	checks = append(checks, masterChecks...)
+	if !masterOK {
 		allOK = false
 	}
 
@@ -225,7 +225,7 @@ func countDocLedgerViolations(ctx context.Context, pool *pgxpool.Pool) (int, err
 	return bad, err
 }
 
-func runF1Invariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCheckResult, bool, error) {
+func runMasterInvariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCheckResult, bool, error) {
 	var hasJournal bool
 	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.journal_entry') IS NOT NULL`).Scan(&hasJournal); err != nil || !hasJournal {
 		return nil, true, err
@@ -402,8 +402,8 @@ func runF1Invariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCheckR
 	add("INV-T16", badT16, "Sisa open item berbalik tanda (negatif)")
 
 	// INV-T07 (F2): Saldo akun piutang/utang/uang muka = jumlah open_item_entry; saldo GRNI = penerimaan belum ditagih.
-	var hasF2 bool
-	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.goods_receipt_line') IS NOT NULL`).Scan(&hasF2); err == nil && hasF2 {
+	var hasPurchasing bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.goods_receipt_line') IS NOT NULL`).Scan(&hasPurchasing); err == nil && hasPurchasing {
 		var badT07 int
 		if err := pool.QueryRow(ctx, `
 			SELECT count(*) FROM (

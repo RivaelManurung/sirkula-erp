@@ -17,7 +17,7 @@ type SeedOptions struct {
 }
 
 // SeedF0 inserts idempotent F0 baseline data (company, branches, 12 PRD roles, periods, doc_counter, unverified Lampiran A config, initial admin).
-func SeedF0(ctx context.Context, connStr string, opts SeedOptions) error {
+func SeedCore(ctx context.Context, connStr string, opts SeedOptions) error {
 	if strings.TrimSpace(opts.AdminEmail) == "" || strings.TrimSpace(opts.AdminPassword) == "" {
 		return fmt.Errorf("SEED_ADMIN_EMAIL dan SEED_ADMIN_PASSWORD wajib diisi")
 	}

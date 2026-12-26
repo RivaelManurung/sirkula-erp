@@ -14,7 +14,7 @@ import (
 // Regresi bug penjualan dan POS: penerimaan, piutang, tagih/retur melebihi kirim,
 // batal retur, void POS, persetujuan, dan filter cabang.
 func TestFixSales(t *testing.T) {
-	env := setupF6Env(t, "fixsales", 54380)
+	env := setupEnterpriseEnv(t, "fixsales", 54380)
 	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)
 	ctx := context.Background()
 	db, err := pgx.Connect(ctx, env.migConn)
@@ -25,9 +25,9 @@ func TestFixSales(t *testing.T) {
 
 	users := []*http.Cookie{admin}
 	for i, role := range []string{"role-gudang", "role-pembelian", "role-finance", "role-pemilik", "role-manajer_penjualan", "role-sales"} {
-		users = append(users, f2CreateUser(t, env, admin, "u"+role, "fx"+string(rune('a'+i))+"@sirkula.local", "PassAman123!", []string{role}, []string{"branch-jkt", "branch-sby"}))
+		users = append(users, testCreateUser(t, env, admin, "u"+role, "fx"+string(rune('a'+i))+"@sirkula.local", "PassAman123!", []string{role}, []string{"branch-jkt", "branch-sby"}))
 	}
-	sbyOnly := f2CreateUser(t, env, admin, "Mgr SBY", "fx-sby@sirkula.local", "PassAman123!", []string{"role-manajer_penjualan", "role-gudang"}, []string{"branch-sby"})
+	sbyOnly := testCreateUser(t, env, admin, "Mgr SBY", "fx-sby@sirkula.local", "PassAman123!", []string{"role-manajer_penjualan", "role-gudang"}, []string{"branch-sby"})
 
 	const P = http.MethodPost
 	now := time.Now().UTC()
@@ -36,12 +36,12 @@ func TestFixSales(t *testing.T) {
 
 	// call memakai peran pertama yang tidak ditolak 403.
 	call := func(method, path string, body any) (int, string, map[string]any) {
-		rec := doF1Req(t, env.router, method, path, body, users[0], nil)
+		rec := doCoreReq(t, env.router, method, path, body, users[0], nil)
 		for _, c := range users[1:] {
 			if rec.Code != http.StatusForbidden {
 				break
 			}
-			rec = doF1Req(t, env.router, method, path, body, c, nil)
+			rec = doCoreReq(t, env.router, method, path, body, c, nil)
 		}
 		if rec.Code >= 300 {
 			return rec.Code, rec.Body.String(), nil
@@ -63,7 +63,7 @@ func TestFixSales(t *testing.T) {
 		}
 	}
 	ver := func(t *testing.T, d map[string]any) map[string]any {
-		return map[string]any{"version": f2Int(t, d, "version"), "reason": "uji"}
+		return map[string]any{"version": testInt(t, d, "version"), "reason": "uji"}
 	}
 	verOf := func(t *testing.T, table string, id any) map[string]any {
 		t.Helper()
@@ -107,15 +107,15 @@ func TestFixSales(t *testing.T) {
 		}
 	}
 	item := func(sku, typ string) string {
-		return id(f2PostCreated(t, env, "/api/items", map[string]any{"sku": sku, "name": sku, "itemType": typ, "baseUomId": "uom-pcs"}, admin))
+		return id(testPostCreated(t, env, "/api/items", map[string]any{"sku": sku, "name": sku, "itemType": typ, "baseUomId": "uom-pcs"}, admin))
 	}
 	party := func(code string, extra string) string {
-		return id(f2PostCreated(t, env, "/api/parties", map[string]any{"code": code, "name": code, extra: true}, admin))
+		return id(testPostCreated(t, env, "/api/parties", map[string]any{"code": code, "name": code, extra: true}, admin))
 	}
 	svc := item("FX-SVC", "service")
 	cust, other := party("FX-C", "isCustomer"), party("FX-C2", "isCustomer")
 	// Satu pihak yang sekaligus pelanggan dan pemasok untuk kompensasi.
-	both := id(f2PostCreated(t, env, "/api/parties", map[string]any{"code": "FX-B", "name": "FX-B", "isCustomer": true, "isSupplier": true}, admin))
+	both := id(testPostCreated(t, env, "/api/parties", map[string]any{"code": "FX-B", "name": "FX-B", "isCustomer": true, "isSupplier": true}, admin))
 
 	doc := func(t *testing.T, path string, extra map[string]any) map[string]any {
 		t.Helper()
@@ -165,7 +165,7 @@ func TestFixSales(t *testing.T) {
 		cancelReceipt(t, r)
 		eq(t, "sisa faktur", "1000000.00", oiQ, "sales_invoice", i1)
 		eq(t, "uang muka", "0.00", oiQ, "customer_receipt", id(r))
-		f2InvariantsOK(t, env, admin)
+		testInvariantsOK(t, env, admin)
 	})
 
 	t.Run("UangMukaBerulang", func(t *testing.T) {
@@ -180,7 +180,7 @@ func TestFixSales(t *testing.T) {
 		eq(t, "faktur 2", "1000000.00", oiQ, "sales_invoice", i2)
 		eq(t, "faktur 3", "1000000.00", oiQ, "sales_invoice", i3)
 		eq(t, "uang muka", "0.00", oiQ, "customer_receipt", id(r))
-		f2InvariantsOK(t, env, admin)
+		testInvariantsOK(t, env, admin)
 	})
 
 	t.Run("AlokasiGanda", func(t *testing.T) {
@@ -217,7 +217,7 @@ func TestFixSales(t *testing.T) {
 		cn = ok(t, "/api/credit-notes/"+id(cn)+"/allocate", body)
 		eq(t, "faktur 2", "800000.00", oiQ, "sales_invoice", i2)
 		refused(t, "/api/credit-notes/"+id(cn)+"/cancel", ver(t, cn))
-		f2InvariantsOK(t, env, admin)
+		testInvariantsOK(t, env, admin)
 	})
 
 	offset := func(party, kind, arID, apID, amount string) map[string]any {
@@ -268,10 +268,10 @@ func TestFixSales(t *testing.T) {
 		t.Helper()
 		so := post(t, "/api/sales-orders", doc(t, "/api/sales-orders", map[string]any{
 			"lines": []map[string]any{{"itemId": it, "warehouseId": wh, "uomId": "uom-pcs", "qty": qty, "unitPrice": "20000.00"}}}))
-		soLine = id(f2List(t, so, "lines")[0].(map[string]any))
+		soLine = id(testList(t, so, "lines")[0].(map[string]any))
 		dn := post(t, "/api/delivery-notes", doc(t, "/api/delivery-notes", map[string]any{"salesOrderId": so["id"],
 			"lines": []map[string]any{{"salesOrderLineId": soLine, "itemId": it, "warehouseId": wh, "uomId": "uom-pcs", "qty": qty}}}))
-		return id(so), soLine, id(dn), id(f2List(t, dn, "lines")[0].(map[string]any))
+		return id(so), soLine, id(dn), id(testList(t, dn, "lines")[0].(map[string]any))
 	}
 	returnBody := func(it, dnID, dnLine string, qtys ...string) map[string]any {
 		lines := []map[string]any{}
@@ -344,7 +344,7 @@ func TestFixSales(t *testing.T) {
 		deliver(t, it2, "5")
 		ok(t, "/api/sales-returns/"+id(r)+"/cancel", ver(t, r))
 		eq(t, "kartu stok vs GL (habis)", "0.00", stockGapQ)
-		f2InvariantsOK(t, env, admin)
+		testInvariantsOK(t, env, admin)
 	})
 
 	t.Run("VoidPOS", func(t *testing.T) {
@@ -371,7 +371,7 @@ func TestFixSales(t *testing.T) {
 		open(t, it, "10", "1000.00")
 		post(t, "/api/sales-orders", doc(t, "/api/sales-orders", map[string]any{
 			"lines": []map[string]any{{"itemId": it, "warehouseId": wh, "uomId": "uom-pcs", "qty": "2", "unitPrice": "20000.00"}}}))
-		rec := doF1Req(t, env.router, http.MethodGet, "/api/stock-reservations?itemId="+it, nil, sbyOnly, nil)
+		rec := doCoreReq(t, env.router, http.MethodGet, "/api/stock-reservations?itemId="+it, nil, sbyOnly, nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("reservasi: %d %s", rec.Code, rec.Body.String())
 		}
@@ -384,7 +384,7 @@ func TestFixSales(t *testing.T) {
 		if len(out.Data) != 0 {
 			t.Errorf("reservasi cabang lain terlihat: %s", rec.Body.String())
 		}
-		f2Expect(t, env, http.MethodGet, "/api/delivery-notes/suggest-batches?itemId="+it+"&warehouseId="+wh+"&qty=1", nil, sbyOnly, http.StatusForbidden)
+		testExpect(t, env, http.MethodGet, "/api/delivery-notes/suggest-batches?itemId="+it+"&warehouseId="+wh+"&qty=1", nil, sbyOnly, http.StatusForbidden)
 	})
 
 	// Terakhir: aturan persetujuan memengaruhi semua dokumen sesudahnya.
@@ -408,7 +408,7 @@ func TestFixSales(t *testing.T) {
 			refused(t, c.path+"/"+id(d)+"/post", ver(t, d))
 			// Yang sudah disetujui tetap bisa diposting.
 			d = ok(t, c.path+"/"+id(d)+"/submit", ver(t, d))
-			f2ApprovePending(t, env, users[4], c.docType, id(d)) // users[4] = pemilik
+			purchasingApprovePending(t, env, users[4], c.docType, id(d)) // users[4] = pemilik
 			ok(t, c.path+"/"+id(d)+"/post", verOf(t, c.docType, d["id"]))
 		}
 	})

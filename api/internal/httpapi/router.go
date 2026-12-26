@@ -13,50 +13,50 @@ import (
 
 	"sirkula/api/internal/accounting"
 	"sirkula/api/internal/auth"
+	"sirkula/api/internal/cashbank"
+	"sirkula/api/internal/catalog"
+	"sirkula/api/internal/collaboration"
+	"sirkula/api/internal/collections"
 	"sirkula/api/internal/config"
-	"sirkula/api/internal/f4collab"
-	"sirkula/api/internal/f4ops"
-	"sirkula/api/internal/f4tax"
-	"sirkula/api/internal/f5catalog"
-	"sirkula/api/internal/f5comm"
-	"sirkula/api/internal/f5fulfill"
-	"sirkula/api/internal/f5pos"
-	"sirkula/api/internal/f5proc"
+	"sirkula/api/internal/fulfillment"
 	"sirkula/api/internal/imports"
 	"sirkula/api/internal/inventory"
 	"sirkula/api/internal/jobs"
 	"sirkula/api/internal/master"
 	"sirkula/api/internal/platform"
+	"sirkula/api/internal/pos"
+	"sirkula/api/internal/procurement"
 	"sirkula/api/internal/purchasing"
 	"sirkula/api/internal/sales"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
+	"sirkula/api/internal/tax"
 )
 
 const ctxActorKey = "sirkula_actor"
 const ctxReqIDKey = "sirkula_request_id"
 
 type Server struct {
-	cfg        *config.Config
-	pool       *pgxpool.Pool
-	authSvc    *auth.Service
-	sysSvc     *system.Service
-	jobSvc     *jobs.Service
-	master     *master.Service
-	acct       *accounting.Service
-	inv        *inventory.Service
-	platform   *platform.Service
-	imp        *imports.Service
-	purchasing *purchasing.Service
-	sales      *sales.Service
-	f4ops      *f4ops.Service
-	f4tax      *f4tax.Service
-	f4collab   *f4collab.Service
-	f5proc     *f5proc.Service
-	f5catalog  *f5catalog.Service
-	f5fulfill  *f5fulfill.Service
-	f5pos      *f5pos.Service
-	f5comm     *f5comm.Service
+	cfg           *config.Config
+	pool          *pgxpool.Pool
+	authSvc       *auth.Service
+	sysSvc        *system.Service
+	jobSvc        *jobs.Service
+	master        *master.Service
+	acct          *accounting.Service
+	inv           *inventory.Service
+	platform      *platform.Service
+	imp           *imports.Service
+	purchasing    *purchasing.Service
+	sales         *sales.Service
+	cashbank      *cashbank.Service
+	tax           *tax.Service
+	collaboration *collaboration.Service
+	procurement   *procurement.Service
+	catalog       *catalog.Service
+	fulfillment   *fulfillment.Service
+	pos           *pos.Service
+	collections   *collections.Service
 }
 
 func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sysSvc *system.Service, jobSvc *jobs.Service) *gin.Engine {
@@ -65,26 +65,26 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	}
 	acctSvc := accounting.NewService(pool)
 	s := &Server{
-		cfg:        cfg,
-		pool:       pool,
-		authSvc:    authSvc,
-		sysSvc:     sysSvc,
-		jobSvc:     jobSvc,
-		master:     master.NewService(pool),
-		acct:       acctSvc,
-		inv:        inventory.NewService(pool, &acctJournalPoster{acct: acctSvc}),
-		platform:   platform.NewService(pool, cfg.UploadDir),
-		imp:        imports.NewService(pool),
-		purchasing: purchasing.NewService(pool),
-		sales:      sales.NewService(pool),
-		f4ops:      f4ops.NewService(pool),
-		f4tax:      f4tax.NewService(pool),
-		f4collab:   f4collab.NewService(pool),
-		f5proc:     f5proc.NewService(pool),
-		f5catalog:  f5catalog.NewService(pool),
-		f5fulfill:  f5fulfill.NewService(pool),
-		f5pos:      f5pos.NewService(pool),
-		f5comm:     f5comm.NewService(pool),
+		cfg:           cfg,
+		pool:          pool,
+		authSvc:       authSvc,
+		sysSvc:        sysSvc,
+		jobSvc:        jobSvc,
+		master:        master.NewService(pool),
+		acct:          acctSvc,
+		inv:           inventory.NewService(pool, &acctJournalPoster{acct: acctSvc}),
+		platform:      platform.NewService(pool, cfg.UploadDir),
+		imp:           imports.NewService(pool),
+		purchasing:    purchasing.NewService(pool),
+		sales:         sales.NewService(pool),
+		cashbank:      cashbank.NewService(pool),
+		tax:           tax.NewService(pool),
+		collaboration: collaboration.NewService(pool),
+		procurement:   procurement.NewService(pool),
+		catalog:       catalog.NewService(pool),
+		fulfillment:   fulfillment.NewService(pool),
+		pos:           pos.NewService(pool),
+		collections:   collections.NewService(pool),
 	}
 
 	r := gin.New()
@@ -175,22 +175,22 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	prot.POST("/system/jobs/:id/retry", s.handleRetryJob)
 
 	// Phase F1 routes
-	s.registerF1Routes(prot)
+	s.registerCoreRoutes(prot)
 
 	// Phase F2 routes
-	s.registerF2Routes(prot)
-	s.registerF3Routes(prot)
-	s.registerF4Routes(prot)
-	s.registerF5Routes(prot)
-	s.registerF6Assets(prot)
-	s.registerF6Finance(prot)
-	s.registerF6Ops(prot)
-	s.registerF6Platform(prot)
-	s.registerF6Workflow(prot)
-	s.registerF7CRM(prot)
-	s.registerF7HR(prot)
-	s.registerF7Payroll(prot)
-	s.registerF8Routes(prot)
+	s.registerPurchasingRoutes(prot)
+	s.registerSalesRoutes(prot)
+	s.registerFinanceRoutes(prot)
+	s.registerCommerceRoutes(prot)
+	s.registerAssetsRoutes(prot)
+	s.registerTreasuryRoutes(prot)
+	s.registerLogisticsRoutes(prot)
+	s.registerIntegrationRoutes(prot)
+	s.registerWorkflowRoutes(prot)
+	s.registerCRMRoutes(prot)
+	s.registerHRRoutes(prot)
+	s.registerPayrollRoutes(prot)
+	s.registerManufacturingRoutes(prot)
 
 	return r
 }
@@ -882,7 +882,7 @@ func (s *Server) handleRunInvariants(c *gin.Context) {
 		writeErr(c, err)
 		return
 	}
-	report, err := system.RunF0Invariants(c.Request.Context(), s.pool)
+	report, err := system.RunCoreInvariants(c.Request.Context(), s.pool)
 	if err != nil {
 		writeErr(c, shared.Internal("Gagal menjalankan pemeriksaan invariant.", err))
 		return

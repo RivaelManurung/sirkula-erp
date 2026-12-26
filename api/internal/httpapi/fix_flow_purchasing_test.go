@@ -14,7 +14,7 @@ import (
 
 // Regresi temuan uji peramban: tagihan draft, kartu stok, nomor dokumen, struk kasir.
 func TestFixFlowPurchasing(t *testing.T) {
-	env := setupF6Env(t, "fixflowpurch", 54392)
+	env := setupEnterpriseEnv(t, "fixflowpurch", 54392)
 	ctx := context.Background()
 	pool, err := db.OpenPool(ctx, env.migConn)
 	if err != nil {
@@ -24,7 +24,7 @@ func TestFixFlowPurchasing(t *testing.T) {
 
 	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)
 	user := func(name, role string) *http.Cookie {
-		return f2CreateUser(t, env, admin, name, name+"@sirkula.local", "FixFlowPass123!", []string{role}, []string{"branch-jkt"})
+		return testCreateUser(t, env, admin, name, name+"@sirkula.local", "FixFlowPass123!", []string{role}, []string{"branch-jkt"})
 	}
 	fin := user("ff.fin", "role-finance")
 	buyer := user("ff.buyer", "role-pembelian")
@@ -41,7 +41,7 @@ func TestFixFlowPurchasing(t *testing.T) {
 	}
 	post := func(base string, d map[string]any, c *http.Cookie) map[string]any {
 		t.Helper()
-		return f2Post(t, env, base+"/"+d["id"].(string)+"/post", map[string]any{"version": f2Int(t, d, "version")}, c)
+		return testPost(t, env, base+"/"+d["id"].(string)+"/post", map[string]any{"version": testInt(t, d, "version")}, c)
 	}
 	prefix := func(d map[string]any, want string) {
 		t.Helper()
@@ -56,33 +56,33 @@ func TestFixFlowPurchasing(t *testing.T) {
 		}
 	}
 
-	vendor := f2PostCreated(t, env, "/api/parties", map[string]any{"code": "FF-V", "name": "Pemasok Alur", "isSupplier": true}, admin)["id"].(string)
-	item := f2PostCreated(t, env, "/api/items", map[string]any{"sku": "FF-1", "name": "Barang Alur", "itemType": "stock", "baseUomId": "uom-pcs"}, admin)["id"].(string)
+	vendor := testPostCreated(t, env, "/api/parties", map[string]any{"code": "FF-V", "name": "Pemasok Alur", "isSupplier": true}, admin)["id"].(string)
+	item := testPostCreated(t, env, "/api/items", map[string]any{"sku": "FF-1", "name": "Barang Alur", "itemType": "stock", "baseUomId": "uom-pcs"}, admin)["id"].(string)
 
-	po := f2PostCreated(t, env, "/api/purchase-orders", head(map[string]any{"vendorId": vendor, "warehouseId": wh,
+	po := testPostCreated(t, env, "/api/purchase-orders", head(map[string]any{"vendorId": vendor, "warehouseId": wh,
 		"lines": []map[string]any{{"itemId": item, "uomId": "uom-pcs", "qty": "10", "unitPrice": "12000"}}}), buyer)
 	po = post("/api/purchase-orders", po, buyer)
 	prefix(po, "PO")
-	poLine := f2List(t, po, "lines")[0].(map[string]any)["id"].(string)
+	poLine := testList(t, po, "lines")[0].(map[string]any)["id"].(string)
 
-	gr := f2PostCreated(t, env, "/api/goods-receipts", head(map[string]any{"vendorId": vendor, "poId": po["id"], "warehouseId": wh,
+	gr := testPostCreated(t, env, "/api/goods-receipts", head(map[string]any{"vendorId": vendor, "poId": po["id"], "warehouseId": wh,
 		"lines": []map[string]any{{"poLineId": poLine, "qtyReceived": "10"}}}), gudang)
 	gr = post("/api/goods-receipts", gr, gudang)
 	prefix(gr, "GR")
 
 	t.Run("TagihanDraftBelumDibayar", func(t *testing.T) {
-		bill := f2PostCreated(t, env, "/api/vendor-bills", head(map[string]any{"vendorId": vendor, "vendorBillNo": "FF-INV-1", "poId": po["id"],
+		bill := testPostCreated(t, env, "/api/vendor-bills", head(map[string]any{"vendorId": vendor, "vendorBillNo": "FF-INV-1", "poId": po["id"],
 			"lines": []map[string]any{{"itemId": item, "poLineId": poLine, "uomId": "uom-pcs", "qty": "10", "unitPrice": "12000"}}}), fin)
 		money(bill, "0.00", "120000.00")
 		bill = post("/api/vendor-bills", bill, fin)
 		prefix(bill, "VB")
 		money(bill, "0.00", "120000.00")
-		bill = f2Post(t, env, "/api/vendor-bills/"+bill["id"].(string)+"/cancel", map[string]any{"version": f2Int(t, bill, "version"), "reason": "uji"}, fin)
+		bill = testPost(t, env, "/api/vendor-bills/"+bill["id"].(string)+"/cancel", map[string]any{"version": testInt(t, bill, "version"), "reason": "uji"}, fin)
 		money(bill, "0.00", "0.00")
 	})
 
 	t.Run("KartuStokMenampilkanDokumen", func(t *testing.T) {
-		rec := doF1Req(t, env.router, http.MethodGet, "/api/inventory/card?itemId="+item, nil, gudang, nil)
+		rec := doCoreReq(t, env.router, http.MethodGet, "/api/inventory/card?itemId="+item, nil, gudang, nil)
 		var out struct {
 			Data []map[string]any `json:"data"`
 		}
@@ -110,7 +110,7 @@ func TestFixFlowPurchasing(t *testing.T) {
 			VALUES ('ctr-lama', 'PAYMENT', $1, '2501', 'PAYMENT', 7, 4, '{PREFIX}-{SERIES}-{PERIOD}-{SEQ}')`, br); err != nil {
 			t.Fatal(err)
 		}
-		raw, err := dbfiles.MigrationsFS.ReadFile("migrations/00018_doc_prefixes.sql")
+		raw, err := dbfiles.MigrationsFS.ReadFile("migrations/0005_document_prefix_migration.sql")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,16 +133,16 @@ func TestFixFlowPurchasing(t *testing.T) {
 		if err := pool.QueryRow(ctx, `SELECT id FROM account WHERE account_type='cash' AND NOT is_group ORDER BY code LIMIT 1`).Scan(&cash); err != nil {
 			t.Fatal(err)
 		}
-		session := f2PostCreated(t, env, "/api/pos/sessions", map[string]any{"branchId": br, "warehouseId": wh, "cashAccountId": cash, "openingFloat": "0.00"}, fin)
-		sale := f2PostCreated(t, env, "/api/pos/sales", head(map[string]any{"sessionId": session["id"], "warehouseId": wh,
+		session := testPostCreated(t, env, "/api/pos/sessions", map[string]any{"branchId": br, "warehouseId": wh, "cashAccountId": cash, "openingFloat": "0.00"}, fin)
+		sale := testPostCreated(t, env, "/api/pos/sales", head(map[string]any{"sessionId": session["id"], "warehouseId": wh,
 			"lines":    []map[string]any{{"itemId": item, "uomId": "uom-pcs", "qty": "1", "unitPrice": "12000"}},
 			"payments": []map[string]any{{"method": "cash", "amount": "15000.00"}}}), fin)
-		posted := doF1Req(t, env.router, http.MethodPost, "/api/pos/sales/"+sale["id"].(string)+"/post", map[string]any{"version": f2Int(t, sale, "version")}, fin,
+		posted := doCoreReq(t, env.router, http.MethodPost, "/api/pos/sales/"+sale["id"].(string)+"/post", map[string]any{"version": testInt(t, sale, "version")}, fin,
 			map[string]string{"Idempotency-Key": "ff-pos-post"})
 		if posted.Code != http.StatusOK {
 			t.Fatalf("posting struk: %d %s", posted.Code, posted.Body.String())
 		}
-		rec := doF1Req(t, env.router, http.MethodGet, "/api/pos/sales/"+sale["id"].(string)+"/receipt", nil, fin, nil)
+		rec := doCoreReq(t, env.router, http.MethodGet, "/api/pos/sales/"+sale["id"].(string)+"/receipt", nil, fin, nil)
 		body := rec.Body.String()
 		for _, want := range []string{"1 PCS x 12.000<", "Bayar (Tunai)", ">15.000<", "Kembali</td><td class=\"r\">3.000<", "Jenis: Penjualan"} {
 			if !strings.Contains(body, want) {
