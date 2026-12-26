@@ -102,6 +102,8 @@ func TestFixFlowPurchasing(t *testing.T) {
 		bill = post("/api/vendor-bills", bill, fin)
 		prefix(bill, "VB")
 		money(bill, "0.00", "120000.00")
+		listed("/api/vendor-bills", bill["id"].(string), "outstandingAmount", "120000.00")
+		listed("/api/vendor-bills", bill["id"].(string), "paymentStatus", "belum")
 		bill = testPost(t, env, "/api/vendor-bills/"+bill["id"].(string)+"/cancel", map[string]any{"version": testInt(t, bill, "version"), "reason": "uji"}, fin)
 		money(bill, "0.00", "0.00")
 	})

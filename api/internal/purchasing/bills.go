@@ -222,12 +222,8 @@ func (s *Service) loadBillTx(ctx context.Context, tx pgx.Tx, id string) (*Vendor
 	if err := rows2.Err(); err != nil {
 		return nil, shared.Internal("Gagal membaca biaya tagihan.", err)
 	}
-	// Derive payment status from open items (payable target bill). Utang baru ada setelah posting:
-	// sebelum itu belum ada yang dibayar, dan tagihan batal tidak punya utang.
-	payable, _ := decimal.NewFromString(b.AmountPayable)
-	paid, outstanding := decimal.Zero, payable
-	switch b.Status {
-	case "posted":
+	open := decimal.Zero
+	if b.Status == "posted" {
 		var openStr string
 		if err := tx.QueryRow(ctx, `
 			SELECT COALESCE(sum(amount), 0)::text FROM open_item_entry
@@ -235,7 +231,19 @@ func (s *Service) loadBillTx(ctx context.Context, tx pgx.Tx, id string) (*Vendor
 		`, id).Scan(&openStr); err != nil {
 			return nil, shared.Internal("Gagal membaca saldo utang tagihan.", err)
 		}
-		open, _ := decimal.NewFromString(openStr)
+		open, _ = decimal.NewFromString(openStr)
+	}
+	computeBillPayment(b, open)
+	return b, nil
+}
+
+// computeBillPayment menurunkan status bayar dari saldo open item. Utang baru ada setelah posting:
+// sebelum itu belum ada yang dibayar, dan tagihan batal tidak punya utang.
+func computeBillPayment(b *VendorBill, open decimal.Decimal) {
+	payable, _ := decimal.NewFromString(b.AmountPayable)
+	paid, outstanding := decimal.Zero, payable
+	switch b.Status {
+	case "posted":
 		outstanding = decimal.Max(open, decimal.Zero)
 		paid = decimal.Max(payable.Sub(open), decimal.Zero)
 	case "cancelled":
@@ -251,7 +259,37 @@ func (s *Service) loadBillTx(ctx context.Context, tx pgx.Tx, id string) (*Vendor
 	default:
 		b.PaymentStatus = "sebagian"
 	}
-	return b, nil
+}
+
+// fillBillPayments mengisi status bayar untuk daftar, dengan rumus yang sama dengan halaman rincian.
+func (s *Service) fillBillPayments(ctx context.Context, bills []VendorBill) error {
+	ids := make([]string, len(bills))
+	for i := range bills {
+		ids[i] = bills[i].ID
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT target_id, sum(amount)::text FROM open_item_entry
+		WHERE kind = 'payable' AND target_type = 'vendor_bill' AND target_id = ANY($1) GROUP BY target_id
+	`, ids)
+	if err != nil {
+		return shared.Internal("Gagal membaca saldo utang tagihan.", err)
+	}
+	defer rows.Close()
+	open := map[string]decimal.Decimal{}
+	for rows.Next() {
+		var id, amount string
+		if err := rows.Scan(&id, &amount); err != nil {
+			return shared.Internal("Gagal memindai saldo utang tagihan.", err)
+		}
+		open[id], _ = decimal.NewFromString(amount)
+	}
+	if err := rows.Err(); err != nil {
+		return shared.Internal("Gagal membaca saldo utang tagihan.", err)
+	}
+	for i := range bills {
+		computeBillPayment(&bills[i], open[bills[i].ID])
+	}
+	return nil
 }
 
 func (s *Service) ListVendorBills(ctx context.Context, actor *auth.Actor, branchID, vendorID, status, q string, limit, offset int) ([]VendorBill, int, error) {
@@ -289,7 +327,13 @@ func (s *Service) ListVendorBills(ctx context.Context, actor *auth.Actor, branch
 			out = append(out, b)
 		}
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, shared.Internal("Gagal membaca tagihan pemasok.", err)
+	}
+	if err := s.fillBillPayments(ctx, out); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 func (s *Service) GetVendorBill(ctx context.Context, actor *auth.Actor, id string) (*VendorBill, error) {

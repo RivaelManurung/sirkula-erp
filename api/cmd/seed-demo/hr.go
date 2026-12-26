@@ -49,7 +49,7 @@ func seedHR(t team, m masters) {
 			body := obj{
 				"fullName":        e.name,
 				"branchId":        m.branches[e.branchIdx],
-				"jobTitle":        e.title,
+				"position":        e.title,
 				"joinDate":        "2024-01-02", // sudah >1 tahun, berhak cuti tahunan
 				"status":          "active",
 				"ptkpStatus":      "TK/0",
@@ -123,13 +123,13 @@ func seedHR(t team, m masters) {
 				h.send("POST", "/api/hr/leave/accrue", obj{"asOf": day(0)}, "")
 			})
 			h.ensureBy("/api/hr/leave/requests", func(row obj) bool {
-				return str(row, "employeeId") == eid && strings.Contains(str(row, "reason"), "Urusan keluarga")
+				return str(row, "employeeId") == eid
 			}, obj{
 				"employeeId": eid,
 				"leaveType":  "annual",
 				"startDate":  later(10),
 				"endDate":    later(11),
-				"reason":     "Urusan keluarga di luar kota",
+				"note":       "Urusan keluarga di luar kota",
 			})
 		}
 	})

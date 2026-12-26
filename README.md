@@ -101,5 +101,4 @@ web/components/     komponen bersama
 Proyek ini masih dikembangkan dan belum dipakai di produksi.
 
 - Parameter pajak dan ketenagakerjaan **belum diverifikasi** ahlinya. Cek terhadap peraturan yang berlaku sebelum dipakai.
-- Sebagian layar (rekonsiliasi bank, batch pembayaran, penghapusan piutang, keluar karyawan) belum punya data contoh.
 - Lisensi belum ditentukan.

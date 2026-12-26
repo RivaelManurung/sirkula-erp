@@ -88,10 +88,12 @@ func seedSales(t team, m masters) {
 			var orderLines []obj
 			for _, l := range s.sells {
 				line := obj{
-					"itemId":    m.items[l.sku],
-					"uomId":     findUom(l.sku),
-					"qty":       fmt.Sprint(l.qty),
-					"unitPrice": fmt.Sprint(priceOf(l.sku)),
+					"itemId": m.items[l.sku],
+					// Tanpa gudang per baris, pesanan tidak mereservasi stok.
+					"warehouseId": wh,
+					"uomId":       findUom(l.sku),
+					"qty":         fmt.Sprint(l.qty),
+					"unitPrice":   fmt.Sprint(priceOf(l.sku)),
 				}
 				if l.taxed {
 					line["taxCodeId"] = "tax-ppn-umum"

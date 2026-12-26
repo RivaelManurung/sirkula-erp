@@ -67,6 +67,8 @@ func main() {
 	seedCRM(staff, m)
 	seedHR(staff, m)
 	seedSettings(staff, m)
+	seedExtras(staff, m)
+	seedChannels(staff, m)
 	admin.verifyInvariants()
 
 	// Print summary
