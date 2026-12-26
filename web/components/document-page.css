@@ -20,7 +20,7 @@
   color: var(--muted);
 }
 .document-back:hover, .document-link:hover { text-decoration: underline; }
-.document-content { width: min(100%, 1120px); margin-inline: auto; padding: 0 24px 24px; }
+.document-content { width: 100%; padding: 0 24px 24px; }
 .document-related { min-height: 32px; display: flex; align-items: center; border-bottom: 1px solid var(--border); }
 .document-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; }
 .document-count { padding: 0 5px; border-radius: 4px; background: var(--control); color: var(--muted); }

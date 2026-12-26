@@ -1,5 +1,7 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
+import { Select } from "@/components/select";
 import { useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -42,13 +44,13 @@ export function StampDutyScreen({ path }: { path: string }) {
     <form onSubmit={check} className="form-fields" style={{ maxWidth: 680, marginBottom: 16, alignItems: "end" }}>
       <label className="form-field"><span>Nominal dokumen *</span><input value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
       <label className="form-field"><span>Jenis dokumen</span>
-        <select value={docType} onChange={(e) => setDocType(e.target.value)}>
+        <Select value={docType} onChange={(e) => setDocType(e.target.value)}>
           <option value="sales_invoice">Faktur penjualan</option>
           <option value="vendor_bill">Tagihan pemasok</option>
           <option value="customer_receipt">Bukti terima pembayaran</option>
           <option value="payment">Bukti pembayaran</option>
-        </select></label>
-      <label className="form-field"><span>Tanggal acuan</span><input type="date" value={referenceDate} onChange={(e) => setReferenceDate(e.target.value)} /></label>
+        </Select></label>
+      <label className="form-field"><span>Tanggal acuan</span><DateInput value={referenceDate} onChange={(e) => setReferenceDate(e.target.value)} /></label>
       <button type="submit" className="button primary">Periksa</button>
     </form>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}

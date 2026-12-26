@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -58,15 +59,15 @@ export function AssignmentsScreen({ path }: { path: string }) {
     </PageHeader>
     <div className="form-fields" style={{ maxWidth: 520, marginBottom: 16 }}>
       <label className="form-field"><span>Cakupan</span>
-        <select value={scope} onChange={(e) => setScope(e.target.value as "mine" | "all")}>
+        <Select value={scope} onChange={(e) => setScope(e.target.value as "mine" | "all")}>
           <option value="mine">Tugas saya</option>
           {canViewAll && <option value="all">Semua tugas</option>}
-        </select></label>
+        </Select></label>
       <label className="form-field"><span>Status</span>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="">Semua status</option>
           {Object.entries(assignmentStatusLabels).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-        </select></label>
+        </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}

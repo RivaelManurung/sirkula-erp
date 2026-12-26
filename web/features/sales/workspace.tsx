@@ -1,5 +1,7 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
+import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CircleAlert, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
@@ -99,65 +101,6 @@ function DecimalInput({
         }
       }}
     />
-  );
-}
-
-function HeaderInputs({
-  fields,
-  values,
-  onChange,
-}: {
-  fields: Field[];
-  values: Dict;
-  onChange: (next: Dict) => void;
-}) {
-  return (
-    <div className="form-fields">
-      {fields.map((f) => {
-        const val = values[f.name] ?? "";
-        const set = (v: string) => onChange({ ...values, [f.name]: v });
-        if (f.kind === "check") {
-          return (
-            <label key={f.name} className="form-field form-check">
-              <input
-                type="checkbox"
-                checked={val === "true"}
-                onChange={(e) => set(e.target.checked ? "true" : "false")}
-              />
-              <span>{f.label}</span>
-            </label>
-          );
-        }
-        return (
-          <label key={f.name} className={`form-field ${f.kind === "textarea" ? "wide" : ""}`}>
-            <span>
-              {f.label}
-              {f.required ? " *" : ""}
-            </span>
-            {f.kind === "textarea" ? (
-              <textarea value={val} onChange={(e) => set(e.target.value)} rows={2} />
-            ) : f.kind === "select" ? (
-              <Select value={val} onChange={(e) => set(e.target.value)}>
-                <option value="">Pilih {f.label.toLocaleLowerCase("id")}</option>
-                {(f.options ?? []).map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </Select>
-            ) : f.kind === "decimal" ? (
-              <DecimalInput value={val} onChange={set} label={f.label} />
-            ) : (
-              <input
-                type={f.kind === "date" ? "date" : "text"}
-                value={val}
-                onChange={(e) => set(e.target.value)}
-              />
-            )}
-          </label>
-        );
-      })}
-    </div>
   );
 }
 
@@ -495,13 +438,15 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
 
   return (
     <>
-      <div className="doc-header">
-        <div className="doc-header-left">
-          <Link href={cfg.listPath} className="doc-back" aria-label="Kembali ke daftar">
+      <header className="page-header document-header">
+        <div className="document-heading">
+          <Link href={cfg.listPath} className="document-back" aria-label="Kembali ke daftar">
             <ArrowLeft size={16} />
             <span>{cfg.title}</span>
           </Link>
-          <span className="doc-title">{docNumber}</span>
+          <span className="muted" aria-hidden="true">/</span>
+          <h1>{docNumber}</h1>
+          {creating && <span className="badge warn">Belum disimpan</span>}
           {doc && (
             <Status
               tone={
@@ -518,7 +463,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             </Status>
           )}
         </div>
-        <div className="doc-header-right">
+        <div className="header-actions document-actions">
           {id && cfg.print && (
             <a
               className="button"
@@ -595,9 +540,9 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               </button>
             ))}
         </div>
-      </div>
+      </header>
 
-      <div className="doc-body">
+      <div className="document-content">
         {problem && (
           <div className="form-message" role="alert">
             <CircleAlert size={16} />
@@ -636,12 +581,12 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           </div>
         )}
 
-        <HeaderInputs
+        <DocTabs
           fields={cfg.header(opts, ctx)}
           values={header}
           onChange={editing ? setHeader : () => undefined}
-        />
-
+          decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}
+        >
         {cfg.columns.length > 0 && (
           <section style={{ marginTop: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -652,7 +597,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                 </button>
               )}
             </div>
-            <div className="table-scroll">
+            <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -749,13 +694,9 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                         }
                         return (
                           <td key={c.key}>
-                            <input
-                              type={c.kind === "date" ? "date" : "text"}
-                              aria-label={c.label}
-                              value={val}
-                              disabled={!editing}
-                              onChange={(e) => update(e.target.value)}
-                            />
+                            {c.kind === "date"
+                              ? <DateInput aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)} />
+                              : <input aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)} />}
                           </td>
                         );
                       })}
@@ -785,6 +726,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             </div>
           </section>
         )}
+
+        </DocTabs>
 
         {doc && (
           <section style={{ marginTop: 20, display: "flex", justifyContent: "flex-end" }}>

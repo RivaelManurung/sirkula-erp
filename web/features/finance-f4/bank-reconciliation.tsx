@@ -1,5 +1,7 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
+import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
 import { CircleAlert, Printer, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -169,19 +171,19 @@ export function BankReconciliationScreen({ path }: { path: string }) {
       <form onSubmit={handleImport} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16, marginBottom: 16 }}>
         <div className="form-fields" style={{ maxWidth: 920 }}>
           <label className="form-field"><span>Rekening bank *</span>
-            <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} required>
+            <Select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} required>
               <option value="">Pilih rekening</option>
               {banks.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-            </select></label>
+            </Select></label>
           <label className="form-field"><span>Cabang *</span>
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
               <option value="">Pilih cabang</option>
               {branches.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-            </select></label>
+            </Select></label>
           <label className="form-field"><span>Dari tanggal *</span>
-            <input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} required /></label>
+            <DateInput value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} required /></label>
           <label className="form-field"><span>Sampai tanggal *</span>
-            <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} required /></label>
+            <DateInput value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} required /></label>
           <label className="form-field"><span>Saldo awal koran</span>
             <input value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} /></label>
           <label className="form-field"><span>Saldo akhir koran</span>

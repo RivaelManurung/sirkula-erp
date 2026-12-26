@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
 import { CircleAlert, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -49,10 +50,10 @@ export function MinStockScreen({ path }: { path: string }) {
     <PageHeader title={screen.title} />
     <div className="form-fields" style={{ maxWidth: 540, marginBottom: 16, alignItems: "end" }}>
       <label className="form-field"><span>Cabang</span>
-        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Semua cabang</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select></label>
+        </Select></label>
       <label className="form-field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={onlyBelow} onChange={(e) => setOnlyBelow(e.target.checked)} />
         <span>Hanya di bawah batas minimum</span>

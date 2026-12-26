@@ -1,0 +1,60 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { DateInput } from "./date-input";
+import type { Field } from "./document-form";
+import { Select } from "./select";
+
+type Values = Record<string, string>;
+
+const terms = /term|syarat/i;
+const extra = /note|reason|override|address|salesperson|salesUser|salesId|memo/i;
+
+function tabOf(field: Field) {
+  if (field.required) return "main";
+  if (terms.test(field.name)) return "terms";
+  return extra.test(field.name) ? "extra" : "main";
+}
+
+/** Isian kepala dokumen bertab; children (tabel baris) tampil di tab Rincian. */
+export function DocTabs({ fields, values, onChange, decimal, children }: {
+  fields: Field[];
+  values: Values;
+  onChange: (next: Values) => void;
+  decimal: (value: string, set: (next: string) => void, label: string) => ReactNode;
+  children?: ReactNode;
+}) {
+  const [tab, setTab] = useState("main");
+  const tabs = [["main", "Rincian"], ["terms", "Syarat"], ["extra", "Info lain"]]
+    .filter(([key]) => key === "main" || fields.some((field) => tabOf(field) === key));
+
+  function input(field: Field) {
+    const value = values[field.name] ?? "";
+    const set = (next: string) => onChange({ ...values, [field.name]: next });
+    if (field.kind === "check") return <label key={field.name} className="form-field form-check">
+      <input type="checkbox" checked={value === "true"} onChange={(event) => set(event.target.checked ? "true" : "false")} />
+      <span>{field.label}</span>
+    </label>;
+    return <label key={field.name} className={`form-field ${field.kind === "textarea" ? "wide" : ""}`}>
+      <span>{field.label}{field.required ? " *" : ""}</span>
+      {field.kind === "textarea" ? <textarea value={value} onChange={(event) => set(event.target.value)} rows={3} />
+        : field.kind === "select" ? <Select value={value} onChange={(event) => set(event.target.value)}>
+          <option value="">Pilih {field.label.toLocaleLowerCase("id")}</option>
+          {(field.options ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </Select>
+          : field.kind === "decimal" ? decimal(value, set, field.label)
+            : field.kind === "date" ? <DateInput value={value} onChange={(event) => set(event.target.value)} />
+              : <input value={value} onChange={(event) => set(event.target.value)} />}
+    </label>;
+  }
+
+  return <>
+    {tabs.length > 1 && <div className="tabs doc-tabs" role="tablist">
+      {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>)}
+    </div>}
+    {tabs.map(([key]) => <div key={key} hidden={tab !== key}>
+      <div className="form-fields">{fields.filter((field) => tabOf(field) === key).map(input)}</div>
+      {key === "main" && children}
+    </div>)}
+  </>;
+}

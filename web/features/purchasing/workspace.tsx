@@ -1,5 +1,7 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
+import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CircleAlert, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
@@ -51,31 +53,6 @@ function DecimalInput({ value, onChange, qty = false, label }: { value: string; 
       if (parsed !== null) { onChange(parsed); setText(formatDecimal(parsed)); }
       else if (text.trim() !== "") setBad(true);
     }} />;
-}
-
-function HeaderInputs({ fields, values, onChange }: { fields: Field[]; values: Dict; onChange: (next: Dict) => void }) {
-  return <div className="form-fields">
-    {fields.map((f) => {
-      const val = values[f.name] ?? "";
-      const set = (v: string) => onChange({ ...values, [f.name]: v });
-      if (f.kind === "check") {
-        return <label key={f.name} className="form-field form-check">
-          <input type="checkbox" checked={val === "true"} onChange={(e) => set(e.target.checked ? "true" : "false")} />
-          <span>{f.label}</span>
-        </label>;
-      }
-      return <label key={f.name} className={`form-field ${f.kind === "textarea" ? "wide" : ""}`}>
-        <span>{f.label}{f.required ? " *" : ""}</span>
-        {f.kind === "textarea" ? <textarea value={val} onChange={(e) => set(e.target.value)} rows={2} />
-          : f.kind === "select" ? <Select value={val} onChange={(e) => set(e.target.value)}>
-            <option value="">Pilih {f.label.toLocaleLowerCase("id")}</option>
-            {(f.options ?? []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-          </Select>
-            : f.kind === "decimal" ? <DecimalInput value={val} onChange={set} label={f.label} />
-              : <input type={f.kind === "date" ? "date" : "text"} value={val} onChange={(e) => set(e.target.value)} />}
-      </label>;
-    })}
-  </div>;
 }
 
 export function PurchaseDocPage({ slug, id }: { slug: string; id?: string }) {
@@ -387,7 +364,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       <div className="document-heading">
         <Link href={cfg.listPath} className="document-back"><ArrowLeft aria-hidden="true" /> {cfg.title}</Link>
         <span className="muted" aria-hidden="true">/</span>
-        <h1>{creating ? "Dokumen baru" : String(doc?.number ?? doc?.vendorBillNo ?? doc?.id ?? "…")}</h1>
+        <h1>{creating ? "Dokumen baru" : String(doc?.number ?? doc?.vendorBillNo ?? "Belum bernomor")}</h1>
+        {creating && <span className="badge warn">Belum disimpan</span>}
         {status && <Status tone={status === "posted" ? "good" : status === "cancelled" ? "bad" : status === "pending_approval" ? "warn" : undefined}>{statusLabel[status] ?? status}</Status>}
       </div>
       <div className="header-actions document-actions">
@@ -416,7 +394,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       {notice && <p className="document-notice muted" role="status">{notice}</p>}
       <section className="document-section" aria-label="Rincian dokumen">
         {editing ? <>
-          <HeaderInputs fields={fields} values={header} onChange={setHeader} />
+          <DocTabs fields={fields} values={header} onChange={setHeader}
+            decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}>
           {showLines && <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="data-table">
               <thead><tr><th>#</th>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead>
@@ -444,7 +423,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                         {(c.options?.(opts, header, ctx) ?? []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                       </Select>
                         : c.kind === "price" || c.kind === "qty" ? <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty"} label={c.label} onChange={(v) => updateCharge(idx, c.key, v)} />
-                          : <input type={c.kind === "date" ? "date" : "text"} value={row[c.key] ?? ""} onChange={(e) => updateCharge(idx, c.key, e.target.value)} />}
+                          : c.kind === "date" ? <DateInput value={row[c.key] ?? ""} onChange={(e) => updateCharge(idx, c.key, e.target.value)} />
+                            : <input value={row[c.key] ?? ""} onChange={(e) => updateCharge(idx, c.key, e.target.value)} />}
                     </td>)}
                     <td><button type="button" className="button icon-button" aria-label="Hapus biaya" onClick={() => setCharges(charges.length > 1 ? charges.filter((_, i) => i !== idx) : [emptyChargeRow()])}><Trash2 /></button></td>
                   </tr>)}
@@ -453,6 +433,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
               <button type="button" className="button" style={{ marginTop: 8 }} onClick={() => setCharges([...charges, emptyChargeRow()])}><Plus /> Tambah biaya</button>
             </div>
           </div>}
+          </DocTabs>
         </> : doc && <>
           <dl className="detail-grid document-fields">
             {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? h[f.name]) : f.kind === "decimal" ? formatDecimal(h[f.name]) : h[f.name]}</dd></div>)}

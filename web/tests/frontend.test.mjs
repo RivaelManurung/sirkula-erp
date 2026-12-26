@@ -282,3 +282,50 @@ test("helper F4: CSV mutasi bank, aritmetika desimal eksak, dan payload batch pe
   assert.equal(batch.items.length, 1);
   assert.equal(batch.items[0].billId, "b1");
 });
+
+test("helper F5: kas sesi POS, checkout, subtotal baris, dan parser CSV harga pemasok", async () => {
+  const {
+    computePosExpectedCash,
+    computePosCashVariance,
+    computePosLineSubtotal,
+    computePosCheckoutBalance,
+    parseVendorPriceListCsv,
+    mulQtyPrice,
+  } = await import("../lib/f5.ts");
+
+  assert.equal(mulQtyPrice("2.5", "10000.00"), "25000.00");
+  assert.equal(computePosLineSubtotal({ qty: "3", unitPrice: "50000.00", discountPercent: "10" }), "135000.00");
+  assert.equal(computePosLineSubtotal({ qty: "2", unitPrice: "25000.00", discountAmount: "5000.00" }), "45000.00");
+
+  const expected = computePosExpectedCash({
+    openingFloat: "500000.00",
+    cashSales: "1250000.50",
+    cashIn: "100000.00",
+    cashOut: "250000.00",
+  });
+  assert.equal(expected, "1600000.50");
+  assert.equal(computePosCashVariance("1590000.50", expected), "-10000.00");
+
+  assert.deepEqual(computePosCheckoutBalance("150000.00", ["100000.00", "70000.00"]), {
+    paid: "170000.00",
+    remaining: "0.00",
+    change: "20000.00",
+  });
+  assert.deepEqual(computePosCheckoutBalance("150000.00", ["100000.00"]), {
+    paid: "100000.00",
+    remaining: "50000.00",
+    change: "0.00",
+  });
+
+  const parsed = parseVendorPriceListCsv([
+    "sku,uomCode,minQty,unitPrice,leadTimeDays",
+    "BRG-001,PCS,10,25000.50,3",
+    "BRG-002,DUS,1,120000,7",
+    ",PCS,1,1000,1",
+  ].join("\n"));
+  assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.errors.length, 1);
+  assert.equal(parsed.items[0].sku, "BRG-001");
+  assert.equal(parsed.items[0].unitPrice, "25000.50");
+  assert.equal(parsed.items[1].leadTimeDays, 7);
+});

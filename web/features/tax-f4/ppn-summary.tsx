@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
 import { CircleAlert, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -90,10 +91,10 @@ export function PPNSummaryScreen({ path }: { path: string }) {
     <div className="form-fields" style={{ maxWidth: 480, marginBottom: 16 }}>
       <label className="form-field"><span>Masa pajak (YYYY-MM)</span><input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
       <label className="form-field"><span>Status pencocokan masukan</span>
-        <select value={matchFilter} onChange={(e) => setMatchFilter(e.target.value)}>
+        <Select value={matchFilter} onChange={(e) => setMatchFilter(e.target.value)}>
           <option value="">Semua status</option>
           {Object.entries(inputVatMatchStatusLabels).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-        </select></label>
+        </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}

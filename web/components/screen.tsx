@@ -85,6 +85,29 @@ import {
   RelatedEntriesScreen,
   StagingStatusScreen,
 } from "@/features/ops-f4";
+import {
+  LandedCostsScreen,
+  RestockSuggestionsScreen,
+  RfqsScreen,
+  VendorPriceListsScreen,
+} from "@/features/purchasing-f5";
+import {
+  BundlesScreen,
+  ItemSubstitutesScreen,
+  ItemVariantsScreen,
+  PartnerItemCodesScreen,
+  PromosScreen,
+  RepacksScreen,
+} from "@/features/catalog-f5";
+import {
+  AtpScreen,
+  BarcodeLabelsScreen,
+  MobileWarehouseScreen,
+  PickListsScreen,
+  ShipmentsScreen,
+} from "@/features/fulfillment-f5";
+import { PosSessionsScreen, PosTerminalScreen } from "@/features/pos";
+import { CollectionsScreen, EmailSettingsScreen } from "@/features/collections-email";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
@@ -111,6 +134,10 @@ const content = {
   "/sales/reports": () => <SalesReportScreen path="/sales/reports" />,
   "/sales/delivered-not-invoiced": () => <DeliveredNotInvoicedScreen path="/sales/delivered-not-invoiced" />,
   "/sales/settings": () => <SalesSettingsScreen path="/sales/settings" />,
+  "/sales/promos": () => <PromosScreen path="/sales/promos" />,
+  "/sales/collections": () => <CollectionsScreen path="/sales/collections" />,
+  "/pos/sessions": () => <PosSessionsScreen path="/pos/sessions" />,
+  "/pos/terminal": () => <PosTerminalScreen path="/pos/terminal" />,
   "/persediaan/barang": ItemsScreen,
   "/persediaan/stok": StockBalancesScreen,
   "/persediaan/batch-seri": BatchSerialScreen,
@@ -124,6 +151,17 @@ const content = {
   "/persediaan/satuan": UomsScreen,
   "/persediaan/kategori": ItemCategoriesScreen,
   "/inventory/min-stock": () => <MinStockScreen path="/inventory/min-stock" />,
+  "/inventory/restock": () => <RestockSuggestionsScreen path="/inventory/restock" />,
+  "/inventory/variants": () => <ItemVariantsScreen path="/inventory/variants" />,
+  "/inventory/bundles": () => <BundlesScreen path="/inventory/bundles" />,
+  "/inventory/substitutes": () => <ItemSubstitutesScreen path="/inventory/substitutes" />,
+  "/inventory/partner-codes": () => <PartnerItemCodesScreen path="/inventory/partner-codes" />,
+  "/inventory/repacks": () => <RepacksScreen path="/inventory/repacks" />,
+  "/inventory/atp": () => <AtpScreen path="/inventory/atp" />,
+  "/inventory/pick-lists": () => <PickListsScreen path="/inventory/pick-lists" />,
+  "/inventory/shipments": () => <ShipmentsScreen path="/inventory/shipments" />,
+  "/inventory/mobile": () => <MobileWarehouseScreen path="/inventory/mobile" />,
+  "/inventory/labels": () => <BarcodeLabelsScreen path="/inventory/labels" />,
   "/pembelian/permintaan": () => <PurchaseListScreen path="/pembelian/permintaan" />,
   "/pembelian/pesanan": () => <PurchaseListScreen path="/pembelian/pesanan" />,
   "/pembelian/penerimaan": () => <PurchaseListScreen path="/pembelian/penerimaan" />,
@@ -137,6 +175,9 @@ const content = {
   "/pembelian/aturan-persetujuan": () => <ApprovalRulesScreen path="/pembelian/aturan-persetujuan" />,
   "/pembelian/aging-utang": () => <APAgingScreen path="/pembelian/aging-utang" />,
   "/pembelian/laporan": () => <PurchasingReportScreen path="/pembelian/laporan" />,
+  "/purchasing/rfqs": () => <RfqsScreen path="/purchasing/rfqs" />,
+  "/purchasing/vendor-price-lists": () => <VendorPriceListsScreen path="/purchasing/vendor-price-lists" />,
+  "/purchasing/landed-costs": () => <LandedCostsScreen path="/purchasing/landed-costs" />,
   "/keuangan/rekening": () => <BankAccountsScreen path="/keuangan/rekening" />,
   "/keuangan/transfer-kas": () => <PurchaseListScreen path="/keuangan/transfer-kas" />,
   "/keuangan/transaksi-kas": () => <PurchaseListScreen path="/keuangan/transaksi-kas" />,
@@ -181,6 +222,7 @@ const content = {
   "/pengaturan/audit": AuditScreen,
   "/pengaturan/sistem": SystemScreen,
   "/settings/staging": () => <StagingStatusScreen path="/settings/staging" />,
+  "/settings/email": () => <EmailSettingsScreen path="/settings/email" />,
 };
 
 export function WorkScreen({ path }: { path: keyof typeof content }) {

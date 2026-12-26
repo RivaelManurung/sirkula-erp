@@ -336,3 +336,9 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .dialog.full { width: calc(100% - 24px); max-width: 1280px; height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); }
 .dialog.full form { min-height: 100%; display: flex; flex-direction: column; }
 .dialog.full .form-footer { margin-top: auto; }
+
+.doc-tabs { margin: -4px 0 4px; padding: 0; }
+.document-content .form-fields { padding-left: 0; padding-right: 0; }
+.document-content .table-wrap { overflow-x: auto; }
+.document-content .table-wrap td input, .document-content .table-wrap td .control { min-width: 90px; }
+.form-field.form-check { display: flex; align-items: center; gap: 8px; }

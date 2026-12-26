@@ -1,5 +1,7 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
+import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
 import { CircleAlert, Download, Printer, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -53,13 +55,13 @@ export function BalanceSheetScreen({ path }: { path: string }) {
       </span>
     </PageHeader>
     <div className="form-fields" style={{ maxWidth: 720, marginBottom: 16 }}>
-      <label className="form-field"><span>Per tanggal</span><input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
-      <label className="form-field"><span>Pembanding (opsional)</span><input type="date" value={compareAsOf} onChange={(e) => setCompareAsOf(e.target.value)} /></label>
+      <label className="form-field"><span>Per tanggal</span><DateInput value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+      <label className="form-field"><span>Pembanding (opsional)</span><DateInput value={compareAsOf} onChange={(e) => setCompareAsOf(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>
-        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Semua cabang</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select></label>
+        </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {data && (
@@ -114,15 +116,15 @@ export function IncomeStatementScreen({ path }: { path: string }) {
       </span>
     </PageHeader>
     <div className="form-fields" style={{ maxWidth: 960, marginBottom: 16 }}>
-      <label className="form-field"><span>Dari tanggal</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-      <label className="form-field"><span>Sampai tanggal</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-      <label className="form-field"><span>Pembanding mulai</span><input type="date" value={compareFrom} onChange={(e) => setCompareFrom(e.target.value)} /></label>
-      <label className="form-field"><span>Pembanding sampai</span><input type="date" value={compareTo} onChange={(e) => setCompareTo(e.target.value)} /></label>
+      <label className="form-field"><span>Dari tanggal</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label className="form-field"><span>Sampai tanggal</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      <label className="form-field"><span>Pembanding mulai</span><DateInput value={compareFrom} onChange={(e) => setCompareFrom(e.target.value)} /></label>
+      <label className="form-field"><span>Pembanding sampai</span><DateInput value={compareTo} onChange={(e) => setCompareTo(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>
-        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Semua cabang</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select></label>
+        </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {data?.netIncome !== undefined && (
@@ -174,13 +176,13 @@ export function CashFlowScreen({ path }: { path: string }) {
       <Status tone="warn">Belum diverifikasi akuntan (Lampiran A V-02)</Status> — metode penyusunan arus kas menunggu persetujuan akuntan.
     </p>
     <div className="form-fields" style={{ maxWidth: 720, marginBottom: 16 }}>
-      <label className="form-field"><span>Dari tanggal</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-      <label className="form-field"><span>Sampai tanggal</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      <label className="form-field"><span>Dari tanggal</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label className="form-field"><span>Sampai tanggal</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>
-        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Semua cabang</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select></label>
+        </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {data && (

@@ -1,5 +1,7 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
+import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { ResourceList, type ListConfig, type Pair, str } from "@/components/resource-list";
@@ -218,26 +220,26 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
       <form onSubmit={saveClaim} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16, marginBottom: 16 }}>
         <div className="form-fields" style={{ maxWidth: 920 }}>
           <label className="form-field"><span>Jenis *</span>
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <Select value={kind} onChange={(e) => setKind(e.target.value)}>
               {Object.entries(expenseKindLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select></label>
+            </Select></label>
           <label className="form-field"><span>Cabang *</span>
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
               <option value="">Pilih cabang</option>
               {branches.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select></label>
+            </Select></label>
           <label className="form-field"><span>Tanggal posting *</span>
-            <input type="date" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} required /></label>
+            <DateInput value={postingDate} onChange={(e) => setPostingDate(e.target.value)} required /></label>
           <label className="form-field"><span>Dana kas kecil</span>
-            <select value={fundId} onChange={(e) => setFundId(e.target.value)}>
+            <Select value={fundId} onChange={(e) => setFundId(e.target.value)}>
               <option value="">— Tanpa dana tetap —</option>
               {funds.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select></label>
+            </Select></label>
           <label className="form-field"><span>Rekening kas/bank</span>
-            <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)}>
+            <Select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)}>
               <option value="">— Pilih bila diperlukan —</option>
               {banks.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select></label>
+            </Select></label>
           {kind === "petty_cash_count" && (
             <label className="form-field"><span>Hasil hitung fisik *</span>
               <input value={countedAmount} onChange={(e) => setCountedAmount(e.target.value)} placeholder="Contoh: 1500000.00" required /></label>
@@ -257,19 +259,19 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
             {lines.map((line, idx) => (
               <div key={idx} className="form-fields" style={{ maxWidth: 960, marginBottom: 8, alignItems: "end" }}>
                 <label className="form-field"><span>Akun beban *</span>
-                  <select value={line.expenseAccountId} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, expenseAccountId: e.target.value } : x)))} required>
+                  <Select value={line.expenseAccountId} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, expenseAccountId: e.target.value } : x)))} required>
                     <option value="">Pilih akun</option>
                     {accounts.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-                  </select></label>
+                  </Select></label>
                 <label className="form-field"><span>Keterangan</span>
                   <input value={line.description} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)))} /></label>
                 <label className="form-field"><span>Nominal *</span>
                   <input value={line.amount} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)))} placeholder="0.00" required /></label>
                 <label className="form-field"><span>Kode pajak</span>
-                  <select value={line.taxCodeId} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, taxCodeId: e.target.value } : x)))}>
+                  <Select value={line.taxCodeId} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, taxCodeId: e.target.value } : x)))}>
                     <option value="">Tanpa pajak</option>
                     {taxes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select></label>
+                  </Select></label>
                 <button type="button" className="button icon-button" aria-label="Hapus baris" disabled={lines.length <= 1}
                   onClick={() => setLines((p) => p.filter((_, i) => i !== idx))}><Trash2 /></button>
               </div>
@@ -285,10 +287,10 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
 
     <div className="form-fields" style={{ maxWidth: 340, marginBottom: 12 }}>
       <label className="form-field"><span>Jenis</span>
-        <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
+        <Select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
           <option value="">Semua jenis</option>
           {Object.entries(expenseKindLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select></label>
+        </Select></label>
     </div>
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />

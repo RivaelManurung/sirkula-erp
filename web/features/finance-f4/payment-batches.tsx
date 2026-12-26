@@ -1,5 +1,7 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
+import { Select } from "@/components/select";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -128,17 +130,17 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
       <form onSubmit={saveBatch} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16, marginBottom: 16 }}>
         <div className="form-fields" style={{ maxWidth: 920 }}>
           <label className="form-field"><span>Cabang *</span>
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
               <option value="">Pilih cabang</option>
               {branches.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-            </select></label>
+            </Select></label>
           <label className="form-field"><span>Rekening kas/bank *</span>
-            <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} required>
+            <Select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} required>
               <option value="">Pilih rekening</option>
               {banks.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-            </select></label>
+            </Select></label>
           <label className="form-field"><span>Tanggal bayar *</span>
-            <input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} required /></label>
+            <DateInput value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} required /></label>
           <label className="form-field"><span>Catatan</span>
             <input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         </div>
@@ -150,7 +152,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
           {items.map((item, idx) => (
             <div key={idx} className="form-fields" style={{ maxWidth: 820, marginBottom: 8, alignItems: "end" }}>
               <label className="form-field"><span>Tagihan *</span>
-                <select value={item.billId} onChange={(e) => {
+                <Select value={item.billId} onChange={(e) => {
                   const bill = bills.find((b) => b.id === e.target.value);
                   setItems((p) => p.map((x, i) => (i === idx ? {
                     billId: e.target.value,
@@ -164,7 +166,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
                       {String(b.vendorBillNo ?? b.number ?? b.id)} — {String(b.vendorName ?? "")} ({formatDecimal(String(b.outstandingAmount ?? b.amountPayable ?? "0"))})
                     </option>
                   ))}
-                </select></label>
+                </Select></label>
               <label className="form-field"><span>Nominal bayar *</span>
                 <input value={item.amount} onChange={(e) => setItems((p) => p.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)))} required /></label>
               <button type="button" className="button icon-button" aria-label="Hapus baris" disabled={items.length <= 1}

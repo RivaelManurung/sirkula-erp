@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, ChartColumn, Check, Circle } from "lucide-react";
+import { ArrowRight, ChartColumn, Check, Circle, Upload } from "lucide-react";
 import { api, has } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
 import { modules } from "@/lib/navigation";
@@ -32,8 +32,18 @@ function Guide({ workspace, data }: { workspace: Workspace; data: Record<string,
   const storage = `guide-hidden-${workspace.slug}`;
   const [hidden, setHidden] = useState(true);
   const [picked, setPicked] = useState<number>();
-  useEffect(() => setHidden(localStorage.getItem(storage) === "1"), [storage]);
-  const done = workspace.steps.map((step) => (data[step.endpoint] ?? []).some(step.match ?? (() => true)));
+  const [skipped, setSkipped] = useState<string[]>([]);
+  useEffect(() => {
+    setHidden(localStorage.getItem(storage) === "1");
+    setSkipped((localStorage.getItem(`${storage}-skipped`) ?? "").split("|").filter(Boolean));
+  }, [storage]);
+  const done = workspace.steps.map((step) => skipped.includes(step.title) || (data[step.endpoint] ?? []).some(step.match ?? (() => true)));
+  function skip(title: string) {
+    const next = [...skipped, title];
+    localStorage.setItem(`${storage}-skipped`, next.join("|"));
+    setSkipped(next);
+    setPicked(undefined);
+  }
   const loaded = workspace.steps.every((step) => data[step.endpoint] !== undefined);
   const count = done.filter(Boolean).length;
   if (hidden || !loaded || count === workspace.steps.length) return null;
@@ -52,10 +62,15 @@ function Guide({ workspace, data }: { workspace: Workspace; data: Record<string,
       {workspace.steps.map((step, index) => <li key={step.title} className={index === open ? "open" : undefined}>
         <button type="button" className="guide-step" aria-expanded={index === open} onClick={() => setPicked(index)}>
           {done[index] ? <Check aria-label="Selesai" /> : <Circle aria-hidden="true" />}{step.title}
+          {step.optional && <span className="badge">Opsional</span>}
         </button>
         {index === open && <div className="guide-body">
           <p className="muted">{step.description}</p>
-          <Link className="button primary" href={step.href}>{step.action} <ArrowRight /></Link>
+          <div className="inline-actions">
+            <Link className="button primary" href={step.href}>{step.action} <ArrowRight /></Link>
+            {step.importable && <Link className="button" href="/pengaturan/impor"><Upload /> Impor</Link>}
+            {!done[index] && <button type="button" className="button" onClick={() => skip(step.title)}>Lewati</button>}
+          </div>
         </div>}
       </li>)}
     </ol>
