@@ -368,5 +368,37 @@ func runF1Invariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCheckR
 		add("INV-T07-GRNI", grniBad, "Saldo GL akun GRNI tidak sama dengan penerimaan belum ditagih")
 	}
 
+	// INV-T17 (F3): stock_balance.reserved_qty = jumlah sisa reservasi aktif.
+	var hasReservation bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.stock_reservation') IS NOT NULL`).Scan(&hasReservation); err == nil && hasReservation {
+		var badT17 int
+		if err := pool.QueryRow(ctx, `
+			SELECT count(*)
+			FROM (
+				SELECT b.item_id, b.warehouse_id, b.reserved_qty, COALESCE(r.res_qty, 0) AS expected_qty
+				FROM stock_balance b
+				LEFT JOIN (
+					SELECT item_id, warehouse_id, sum(GREATEST(qty - qty_delivered, 0)) AS res_qty
+					FROM stock_reservation
+					WHERE status = 'aktif'
+					GROUP BY item_id, warehouse_id
+				) r ON r.item_id = b.item_id AND r.warehouse_id = b.warehouse_id
+				UNION
+				SELECT r.item_id, r.warehouse_id, COALESCE(b.reserved_qty, 0) AS reserved_qty, r.res_qty AS expected_qty
+				FROM (
+					SELECT item_id, warehouse_id, sum(GREATEST(qty - qty_delivered, 0)) AS res_qty
+					FROM stock_reservation
+					WHERE status = 'aktif'
+					GROUP BY item_id, warehouse_id
+				) r
+				LEFT JOIN stock_balance b ON b.item_id = r.item_id AND b.warehouse_id = r.warehouse_id
+			) t
+			WHERE t.reserved_qty <> t.expected_qty
+		`).Scan(&badT17); err != nil {
+			return nil, false, err
+		}
+		add("INV-T17", badT17, "Selisih reserved_qty vs jumlah sisa reservasi aktif")
+	}
+
 	return checks, allOK, nil
 }
