@@ -100,20 +100,35 @@ func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport,
 		Detail: fmt.Sprintf("Trigger append-only aktif: %d/2", trgCount),
 	})
 
-	// INV-T12: Every posted/cancelled doc has at least one audit log entry.
-	var invT12Bad int
+	// INV-T12: Every doc_record (all statuses) has at least one audit log entry,
+	// and every doc_ledger_event has a matching post/cancel audit log entry.
+	var invT12DocBad int
 	err = pool.QueryRow(ctx, `
 		SELECT count(*)
 		FROM doc_record d
-		WHERE d.status IN ('posted', 'cancelled')
-		  AND NOT EXISTS (
-			  SELECT 1 FROM audit_log a
-			  WHERE a.entity = 'doc_record' AND a.entity_id = d.id
-		  )
-	`).Scan(&invT12Bad)
+		WHERE NOT EXISTS (
+			SELECT 1 FROM audit_log a
+			WHERE a.entity = 'doc_record' AND a.entity_id = d.id
+		)
+	`).Scan(&invT12DocBad)
 	if err != nil {
 		return nil, err
 	}
+	var invT12LedgerBad int
+	err = pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM doc_ledger_event e
+		WHERE NOT EXISTS (
+			SELECT 1 FROM audit_log a
+			WHERE a.entity = 'doc_record'
+			  AND a.entity_id = e.doc_id
+			  AND a.action = CASE WHEN e.purpose = 'post' THEN 'doc_post' ELSE 'doc_cancel' END
+		)
+	`).Scan(&invT12LedgerBad)
+	if err != nil {
+		return nil, err
+	}
+	invT12Bad := invT12DocBad + invT12LedgerBad
 	ok12 := invT12Bad == 0
 	if !ok12 {
 		allOK = false
@@ -121,7 +136,7 @@ func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport,
 	checks = append(checks, InvariantCheckResult{
 		ID:     "INV-T12",
 		OK:     ok12,
-		Detail: fmt.Sprintf("Dokumen posted/cancelled tanpa jejak audit: %d", invT12Bad),
+		Detail: fmt.Sprintf("Dokumen tanpa jejak audit: %d, ledger event tanpa audit post/cancel: %d", invT12DocBad, invT12LedgerBad),
 	})
 
 	return &InvariantReport{OK: allOK, Checks: checks}, nil

@@ -287,6 +287,11 @@ func (s *Service) UpdateDraftDocument(ctx context.Context, actor *auth.Actor, do
 		totalStr = shared.FormatMoney(amt)
 	}
 
+	notes := prev.Notes
+	if in.Notes != nil {
+		notes = in.Notes
+	}
+
 	// PRD §4.1: editing pending_approval or approved resets back to draft and clears approval.
 	updated, err := scanDoc(tx.QueryRow(ctx, `
 		UPDATE doc_record
@@ -294,7 +299,7 @@ func (s *Service) UpdateDraftDocument(ctx context.Context, actor *auth.Actor, do
 		    status = 'draft', approved_by = NULL, approved_at = NULL,
 		    version = version + 1, updated_at = now()
 		WHERE id = $1
-		RETURNING `+docSelectCols, docID, docDate, postingDate, totalStr, in.Notes))
+		RETURNING `+docSelectCols, docID, docDate, postingDate, totalStr, notes))
 	if err != nil {
 		return nil, shared.Internal("Gagal memperbarui dokumen.", err)
 	}

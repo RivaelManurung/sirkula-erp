@@ -1,9 +1,12 @@
 package system
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -108,8 +111,6 @@ type AuditFilter struct {
 	Offset   int
 }
 
-const maxAuditExportRows = 100000
-
 func buildAuditWhere(actor *auth.Actor, f AuditFilter) (string, []any, int) {
 	where := `WHERE (branch_id IS NULL OR branch_id = ANY($1))`
 	args := []any{actor.BranchIDs}
@@ -192,64 +193,105 @@ func (s *Service) ListAuditLogs(ctx context.Context, actor *auth.Actor, f AuditF
 	return out, total, nil
 }
 
-func (s *Service) ExportAuditCSV(ctx context.Context, actor *auth.Actor, f AuditFilter, meta AuditMeta) ([]byte, int, error) {
+func (s *Service) StreamAuditCSV(ctx context.Context, actor *auth.Actor, f AuditFilter, meta AuditMeta, w io.Writer, beforeWrite func(total int)) (int, error) {
 	if err := auth.Authorize(actor, "audit_log:export", f.BranchID); err != nil {
-		return nil, 0, err
-	}
-	limit := f.Limit
-	if limit <= 0 || limit > maxAuditExportRows {
-		limit = maxAuditExportRows
-	}
-	offset := f.Offset
-	if offset < 0 {
-		offset = 0
+		return 0, err
 	}
 
-	where, args, idx := buildAuditWhere(actor, f)
-	args = append(args, limit, offset)
+	where, args, _ := buildAuditWhere(actor, f)
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel:   pgx.RepeatableRead,
+		AccessMode: pgx.ReadOnly,
+	})
+	if err != nil {
+		return 0, shared.Internal("Gagal memulai transaksi ekspor audit log.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var total int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM audit_log "+where, args...).Scan(&total); err != nil {
+		return 0, shared.Internal("Gagal menghitung audit log untuk ekspor.", err)
+	}
+
 	query := fmt.Sprintf(`
 		SELECT id, at, actor_id, actor_email, action, entity, entity_id, branch_id, before, after, reason, request_id, ip
 		FROM audit_log
 		%s
 		ORDER BY at DESC
-		LIMIT $%d OFFSET $%d
-	`, where, idx, idx+1)
+	`, where)
 
-	rowsDB, err := s.pool.Query(ctx, query, args...)
+	rowsDB, err := tx.Query(ctx, query, args...)
 	if err != nil {
-		return nil, 0, shared.Internal("Gagal membaca audit log untuk ekspor.", err)
+		return 0, shared.Internal("Gagal membaca audit log untuk ekspor.", err)
 	}
 	defer rowsDB.Close()
 
+	if beforeWrite != nil {
+		beforeWrite(total)
+	}
+
+	cw := csv.NewWriter(w)
 	headers := []string{"Waktu", "Aktor", "Aksi", "Entitas", "ID Entitas", "Cabang", "Alasan", "IP"}
-	rows := make([][]string, 0)
+	safeHeaders := make([]string, len(headers))
+	for i, h := range headers {
+		safeHeaders[i] = shared.NeutralizeCSVCell(h)
+	}
+	if err := cw.Write(safeHeaders); err != nil {
+		return 0, shared.Internal("Gagal menulis header CSV audit log.", err)
+	}
+
+	written := 0
 	for rowsDB.Next() {
 		var e AuditEntry
 		if err := rowsDB.Scan(&e.ID, &e.At, &e.ActorID, &e.ActorEmail, &e.Action, &e.Entity, &e.EntityID, &e.BranchID, &e.Before, &e.After, &e.Reason, &e.RequestID, &e.IP); err != nil {
-			return nil, 0, shared.Internal("Gagal memindai baris audit log.", err)
+			return written, shared.Internal("Gagal memindai baris audit log.", err)
 		}
-		rows = append(rows, []string{
-			e.At.UTC().Format(time.RFC3339),
-			derefStr(e.ActorEmail),
-			e.Action,
-			e.Entity,
-			derefStr(e.EntityID),
-			derefStr(e.BranchID),
-			derefStr(e.Reason),
-			derefStr(e.IP),
-		})
+		record := []string{
+			shared.NeutralizeCSVCell(e.At.UTC().Format(time.RFC3339)),
+			shared.NeutralizeCSVCell(derefStr(e.ActorEmail)),
+			shared.NeutralizeCSVCell(e.Action),
+			shared.NeutralizeCSVCell(e.Entity),
+			shared.NeutralizeCSVCell(derefStr(e.EntityID)),
+			shared.NeutralizeCSVCell(derefStr(e.BranchID)),
+			shared.NeutralizeCSVCell(derefStr(e.Reason)),
+			shared.NeutralizeCSVCell(derefStr(e.IP)),
+		}
+		if err := cw.Write(record); err != nil {
+			return written, shared.Internal("Gagal menulis baris CSV audit log.", err)
+		}
+		written++
+		if written%1000 == 0 {
+			cw.Flush()
+			if err := cw.Error(); err != nil {
+				return written, shared.Internal("Gagal melakukan flush CSV audit log.", err)
+			}
+		}
 	}
 	if err := rowsDB.Err(); err != nil {
-		return nil, 0, shared.Internal("Gagal membaca baris audit log.", err)
+		return written, shared.Internal("Gagal membaca baris audit log.", err)
 	}
-	if err := WriteAuditPool(ctx, s.pool, actor, "audit_export", "audit_log", nil, strPtrOrNil(f.BranchID), nil, map[string]any{"count": len(rows)}, "Ekspor CSV audit log", meta); err != nil {
-		return nil, 0, shared.Internal("Gagal mencatat audit ekspor.", err)
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		return written, shared.Internal("Gagal menyelesaikan penulisan CSV audit log.", err)
 	}
-	csvBytes, err := shared.BuildSafeCSV(headers, rows)
+	if err := tx.Commit(ctx); err != nil {
+		return written, shared.Internal("Gagal menyelesaikan transaksi baca ekspor audit log.", err)
+	}
+
+	if err := WriteAuditPool(ctx, s.pool, actor, "audit_export", "audit_log", nil, strPtrOrNil(f.BranchID), nil, map[string]any{"count": written}, "Ekspor CSV audit log", meta); err != nil {
+		return written, shared.Internal("Gagal mencatat audit ekspor.", err)
+	}
+	return written, nil
+}
+
+func (s *Service) ExportAuditCSV(ctx context.Context, actor *auth.Actor, f AuditFilter, meta AuditMeta) ([]byte, int, error) {
+	var buf bytes.Buffer
+	count, err := s.StreamAuditCSV(ctx, actor, f, meta, &buf, nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, count, err
 	}
-	return csvBytes, len(rows), nil
+	return buf.Bytes(), count, nil
 }
 
 func derefStr(p *string) string {
