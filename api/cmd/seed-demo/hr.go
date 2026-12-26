@@ -120,7 +120,7 @@ func seedHR(t team, m masters) {
 	h.run("leave", func() {
 		if eid := empIDs["EMP-008"]; eid != "" {
 			h.run("leave-accrue", func() {
-				h.send("POST", "/api/hr/leave/accrue", obj{"asOfDate": day(0)}, "")
+				h.send("POST", "/api/hr/leave/accrue", obj{"asOf": day(0)}, "")
 			})
 			h.ensureBy("/api/hr/leave/requests", func(row obj) bool {
 				return str(row, "employeeId") == eid && strings.Contains(str(row, "reason"), "Urusan keluarga")

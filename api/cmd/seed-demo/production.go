@@ -105,37 +105,111 @@ func seedProduction(t team, m masters) {
 		})
 	})
 
-	// Job card (MFG-11)
-	if woID != "" && wcID != "" {
-		p.run("job-cards", func() {
-			p.ensureBy("/api/mfg/job-cards", func(row obj) bool {
-				return str(row, "workOrderId") == woID
-			}, obj{
-				"workOrderId":  woID,
-				"workCenterId": wcID,
-				"operation":    "Pencampuran kopi & gula aren",
-				"operatorName": "Darmawan Putra",
-				"hoursSpent":   "1.5",
-				"completedQty": "20",
-				"scrapQty":     "0",
-				"notes":        "Berjalan lancar sesuai standar",
-			})
-		})
-	}
+	// Job card (MFG-11), production output, and quality inspection (MFG-09, INV-16)
+	if woID != "" {
+		var woDetail obj
+		if _, res, err := p.trySend("GET", "/api/mfg/work-orders/"+woID, nil, ""); err == nil {
+			woDetail = record(res)
+		}
 
-	// Quality inspection (MFG-09, INV-16)
-	p.run("quality-inspections", func() {
-		p.ensureBy("/api/mfg/quality-inspections", func(row obj) bool {
-			return str(row, "itemId") == m.items["PRD-001"] && str(row, "sourceType") == "production_output"
-		}, obj{
-			"branchId":   m.branches[0],
-			"itemId":     m.items["PRD-001"],
-			"sourceType": "production_output",
-			"sourceId":   woID,
-			"qty":        "20",
-			"notes":      "Uji aroma, segel pouch, dan berat bersih lulus",
-		})
-	})
+		var opID string
+		if ops, ok := woDetail["operations"].([]any); ok && len(ops) > 0 {
+			if op, ok := ops[0].(map[string]any); ok {
+				opID = str(op, "id")
+			}
+		}
+
+		if opID != "" {
+			p.run("job-cards", func() {
+				p.ensureBy("/api/mfg/job-cards", func(row obj) bool {
+					return str(row, "workOrderId") == woID
+				}, obj{
+					"workOrderId":  woID,
+					"operationId":  opID,
+					"employeeName": "Darmawan Putra",
+					"hours":        "1.5",
+					"completedQty": "20",
+					"scrapQty":     "0",
+					"pendingQty":   "0",
+					"postingDate":  monthDay(7, 11),
+					"notes":        "Berjalan lancar sesuai standar",
+				})
+			})
+		}
+
+		var outputID string
+		if outs, ok := woDetail["outputs"].([]any); ok && len(outs) > 0 {
+			if out, ok := outs[0].(map[string]any); ok {
+				outputID = str(out, "id")
+			}
+		}
+
+		if outputID == "" {
+			hasIssues := false
+			if issues, ok := woDetail["issues"].([]any); ok && len(issues) > 0 {
+				hasIssues = true
+			}
+			if !hasIssues {
+				p.run("work-order-issues", func() {
+					p.send("POST", "/api/mfg/work-orders/"+woID+"/issues", obj{
+						"postingDate": monthDay(7, 10),
+						"lines": []obj{
+							{"itemId": m.items["BHP-001"], "qty": "3"},
+							{"itemId": m.items["BHP-002"], "qty": "2"},
+							{"itemId": m.items["BHP-003"], "qty": "20"},
+						},
+					}, "seed-wo-issue-"+woID)
+				})
+			}
+			p.run("work-order-outputs", func() {
+				res := record(p.send("POST", "/api/mfg/work-orders/"+woID+"/outputs", obj{
+					"postingDate": monthDay(7, 12),
+					"qty":         "20",
+					"allocations": []obj{
+						{
+							"batchNo":    "PRD-001-WO1",
+							"mfgDate":    monthDay(7, 12),
+							"expiryDate": later(270),
+							"baseQty":    "20",
+						},
+					},
+				}, "seed-wo-output-"+woID))
+				if len(res) > 0 {
+					if outs, ok := res["outputs"].([]any); ok && len(outs) > 0 {
+						if out, ok := outs[0].(map[string]any); ok {
+							outputID = str(out, "id")
+						}
+					} else if id := str(res, "id"); id != "" && id != woID {
+						outputID = id
+					}
+				}
+			})
+			if outputID == "" {
+				if _, res, err := p.trySend("GET", "/api/mfg/work-orders/"+woID, nil, ""); err == nil {
+					if outs, ok := record(res)["outputs"].([]any); ok && len(outs) > 0 {
+						if out, ok := outs[0].(map[string]any); ok {
+							outputID = str(out, "id")
+						}
+					}
+				}
+			}
+		}
+
+		if outputID != "" {
+			p.run("quality-inspections", func() {
+				p.ensureBy("/api/mfg/quality-inspections", func(row obj) bool {
+					return str(row, "sourceType") == "production_output" && str(row, "sourceId") == outputID
+				}, obj{
+					"branchId":   m.branches[0],
+					"itemId":     m.items["PRD-001"],
+					"sourceType": "production_output",
+					"sourceId":   outputID,
+					"qty":        "20",
+					"notes":      "Uji aroma, segel pouch, dan berat bersih lulus",
+				})
+			})
+		}
+	}
 
 	// Subcontract order (MFG-08)
 	p.run("subcontract-orders", func() {

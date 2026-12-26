@@ -70,7 +70,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
   const activeSession = sessions.find((s) => s.id === sessionId);
 
   useEffect(() => {
-    if (!has(user, ["invoices_payments:create", "invoices_payments:post"])) return;
+    if (!has(user, ["pos:create", "pos:post"])) return;
     apiAll<Rec>("/parties?kind=customer&active=true").then(({ data }) => setCustomers(data.filter((row) => row.isCustomer === true))).catch(() => setCustomers([]));
     apiAll<Rec>("/bank-accounts").then(({ data }) => setBankAccounts(data.filter((row) => row.active !== false))).catch(() => setBankAccounts([]));
   }, [user]);
@@ -101,9 +101,9 @@ export function PosTerminalScreen({ path }: { path: string }) {
   const checkout = computePosCheckoutBalance(grandTotal, payments.map((p) => parseIdrAmount(p.amount) ?? "0"));
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const canCreate = has(user, ["invoices_payments:create", "invoices_payments:post"]);
-  const canPost = has(user, "invoices_payments:post");
-  const canVoid = has(user, ["invoices_payments:approve", "invoices_payments:cancel"]);
+  const canCreate = has(user, ["pos:create", "pos:post"]);
+  const canPost = has(user, "pos:post");
+  const canVoid = has(user, ["pos:approve", "pos:cancel"]);
 
   async function searchCatalog(event?: React.FormEvent) {
     event?.preventDefault();

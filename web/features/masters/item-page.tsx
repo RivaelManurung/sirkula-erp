@@ -85,6 +85,7 @@ export function ItemPage({ id }: { id: string }) {
       select("itemType", "Tipe", choices(itemTypes), { required: true, value: value("itemType") || "stock" }),
       select("categoryId", "Kategori", options(lists.categories)),
       select("baseUomId", "Satuan dasar", uomOptions, { required: true }),
+      check("isTemplate", "Barang template (induk varian)"),
       check("active", "Aktif", true),
       text("brand", "Merek"),
       text("manufacturer", "Pabrikan"),

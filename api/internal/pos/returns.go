@@ -38,7 +38,7 @@ type CreateReturnInput struct {
 // CreateReturn creates and posts a POS return referencing an original posted sale,
 // restoring stock and posting a reversal-style balanced journal (POS-06).
 func (s *Service) CreateReturn(ctx context.Context, actor *auth.Actor, originalSaleID string, in CreateReturnInput, meta system.AuditMeta) (*POSSale, error) {
-	if err := auth.AuthorizeAny(actor, []string{"invoices_payments:post", "invoices_payments:create"}, ""); err != nil {
+	if err := auth.AuthorizeAny(actor, []string{"pos:post", "pos:create"}, ""); err != nil {
 		return nil, err
 	}
 	if len(in.Lines) == 0 {
@@ -516,14 +516,14 @@ func (s *Service) CreateReturn(ctx context.Context, actor *auth.Actor, originalS
 }
 
 // VoidSale voids a posted POS sale or return. Requires a non-empty reason AND
-// supervisor permission (invoices_payments:approve or invoices_payments:cancel) (POS-06).
+// supervisor permission (pos:approve or pos:cancel) (POS-06).
 func (s *Service) VoidSale(ctx context.Context, actor *auth.Actor, saleID string, version int, reason string, meta system.AuditMeta) (*POSSale, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return nil, shared.BadRequest("Alasan void transaksi POS wajib diisi.")
 	}
-	if err := auth.AuthorizeAny(actor, []string{"invoices_payments:approve", "invoices_payments:cancel"}, ""); err != nil {
-		return nil, shared.Forbidden("Void transaksi POS memerlukan izin supervisor (invoices_payments:approve atau invoices_payments:cancel).")
+	if err := auth.AuthorizeAny(actor, []string{"pos:approve", "pos:cancel"}, ""); err != nil {
+		return nil, shared.Forbidden("Void transaksi POS memerlukan izin supervisor (pos:approve atau pos:cancel).")
 	}
 
 	tx, err := s.pool.Begin(ctx)

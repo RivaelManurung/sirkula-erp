@@ -79,6 +79,7 @@ type Item struct {
 	WarrantyDays     *int          `json:"warrantyDays"`
 	TaxCategory      *string       `json:"taxCategory"`
 	MinShelfLifeDays int           `json:"minShelfLifeDays"`
+	IsTemplate       bool          `json:"isTemplate"`
 	Active           bool          `json:"active"`
 	UOMs             []ItemUOM     `json:"uoms,omitempty"`
 	Barcodes         []ItemBarcode `json:"barcodes,omitempty"`
@@ -410,6 +411,7 @@ type CreateItemInput struct {
 	WarrantyDays     *int    `json:"warrantyDays"`
 	TaxCategory      *string `json:"taxCategory"`
 	MinShelfLifeDays int     `json:"minShelfLifeDays"`
+	IsTemplate       bool    `json:"isTemplate"`
 	Active           *bool   `json:"active"`
 }
 
@@ -432,6 +434,7 @@ type UpdateItemInput struct {
 	WarrantyDays     *int    `json:"warrantyDays"`
 	TaxCategory      *string `json:"taxCategory"`
 	MinShelfLifeDays *int    `json:"minShelfLifeDays"`
+	IsTemplate       *bool   `json:"isTemplate"`
 	Active           *bool   `json:"active"`
 }
 
@@ -449,7 +452,7 @@ const itemSelectCols = `
 	id, sku, name, category_id, item_type, base_uom_id, purchase_uom_id, sales_uom_id,
 	has_batch, has_serial, has_expiry, brand, manufacturer, part_number, weight::text,
 	shelf_life_days, lead_time_days, warranty_days, tax_category, min_shelf_life_days,
-	active, created_at, updated_at
+	is_template, active, created_at, updated_at
 `
 
 func scanItem(row pgx.Row) (Item, error) {
@@ -458,7 +461,7 @@ func scanItem(row pgx.Row) (Item, error) {
 		&it.ID, &it.SKU, &it.Name, &it.CategoryID, &it.ItemType, &it.BaseUOMID, &it.PurchaseUOMID, &it.SalesUOMID,
 		&it.HasBatch, &it.HasSerial, &it.HasExpiry, &it.Brand, &it.Manufacturer, &it.PartNumber, &it.Weight,
 		&it.ShelfLifeDays, &it.LeadTimeDays, &it.WarrantyDays, &it.TaxCategory, &it.MinShelfLifeDays,
-		&it.Active, &it.CreatedAt, &it.UpdatedAt,
+		&it.IsTemplate, &it.Active, &it.CreatedAt, &it.UpdatedAt,
 	)
 	return it, err
 }
@@ -659,16 +662,16 @@ func (s *Service) CreateItem(ctx context.Context, actor *auth.Actor, in CreateIt
 		INSERT INTO item (
 			id, sku, name, category_id, item_type, base_uom_id, purchase_uom_id, sales_uom_id,
 			has_batch, has_serial, has_expiry, brand, manufacturer, part_number, weight,
-			shelf_life_days, lead_time_days, warranty_days, tax_category, min_shelf_life_days, active
+			shelf_life_days, lead_time_days, warranty_days, tax_category, min_shelf_life_days, is_template, active
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8,
 			$9, $10, $11, $12, $13, $14, $15::numeric,
-			$16, $17, $18, $19, $20, $21
+			$16, $17, $18, $19, $20, $21, $22
 		)
 		RETURNING `+itemSelectCols,
 		shared.NewID("itm"), sku, name, trimPtr(in.CategoryID), itemType, baseUOMID, trimPtr(in.PurchaseUOMID), trimPtr(in.SalesUOMID),
 		in.HasBatch, in.HasSerial, in.HasExpiry, trimPtr(in.Brand), trimPtr(in.Manufacturer), trimPtr(in.PartNumber), weightStr,
-		in.ShelfLifeDays, in.LeadTimeDays, in.WarrantyDays, trimPtr(in.TaxCategory), in.MinShelfLifeDays, active,
+		in.ShelfLifeDays, in.LeadTimeDays, in.WarrantyDays, trimPtr(in.TaxCategory), in.MinShelfLifeDays, in.IsTemplate, active,
 	))
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -817,9 +820,23 @@ func (s *Service) UpdateItem(ctx context.Context, actor *auth.Actor, id string, 
 	if in.MinShelfLifeDays != nil {
 		minShelfLife = *in.MinShelfLifeDays
 	}
+	isTemplate := before.IsTemplate
+	if in.IsTemplate != nil {
+		isTemplate = *in.IsTemplate
+	}
 	active := before.Active
 	if in.Active != nil {
 		active = *in.Active
+	}
+
+	if before.IsTemplate && !isTemplate {
+		var hasVariants bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM item WHERE parent_item_id = $1)`, id).Scan(&hasVariants); err != nil {
+			return nil, shared.Internal("Gagal memeriksa varian barang.", err)
+		}
+		if hasVariants {
+			return nil, shared.Conflict("Barang template sudah memiliki varian; status template tidak dapat dimatikan.")
+		}
 	}
 
 	if err := validateItemTrackingTx(ctx, tx, itemType, baseUOMID, hasBatch, hasSerial, hasExpiry); err != nil {
@@ -848,14 +865,14 @@ func (s *Service) UpdateItem(ctx context.Context, actor *auth.Actor, id string, 
 		    purchase_uom_id = $6, sales_uom_id = $7, has_batch = $8, has_serial = $9, has_expiry = $10,
 		    brand = $11, manufacturer = $12, part_number = $13, weight = $14::numeric,
 		    shelf_life_days = $15, lead_time_days = $16, warranty_days = $17,
-		    tax_category = $18, min_shelf_life_days = $19, active = $20, updated_at = now()
+		    tax_category = $18, min_shelf_life_days = $19, is_template = $20, active = $21, updated_at = now()
 		WHERE id = $1
 		RETURNING `+itemSelectCols,
 		id, name, categoryID, itemType, baseUOMID,
 		purchaseUOMID, salesUOMID, hasBatch, hasSerial, hasExpiry,
 		brand, manufacturer, partNumber, weight,
 		shelfLife, leadTime, warranty,
-		taxCategory, minShelfLife, active,
+		taxCategory, minShelfLife, isTemplate, active,
 	))
 	if err != nil {
 		if isForeignKeyViolation(err) {

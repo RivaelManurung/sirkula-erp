@@ -251,7 +251,7 @@ func (s *Service) SearchCatalog(ctx context.Context, actor *auth.Actor, q, barco
 
 // ListSales lists POS sales and returns accessible to the actor.
 func (s *Service) ListSales(ctx context.Context, actor *auth.Actor, f SaleFilter) ([]POSSale, error) {
-	if err := auth.Authorize(actor, "invoices_payments:view", f.BranchID); err != nil {
+	if err := auth.Authorize(actor, "pos:view", f.BranchID); err != nil {
 		return nil, err
 	}
 	if f.Limit <= 0 || f.Limit > 200 {
@@ -340,7 +340,7 @@ func (s *Service) ListSales(ctx context.Context, actor *auth.Actor, f SaleFilter
 
 // GetSale loads a single POS sale or return with its lines and payments.
 func (s *Service) GetSale(ctx context.Context, actor *auth.Actor, id string) (*POSSale, error) {
-	if err := auth.Authorize(actor, "invoices_payments:view", ""); err != nil {
+	if err := auth.Authorize(actor, "pos:view", ""); err != nil {
 		return nil, err
 	}
 	var sale POSSale
@@ -440,7 +440,7 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 	if len(in.Lines) == 0 {
 		return nil, shared.BadRequest("Minimal harus ada satu baris barang.")
 	}
-	if err := auth.Authorize(actor, "invoices_payments:create", in.BranchID); err != nil {
+	if err := auth.Authorize(actor, "pos:create", in.BranchID); err != nil {
 		return nil, err
 	}
 	if !actor.HasBranch(in.BranchID) {
@@ -746,7 +746,7 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 // - posts balanced journal entry (Cash/Bank + MDR + COGS / Revenue + Tax + Inventory)
 // - updates session expected_cash for net cash payments (POS-04).
 func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string, version int, idempotencyKey string, meta system.AuditMeta) (*POSSale, error) {
-	if err := auth.Authorize(actor, "invoices_payments:post", ""); err != nil {
+	if err := auth.Authorize(actor, "pos:post", ""); err != nil {
 		return nil, err
 	}
 	tx, err := s.pool.Begin(ctx)

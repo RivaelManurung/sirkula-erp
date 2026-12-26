@@ -92,7 +92,7 @@ type CloseSessionInput struct {
 
 // ListSessions lists POS sessions accessible to the actor.
 func (s *Service) ListSessions(ctx context.Context, actor *auth.Actor, f SessionFilter) ([]POSSession, error) {
-	if err := auth.Authorize(actor, "invoices_payments:view", f.BranchID); err != nil {
+	if err := auth.Authorize(actor, "pos:view", f.BranchID); err != nil {
 		return nil, err
 	}
 	if f.Limit <= 0 || f.Limit > 200 {
@@ -163,7 +163,7 @@ func (s *Service) ListSessions(ctx context.Context, actor *auth.Actor, f Session
 
 // GetSession returns a single POS session along with its cash movements.
 func (s *Service) GetSession(ctx context.Context, actor *auth.Actor, id string) (*POSSession, error) {
-	if err := auth.Authorize(actor, "invoices_payments:view", ""); err != nil {
+	if err := auth.Authorize(actor, "pos:view", ""); err != nil {
 		return nil, err
 	}
 	var sess POSSession
@@ -228,7 +228,7 @@ func (s *Service) OpenSession(ctx context.Context, actor *auth.Actor, in OpenSes
 	if in.BranchID == "" || in.WarehouseID == "" || in.CashAccountID == "" {
 		return nil, shared.BadRequest("Cabang, gudang, dan akun kas wajib diisi.")
 	}
-	if err := auth.Authorize(actor, "invoices_payments:create", in.BranchID); err != nil {
+	if err := auth.Authorize(actor, "pos:create", in.BranchID); err != nil {
 		return nil, err
 	}
 	if !actor.HasBranch(in.BranchID) {
@@ -328,7 +328,7 @@ func (s *Service) AddCashMovement(ctx context.Context, actor *auth.Actor, sessio
 	if !amount.IsPositive() {
 		return nil, shared.BadRequest("Jumlah pergerakan kas harus lebih dari 0.")
 	}
-	if err := auth.AuthorizeAny(actor, []string{"invoices_payments:create", "invoices_payments:post"}, ""); err != nil {
+	if err := auth.AuthorizeAny(actor, []string{"pos:create", "pos:post"}, ""); err != nil {
 		return nil, err
 	}
 
@@ -445,7 +445,7 @@ func (s *Service) AddCashMovement(ctx context.Context, actor *auth.Actor, sessio
 // CloseSession closes an open POS session, computes expected cash and variance,
 // and posts a balanced variance journal if variance != 0 (POS-01, POS-07).
 func (s *Service) CloseSession(ctx context.Context, actor *auth.Actor, sessionID string, in CloseSessionInput, meta system.AuditMeta) (*POSSession, error) {
-	if err := auth.AuthorizeAny(actor, []string{"invoices_payments:post", "invoices_payments:create"}, ""); err != nil {
+	if err := auth.AuthorizeAny(actor, []string{"pos:post", "pos:create"}, ""); err != nil {
 		return nil, err
 	}
 	countedCash, err := shared.ParseMoney(in.CountedCash)

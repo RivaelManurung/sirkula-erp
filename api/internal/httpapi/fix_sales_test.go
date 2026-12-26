@@ -24,7 +24,7 @@ func TestFixSales(t *testing.T) {
 	defer db.Close(ctx)
 
 	users := []*http.Cookie{admin}
-	for i, role := range []string{"role-gudang", "role-pembelian", "role-finance", "role-pemilik", "role-manajer_penjualan", "role-sales"} {
+	for i, role := range []string{"role-gudang", "role-pembelian", "role-finance", "role-pemilik", "role-manajer_penjualan", "role-sales", "role-kasir"} {
 		users = append(users, testCreateUser(t, env, admin, "u"+role, "fx"+string(rune('a'+i))+"@sirkula.local", "PassAman123!", []string{role}, []string{"branch-jkt", "branch-sby"}))
 	}
 	sbyOnly := testCreateUser(t, env, admin, "Mgr SBY", "fx-sby@sirkula.local", "PassAman123!", []string{"role-manajer_penjualan", "role-gudang"}, []string{"branch-sby"})

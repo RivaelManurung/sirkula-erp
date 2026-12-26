@@ -177,6 +177,11 @@ func (s *Service) loadGRTx(ctx context.Context, tx pgx.Tx, id string) (*GoodsRec
 		}
 		g.Lines[i].Allocations = allocs
 	}
+	computeGRBillStatus(g)
+	return g, nil
+}
+
+func computeGRBillStatus(g *GoodsReceipt) {
 	// Bill status derived from receipt lines: billed base qty vs base qty.
 	billedAll, billedAny, hasAny := true, false, false
 	for _, l := range g.Lines {
@@ -200,7 +205,41 @@ func (s *Service) loadGRTx(ctx context.Context, tx pgx.Tx, id string) (*GoodsRec
 	default:
 		g.BillStatus = "sebagian"
 	}
-	return g, nil
+}
+
+// fillGRBillStatuses mengisi status tagih untuk daftar, dengan rumus yang sama dengan halaman rincian.
+func (s *Service) fillGRBillStatuses(ctx context.Context, receipts []GoodsReceipt) error {
+	ids := make([]string, len(receipts))
+	for i := range receipts {
+		ids[i] = receipts[i].ID
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT receipt_id, base_qty::text, qty_billed::text
+		FROM goods_receipt_line WHERE receipt_id = ANY($1)
+	`, ids)
+	if err != nil {
+		return shared.Internal("Gagal membaca baris penerimaan.", err)
+	}
+	defer rows.Close()
+	lines := map[string][]GRLine{}
+	for rows.Next() {
+		var id string
+		var l GRLine
+		if err := rows.Scan(&id, &l.BaseQty, &l.QtyBilled); err != nil {
+			return shared.Internal("Gagal memindai baris penerimaan.", err)
+		}
+		lines[id] = append(lines[id], l)
+	}
+	if err := rows.Err(); err != nil {
+		return shared.Internal("Gagal membaca baris penerimaan.", err)
+	}
+	for i := range receipts {
+		g := &receipts[i]
+		g.Lines = lines[g.ID]
+		computeGRBillStatus(g)
+		g.Lines = nil // daftar tidak mengirim baris
+	}
+	return nil
 }
 
 func loadGRAllocsTx(ctx context.Context, tx pgx.Tx, lineID string) ([]inventory.StockAllocation, error) {
@@ -290,7 +329,13 @@ func (s *Service) ListGoodsReceipts(ctx context.Context, actor *auth.Actor, bran
 			out = append(out, g)
 		}
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, shared.Internal("Gagal membaca penerimaan barang.", err)
+	}
+	if err := s.fillGRBillStatuses(ctx, out); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 func (s *Service) GetGoodsReceipt(ctx context.Context, actor *auth.Actor, id string) (*GoodsReceipt, error) {

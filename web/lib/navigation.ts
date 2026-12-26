@@ -84,8 +84,8 @@ export const salesScreens: Screen[] = [
   { path: "/sales/settings", title: "Pengaturan Penjualan", description: "Kontrol urutan dokumen, limit kredit, batas diskon, dan penjaga harga.", feature: "SAL-04, 23, 27", icon: Settings2, permissions: ["sales_orders:view", "admin_settings:view"] },
   { path: "/sales/promos", title: "Aturan Promo", description: "Diskon persen, diskon nominal, gratis barang, prioritas, dan penggabungan.", feature: "SAL-13", icon: Tag, permissions: ["sales_orders:view", "price_lists:view"] },
   { path: "/sales/collections", title: "Penagihan Piutang", description: "Faktur lewat jatuh tempo, pengingat bertahap, dan janji bayar.", feature: "SAL-19", icon: ReceiptText, permissions: ["invoices_payments:view", "financial_reports:view"] },
-  { path: "/pos/sessions", title: "Sesi Kasir (POS)", description: "Buka/tutup sesi kasir, kas masuk/keluar, dan selisih hitung fisik.", feature: "POS-01, 07", icon: Wallet, permissions: ["invoices_payments:view"] },
-  { path: "/pos/terminal", title: "Kasir (POS)", description: "Layar jual cepat, pembayaran campuran, struk termal, retur, dan void.", feature: "POS-02–06", icon: ShoppingBag, permissions: ["invoices_payments:view"] },
+  { path: "/pos/sessions", title: "Sesi Kasir (POS)", description: "Buka/tutup sesi kasir, kas masuk/keluar, dan selisih hitung fisik.", feature: "POS-01, 07", icon: Wallet, permissions: ["pos:view"] },
+  { path: "/pos/terminal", title: "Kasir (POS)", description: "Layar jual cepat, pembayaran campuran, struk termal, retur, dan void.", feature: "POS-02–06", icon: ShoppingBag, permissions: ["pos:view"] },
   { path: "/sales/drop-ships", title: "Drop-Ship", description: "Pemasok kirim langsung ke pelanggan tanpa mutasi stok.", feature: "SAL-15", icon: Truck, permissions: ["sales_orders:view", "purchase_orders:view"] },
   { path: "/sales/marketplace-settlements", title: "Settlement Marketplace", description: "Cocokkan dana cair, potongan, dan faktur marketplace.", feature: "SAL-20", icon: Store, permissions: ["invoices_payments:view", "sales_orders:view"] },
 ];

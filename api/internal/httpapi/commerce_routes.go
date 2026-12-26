@@ -1096,7 +1096,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	// =========================================================================
 	prot.GET("/pos/catalog", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:view", "items:view") {
+		if !requireAnyPerm(c, actor, "pos:view", "items:view") {
 			return
 		}
 		data, err := posSvc.SearchCatalog(c.Request.Context(), actor, c.Query("q"), c.Query("barcode"), c.Query("branchId"), c.Query("warehouseId"))
@@ -1109,7 +1109,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 
 	prot.GET("/pos/sessions", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:view") {
+		if !requireAnyPerm(c, actor, "pos:view") {
 			return
 		}
 		data, err := posSvc.ListSessions(c.Request.Context(), actor, pos.SessionFilter{
@@ -1124,7 +1124,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.GET("/pos/sessions/:id", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:view") {
+		if !requireAnyPerm(c, actor, "pos:view") {
 			return
 		}
 		data, err := posSvc.GetSession(c.Request.Context(), actor, c.Param("id"))
@@ -1136,7 +1136,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.POST("/pos/sessions", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:create", "invoices_payments:post") {
+		if !requireAnyPerm(c, actor, "pos:create", "pos:post") {
 			return
 		}
 		var in pos.OpenSessionInput
@@ -1153,7 +1153,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.POST("/pos/sessions/:id/cash-movement", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:create", "invoices_payments:post") {
+		if !requireAnyPerm(c, actor, "pos:create", "pos:post") {
 			return
 		}
 		var in pos.AddCashMovementInput
@@ -1170,7 +1170,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.POST("/pos/sessions/:id/close", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:post") {
+		if !requireAnyPerm(c, actor, "pos:post") {
 			return
 		}
 		var in pos.CloseSessionInput
@@ -1188,7 +1188,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 
 	prot.GET("/pos/sales", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:view") {
+		if !requireAnyPerm(c, actor, "pos:view") {
 			return
 		}
 		data, err := posSvc.ListSales(c.Request.Context(), actor, pos.SaleFilter{
@@ -1205,7 +1205,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.GET("/pos/sales/:id", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:view") {
+		if !requireAnyPerm(c, actor, "pos:view") {
 			return
 		}
 		data, err := posSvc.GetSale(c.Request.Context(), actor, c.Param("id"))
@@ -1217,7 +1217,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.POST("/pos/sales", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:create", "invoices_payments:post") {
+		if !requireAnyPerm(c, actor, "pos:create", "pos:post") {
 			return
 		}
 		var in pos.CreateSaleInput
@@ -1234,7 +1234,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.POST("/pos/sales/:id/post", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:post") {
+		if !requireAnyPerm(c, actor, "pos:post") {
 			return
 		}
 		var body struct {
@@ -1250,7 +1250,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.POST("/pos/sales/:id/return", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:create", "invoices_payments:post") {
+		if !requireAnyPerm(c, actor, "pos:create", "pos:post") {
 			return
 		}
 		var in pos.CreateReturnInput
@@ -1267,7 +1267,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.POST("/pos/sales/:id/void", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:approve", "invoices_payments:cancel") {
+		if !requireAnyPerm(c, actor, "pos:approve", "pos:cancel") {
 			return
 		}
 		var body struct {
@@ -1287,7 +1287,7 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 	})
 	prot.GET("/pos/sales/:id/receipt", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "invoices_payments:view") {
+		if !requireAnyPerm(c, actor, "pos:view") {
 			return
 		}
 		htmlStr, err := posSvc.PrintReceiptHTML(c.Request.Context(), actor, c.Param("id"), c.DefaultQuery("width", "80mm"))

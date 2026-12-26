@@ -401,9 +401,8 @@ func seedSales(t team, m masters) {
 	}
 
 	// POS sessions & sales (POS-01..07)
-	// Note: role-kasir lacks invoices_payments:view/create on current API; finance posts the demo POS session.
-	t.finance.run("pos", func() {
-		sess := t.finance.document("/api/pos/sessions", "pos-sess-1", "notes", obj{
+	t.cashier.run("pos", func() {
+		sess := t.cashier.document("/api/pos/sessions", "pos-sess-1", "notes", obj{
 			"branchId":      m.branches[0],
 			"warehouseId":   m.warehouses[m.branches[0]],
 			"cashAccountId": m.accounts["1-1100"],
@@ -412,7 +411,7 @@ func seedSales(t team, m masters) {
 		})
 		sessID := str(sess, "id")
 		if sessID != "" {
-			sale := t.finance.document("/api/pos/sales", "pos-sale-1", "notes", obj{
+			sale := t.cashier.document("/api/pos/sales", "pos-sale-1", "notes", obj{
 				"sessionId":   sessID,
 				"branchId":    m.branches[0],
 				"warehouseId": m.warehouses[m.branches[0]],
@@ -426,7 +425,7 @@ func seedSales(t team, m masters) {
 				},
 				"notes": "Transaksi tunai kasir pagi",
 			})
-			t.finance.transition("/api/pos/sales", sale, "draft", "post")
+			t.cashier.transition("/api/pos/sales", sale, "draft", "post")
 		}
 	})
 }

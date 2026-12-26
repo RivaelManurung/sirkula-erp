@@ -29,6 +29,7 @@ func TestFixFlowPurchasing(t *testing.T) {
 	fin := user("ff.fin", "role-finance")
 	buyer := user("ff.buyer", "role-pembelian")
 	gudang := user("ff.gudang", "role-gudang")
+	kasir := user("ff.kasir", "role-kasir")
 
 	const br, wh = "branch-jkt", "wh-jkt-utama"
 	today := time.Now().UTC().Format("2006-01-02")
@@ -68,6 +69,30 @@ func TestFixFlowPurchasing(t *testing.T) {
 	gr := testPostCreated(t, env, "/api/goods-receipts", head(map[string]any{"vendorId": vendor, "poId": po["id"], "warehouseId": wh,
 		"lines": []map[string]any{{"poLineId": poLine, "qtyReceived": "10"}}}), gudang)
 	gr = post("/api/goods-receipts", gr, gudang)
+
+	// Daftar harus membawa status turunan yang sama dengan halaman rincian.
+	listed := func(url, id, field, want string) {
+		t.Helper()
+		rec := doCoreReq(t, env.router, http.MethodGet, url, nil, admin, nil)
+		var body struct {
+			Data []map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: %d %s", url, rec.Code, rec.Body.String())
+		}
+		for _, d := range body.Data {
+			if d["id"] == id {
+				if d[field] != want {
+					t.Errorf("%s: %s mau %q, dapat %v", url, field, want, d[field])
+				}
+				return
+			}
+		}
+		t.Errorf("%s: dokumen %s tidak ada di daftar", url, id)
+	}
+	listed("/api/purchase-orders", po["id"].(string), "receiveStatus", "penuh")
+	listed("/api/purchase-orders", po["id"].(string), "billStatus", "belum")
+	listed("/api/goods-receipts", gr["id"].(string), "billStatus", "belum")
 	prefix(gr, "GR")
 
 	t.Run("TagihanDraftBelumDibayar", func(t *testing.T) {
@@ -133,16 +158,16 @@ func TestFixFlowPurchasing(t *testing.T) {
 		if err := pool.QueryRow(ctx, `SELECT id FROM account WHERE account_type='cash' AND NOT is_group ORDER BY code LIMIT 1`).Scan(&cash); err != nil {
 			t.Fatal(err)
 		}
-		session := testPostCreated(t, env, "/api/pos/sessions", map[string]any{"branchId": br, "warehouseId": wh, "cashAccountId": cash, "openingFloat": "0.00"}, fin)
+		session := testPostCreated(t, env, "/api/pos/sessions", map[string]any{"branchId": br, "warehouseId": wh, "cashAccountId": cash, "openingFloat": "0.00"}, kasir)
 		sale := testPostCreated(t, env, "/api/pos/sales", head(map[string]any{"sessionId": session["id"], "warehouseId": wh,
 			"lines":    []map[string]any{{"itemId": item, "uomId": "uom-pcs", "qty": "1", "unitPrice": "12000"}},
-			"payments": []map[string]any{{"method": "cash", "amount": "15000.00"}}}), fin)
-		posted := doCoreReq(t, env.router, http.MethodPost, "/api/pos/sales/"+sale["id"].(string)+"/post", map[string]any{"version": testInt(t, sale, "version")}, fin,
+			"payments": []map[string]any{{"method": "cash", "amount": "15000.00"}}}), kasir)
+		posted := doCoreReq(t, env.router, http.MethodPost, "/api/pos/sales/"+sale["id"].(string)+"/post", map[string]any{"version": testInt(t, sale, "version")}, kasir,
 			map[string]string{"Idempotency-Key": "ff-pos-post"})
 		if posted.Code != http.StatusOK {
 			t.Fatalf("posting struk: %d %s", posted.Code, posted.Body.String())
 		}
-		rec := doCoreReq(t, env.router, http.MethodGet, "/api/pos/sales/"+sale["id"].(string)+"/receipt", nil, fin, nil)
+		rec := doCoreReq(t, env.router, http.MethodGet, "/api/pos/sales/"+sale["id"].(string)+"/receipt", nil, kasir, nil)
 		body := rec.Body.String()
 		for _, want := range []string{"1 PCS x 12.000<", "Bayar (Tunai)", ">15.000<", "Kembali</td><td class=\"r\">3.000<", "Jenis: Penjualan"} {
 			if !strings.Contains(body, want) {

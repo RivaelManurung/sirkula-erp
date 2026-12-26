@@ -387,19 +387,26 @@ func runMasterInvariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCh
 	}
 	add("INV-T15", badT15, "Selisih jumlah seri di gudang vs stock_balance")
 
-	// INV-T16: Open item targets do not flip sign (receivable/payable remaining >= 0).
+	// INV-T16: Open item targets do not flip sign.
+	// Invoices, bills, advances, and debit notes stay >= 0; credit notes (direction='credit')
+	// naturally carry a negative balance (reducing AR) until allocated/refunded, so they stay <= 0.
 	var badT16 int
 	if err := pool.QueryRow(ctx, `
 		SELECT count(*) FROM (
-			SELECT target_type, target_id, kind, sum(amount) AS rem
-			FROM open_item_entry
-			GROUP BY target_type, target_id, kind
-			HAVING sum(amount) < 0
+			SELECT o.target_type, o.target_id, o.kind, sum(o.amount) AS rem,
+			       COALESCE(cn.direction, '') AS cn_dir
+			FROM open_item_entry o
+			LEFT JOIN credit_note cn ON o.target_type = 'credit_note' AND cn.id = o.target_id
+			GROUP BY o.target_type, o.target_id, o.kind, cn.direction
+			HAVING CASE
+				WHEN o.target_type = 'credit_note' AND COALESCE(cn.direction, '') = 'credit' THEN sum(o.amount) > 0
+				ELSE sum(o.amount) < 0
+			END
 		) t
 	`).Scan(&badT16); err != nil {
 		return nil, false, err
 	}
-	add("INV-T16", badT16, "Sisa open item berbalik tanda (negatif)")
+	add("INV-T16", badT16, "Sisa open item berbalik tanda")
 
 	// INV-T07 (F2): Saldo akun piutang/utang/uang muka = jumlah open_item_entry; saldo GRNI = penerimaan belum ditagih.
 	var hasPurchasing bool

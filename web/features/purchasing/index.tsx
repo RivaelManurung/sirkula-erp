@@ -28,9 +28,14 @@ const matchStatus = statusColumn("matchStatus", "Cocok 3 arah", { cocok: "Cocok"
 
 const base = (route: string) => `/purchasing/${route}`;
 
+const itemNames: Record<string, string> = {
+  requests: "permintaan", orders: "pesanan", receipts: "penerimaan", bills: "tagihan", payments: "pembayaran",
+  returns: "retur", "debit-notes": "nota koreksi", "transfer-requests": "permintaan transfer", "cash-transfers": "transfer kas",
+};
+
 function listConfig(route: string, endpoint: string, columns: Pair[], extra: Partial<ListConfig> = {}): ListConfig {
   return {
-    endpoint, item: route, columns, paged: true,
+    endpoint, item: itemNames[route] ?? route, columns, paged: true,
     createHref: `${base(route)}/new`, detailHref: (row) => `${base(route)}/${encodeURIComponent(row.id)}`, ...extra,
   };
 }

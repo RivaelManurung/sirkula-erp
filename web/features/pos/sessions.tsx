@@ -50,8 +50,8 @@ export function PosSessionsScreen({ path }: { path: string }) {
   }, [revision]);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const canCreate = has(user, ["invoices_payments:create", "invoices_payments:post"]);
-  const canPost = has(user, "invoices_payments:post");
+  const canCreate = has(user, ["pos:create", "pos:post"]);
+  const canPost = has(user, "pos:post");
 
   return <>
     <PageHeader title={screen.title}>

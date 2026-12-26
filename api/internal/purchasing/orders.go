@@ -722,6 +722,41 @@ func computePODerived(p *PurchaseOrder) {
 	}
 }
 
+// fillPOStatuses mengisi status terima dan tagih untuk daftar, dengan rumus yang sama dengan halaman rincian.
+func (s *Service) fillPOStatuses(ctx context.Context, orders []PurchaseOrder) error {
+	ids := make([]string, len(orders))
+	for i := range orders {
+		ids[i] = orders[i].ID
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT po_id, qty::text, conversion_factor::text, qty_received::text, qty_billed::text
+		FROM purchase_order_line WHERE po_id = ANY($1)
+	`, ids)
+	if err != nil {
+		return shared.Internal("Gagal membaca baris PO.", err)
+	}
+	defer rows.Close()
+	lines := map[string][]POLine{}
+	for rows.Next() {
+		var id string
+		var l POLine
+		if err := rows.Scan(&id, &l.Qty, &l.ConversionFactor, &l.QtyReceived, &l.QtyBilled); err != nil {
+			return shared.Internal("Gagal memindai baris PO.", err)
+		}
+		lines[id] = append(lines[id], l)
+	}
+	if err := rows.Err(); err != nil {
+		return shared.Internal("Gagal membaca baris PO.", err)
+	}
+	for i := range orders {
+		p := &orders[i]
+		p.Lines = lines[p.ID]
+		computePODerived(p)
+		p.Lines = nil // daftar tidak mengirim baris
+	}
+	return nil
+}
+
 func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, branchID, vendorID, status, q string, limit, offset int) ([]PurchaseOrder, int, error) {
 	if err := auth.Authorize(actor, "purchase_orders:view", branchID); err != nil {
 		return nil, 0, err
@@ -759,7 +794,13 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 			out = append(out, p)
 		}
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, shared.Internal("Gagal membaca PO.", err)
+	}
+	if err := s.fillPOStatuses(ctx, out); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 func (s *Service) GetPurchaseOrder(ctx context.Context, actor *auth.Actor, id string) (*PurchaseOrder, error) {
