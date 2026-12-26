@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { formatDecimal, idrInputError, idrInputHint, parseIdrAmount } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
+import { Select } from "@/components/select";
+import { DateInput } from "@/components/date-input";
 
 export type Field = {
   name: string;
@@ -167,21 +169,14 @@ export function FormFields({ fields, onChange }: { fields: Field[]; onChange?: (
       <span>{label}{required && " *"}</span>
       {kind === "textarea" ? <textarea name={name} defaultValue={text} required={required} rows={3} />
         : kind === "check" ? <input name={name} type="checkbox" defaultChecked={value === true} />
-        : kind === "select" ? <select name={name} required={required} defaultValue={text}>
+        : kind === "select" ? <Select name={name} required={required} defaultValue={text}>
           <option value="">Pilih {label.toLocaleLowerCase("id")}</option>
           {options?.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
-        </select> : <input name={name} type={kind === "integer" ? "number" : kind ?? "text"}
+        </Select> : kind === "date" ? <DateInput name={name} required={required} defaultValue={text} />
+        : <input name={name} type={kind === "integer" ? "number" : kind ?? "text"}
           min={min} max={max}
           autoComplete={kind === "password" ? "new-password" : undefined}
-          defaultValue={text} required={required} onKeyDown={(event) => {
-            if (kind === "date" && event.key.toLowerCase() === "t" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-              event.preventDefault();
-              const today = new Date();
-              today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
-              event.currentTarget.value = today.toISOString().slice(0, 10);
-              onChange?.();
-            }
-          }} />}
+          defaultValue={text} required={required} />}
       {hint && <span className="form-note">{hint}</span>}
     </label>;
   })}</>;

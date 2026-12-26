@@ -11,6 +11,9 @@ import { FilterBar, type Filter } from "./filter-bar";
 import { PageHeader } from "./page-header";
 import { StructuredValue } from "./structured-value";
 import { DataTable, EmptyState, type Column } from "./table";
+import { Select } from "@/components/select";
+import { completeRows } from "@/lib/row-names";
+import { useSession } from "@/components/session";
 
 export type Row = { id: string; [key: string]: unknown };
 export type Pair = { key: string; label: string; numeric?: boolean; render?: (row: Row) => ReactNode };
@@ -60,7 +63,8 @@ export function display(value: unknown): ReactNode {
 }
 
 export function labelOf(row: Row) {
-  return str(row, "name") || str(row, "number") || str(row, "code") || str(row, "docType") || row.id;
+  // ID database tidak pernah ditampilkan ke pengguna.
+  return str(row, "name") || str(row, "number") || str(row, "code") || str(row, "serialNo") || str(row, "batchNo") || str(row, "itemName") || str(row, "docType") || "Rincian";
 }
 
 function readData(result: unknown, single?: boolean): { rows: Row[]; total?: number } {
@@ -71,7 +75,7 @@ function readData(result: unknown, single?: boolean): { rows: Row[]; total?: num
   throw new Error("Format data yang diterima tidak sesuai.");
 }
 
-const pageSize = 50;
+const pageSizes = [20, 50, 100];
 const collator = new Intl.Collator("id", { numeric: true, sensitivity: "base" });
 
 export function ResourceList({ screen, config }: { screen: Screen; config: ListConfig }) {
@@ -82,6 +86,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const sort = params.get("urut") ?? "";
   const compact = params.get("tampilan") === "ringkas";
   const rawOffset = params.get("offset") ?? "";
+  const pageSize = pageSizes.find((size) => String(size) === params.get("per")) ?? pageSizes[0];
+  const user = useSession();
   const offset = /^\d{1,8}$/.test(rawOffset) ? Math.floor(parseInt(rawOffset, 10) / pageSize) * pageSize : 0;
   const query = new URLSearchParams();
   if (config.paged) {
@@ -122,6 +128,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         const result = await api<unknown>(endpoint, { signal: controller.signal });
         const current = configRef.current;
         const data = current.read ? current.read(result) : readData(result, current.single);
+        data.rows = await completeRows(data.rows, user.branches);
         if (!controller.signal.aborted) setLoaded({ endpoint, revision, ...data });
       } catch (error) {
         if (!controller.signal.aborted) setLoaded({ endpoint, revision, rows: [], error: error as Error });
@@ -224,10 +231,10 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   return <>
     <PageHeader title={screen.title}>
       {!config.single && <label className="view-picker button outline"><List />
-        <select aria-label="Tampilan daftar" value={compact ? "ringkas" : ""}
+        <Select aria-label="Tampilan daftar" value={compact ? "ringkas" : ""}
           onChange={(event) => update({ tampilan: event.target.value })}>
           <option value="">Daftar</option><option value="ringkas">Ringkas</option>
-        </select>
+        </Select>
       </label>}
       <button className="button icon-button" aria-label="Segarkan" title="Segarkan" onClick={refresh}><RefreshCw /></button>
       {config.headerAction?.(query)}
@@ -252,8 +259,9 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       : current.error ? <EmptyState icon={CircleAlert} title={denied ? "Akses ditolak" : "Data gagal dimuat"}
         description={current.error.message} action={!denied && <button className="button" onClick={refresh}>Coba lagi</button>} />
       : rows.length ? <DataTable rows={rows} columns={columns} title={screen.title} compact={compact}
-        total={config.paged ? current.total : undefined} offset={offset} pageSize={pageSize}
-        onPage={(next) => update({ offset: next ? String(next) : "" }, false)} />
+        total={config.paged ? current.total : undefined} offset={config.paged ? offset : undefined} pageSize={config.paged ? pageSize : undefined}
+        onPage={config.paged ? (next) => update({ offset: next ? String(next) : "" }, false) : undefined}
+        onPageSizeChange={config.paged ? (size) => update({ per: String(size), offset: "" }, false) : undefined} />
       : <EmptyState icon={filtersActive ? SearchX : screen.icon} title={filtersActive ? "Tidak ada hasil" : `Belum ada ${config.item.toLocaleLowerCase("id")}`}
         description={filtersActive ? "Ubah atau hapus filter untuk melihat data lain." : offset ? "Kembali ke halaman pertama untuk melihat data." : screen.description}
         action={filtersActive ? <button className="button" onClick={clear}>Hapus filter</button>

@@ -10,6 +10,7 @@ import { ResourceList, str, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { PageHeader } from "@/components/page-header";
 import { Status } from "@/components/table";
+import { DateInput } from "@/components/date-input";
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path)!;
@@ -239,7 +240,7 @@ export function TaxCodesScreen() {
       <div className="form-header"><h2><Calculator style={{ verticalAlign: "middle" }} /> Simulasi mesin pajak bertanggal (TAX-01)</h2></div>
       <form onSubmit={runCalc} className="form-fields">
         <label className="form-field"><span>Kode pajak *</span><input name="taxCode" required placeholder="PPN_UMUM" /></label>
-        <label className="form-field"><span>Tanggal acuan *</span><input name="referenceDate" type="date" required /></label>
+        <label className="form-field"><span>Tanggal acuan *</span><DateInput name="referenceDate" required /></label>
         <label className="form-field"><span>Nilai dasar (format API, mis. 1000000.00) *</span><input name="amount" required placeholder="1000000.00" /></label>
         <label className="form-field"><span>Termasuk harga</span><input name="priceInclusive" type="checkbox" /></label>
         <div className="wide inline-actions" style={{ justifyContent: "flex-end" }}>

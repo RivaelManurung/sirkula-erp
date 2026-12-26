@@ -73,7 +73,8 @@ export function BatchSerialScreen() {
       item: "Nomor seri",
       toolbar,
       columns: [
-        ...pairs({ serialNo: "No. seri", itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang", status: "Status" }),
+        ...pairs({ serialNo: "No. seri", itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang" }),
+        statusColumn("status", "Status", { di_gudang: "Di gudang", dalam_perjalanan: "Dalam perjalanan", terkirim: "Terkirim", terpakai: "Terpakai", dimusnahkan: "Dimusnahkan" }),
         statusColumn("qualityStatus", "Mutu", qualityStatuses, ["tersedia"], ["ditahan"], ["ditolak"]),
       ],
       filters: [

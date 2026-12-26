@@ -12,6 +12,8 @@ import { api, ApiError, has } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { reason as reasonField, statusColumn } from "@/lib/screen-fields";
+import { Select } from "@/components/select";
+import { DateInput } from "@/components/date-input";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -474,19 +476,19 @@ export function BatchTraceScreen({ path }: { path: string }) {
         <div className="form-fields" style={{ marginBottom: 16 }}>
           <label className="form-field">
             <span>Mode</span>
-            <select value={mode} onChange={(e) => { setMode(e.target.value as "batch" | "serial"); setTargetId(""); setResult(undefined); }}>
+            <Select value={mode} onChange={(e) => { setMode(e.target.value as "batch" | "serial"); setTargetId(""); setResult(undefined); }}>
               <option value="batch">Batch / Lot</option>
               <option value="serial">Nomor Seri</option>
-            </select>
+            </Select>
           </label>
           <label className="form-field">
             <span>{mode === "batch" ? "Pilih Batch" : "Pilih Nomor Seri"}</span>
-            <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+            <Select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
               <option value="">Pilih…</option>
               {(mode === "batch" ? batches : serials).map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <div className="form-field" style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
             <button type="button" className="button primary" onClick={() => void lookup()}>Telusuri</button>
@@ -570,13 +572,13 @@ export function ARAgingScreen({ path }: { path: string }) {
       <PageHeader title={screen.title} />
       <div className="doc-body">
         <div className="form-fields" style={{ marginBottom: 16 }}>
-          <label className="form-field"><span>Per tanggal</span><input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+          <label className="form-field"><span>Per tanggal</span><DateInput value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
           <label className="form-field">
             <span>Cabang</span>
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
               <option value="">Semua cabang</option>
               {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </Select>
           </label>
           <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
         </div>
@@ -656,19 +658,19 @@ export function CustomerStatementScreen({ path }: { path: string }) {
         <div className="form-fields" style={{ marginBottom: 16 }}>
           <label className="form-field">
             <span>Pelanggan</span>
-            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+            <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Pilih pelanggan</option>
               {customers.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-            </select>
+            </Select>
           </label>
-          <label className="form-field"><span>Dari</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="form-field"><span>Sampai</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label className="form-field"><span>Dari</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="form-field"><span>Sampai</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
           <label className="form-field">
             <span>Cabang</span>
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
               <option value="">Semua cabang</option>
               {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </Select>
           </label>
           <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
         </div>
@@ -735,23 +737,23 @@ export function SalesReportScreen({ path }: { path: string }) {
       <PageHeader title={screen.title} />
       <div className="doc-body">
         <div className="form-fields" style={{ marginBottom: 16 }}>
-          <label className="form-field"><span>Dari</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="form-field"><span>Sampai</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label className="form-field"><span>Dari</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="form-field"><span>Sampai</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
           <label className="form-field">
             <span>Kelompokkan per</span>
-            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
+            <Select value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
               <option value="item">Barang</option>
               <option value="customer">Pelanggan</option>
               <option value="salesperson">Sales</option>
               <option value="branch">Cabang</option>
-            </select>
+            </Select>
           </label>
           <label className="form-field">
             <span>Cabang</span>
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
               <option value="">Semua cabang</option>
               {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </Select>
           </label>
           <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
         </div>

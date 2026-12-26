@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { ArrowDownUp, ListFilter, X } from "lucide-react";
+import { Select } from "@/components/select";
+import { DateInput } from "@/components/date-input";
 
 export type Option = { value: string; label: string };
 export type Filter = { key: string; label: string; options?: Option[]; advanced?: boolean };
@@ -27,10 +29,11 @@ export function FilterBar({ filters, values, onChange, onClear, sort, onSort }: 
   function field({ key, label, options, advanced }: Filter) {
     return <label key={key} className="filter-field">
       {advanced && <span>{label}</span>}
-      {options ? <select aria-label={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)}>
+      {options ? <Select aria-label={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)}>
         <option value="">{label}</option>
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select> : <input aria-label={label} placeholder={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)} />}
+      </Select> : /date$/i.test(key) ? <DateInput aria-label={label.replace(/ \(YYYY-MM-DD\)/, "")} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)} />
+        : <input aria-label={label} placeholder={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)} />}
     </label>;
   }
 
@@ -44,10 +47,10 @@ export function FilterBar({ filters, values, onChange, onClear, sort, onSort }: 
         {count > 0 && <button type="button" onClick={onClear}><X /> Hapus filter</button>}
       </div>
     </details>}
-    {onSort && <label className="filter-field"><ArrowDownUp aria-hidden="true" /><select aria-label="Urutkan" value={sort} onChange={(event) => onSort(event.target.value)}>
+    {onSort && <label className="filter-field"><ArrowDownUp aria-hidden="true" /><Select aria-label="Urutkan" value={sort} onChange={(event) => onSort(event.target.value)}>
       <option value="">Urutan awal</option>
       <option value="asc">Nama atau kode ↑</option>
       <option value="desc">Nama atau kode ↓</option>
-    </select></label>}
+    </Select></label>}
   </div>;
 }

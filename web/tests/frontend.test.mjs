@@ -239,3 +239,46 @@ test("aritmetika desimal eksak berbasis BigInt tanpa float untuk uang dan qty", 
     total: "111000.00",
   });
 });
+
+test("helper F4: CSV mutasi bank, aritmetika desimal eksak, dan payload batch pembayaran", async () => {
+  const {
+    parseBankStatementCsv,
+    sumDecimalStrings,
+    subDecimalString,
+    computeShortageQty,
+    formatPeriodLabel,
+    buildPaymentBatchPayload,
+  } = await import("../lib/f4.ts");
+
+  const parsed = parseBankStatementCsv([
+    "tanggal,keterangan,referensi,nominal,arah,saldo",
+    "2026-12-01,Setoran pelanggan,REF-1,1500000.50,credit,5500000.50",
+    "2026-12-02,Bayar listrik,REF-2,250000.00,debit,5250000.50",
+    "bukan-tanggal,Salah,,100,credit,",
+  ].join("\n"));
+  assert.equal(parsed.lines.length, 2);
+  assert.equal(parsed.errors.length, 1);
+  assert.equal(parsed.lines[0].direction, "credit");
+  assert.equal(parsed.lines[0].amount, "1500000.50");
+  assert.equal(parsed.lines[1].direction, "debit");
+
+  assert.equal(sumDecimalStrings(["9007199254740993.10", "0.90"]), "9007199254740994.00");
+  assert.equal(subDecimalString("1000.00", "333.33"), "666.67");
+  assert.equal(computeShortageQty("10.000000", "4.500000"), "5.500000");
+  assert.equal(computeShortageQty("10.000000", "12.000000"), "0.000000");
+  assert.equal(formatPeriodLabel("2026-12"), "Desember 2026");
+
+  const batch = buildPaymentBatchPayload({
+    branchId: "branch-jkt",
+    bankAccountId: "bank-bca",
+    paymentDate: "2026-12-26",
+    notes: " Batch minggu 4 ",
+    items: [
+      { billId: "b1", vendorId: "v1", amount: "100000.00" },
+      { billId: "b2", vendorId: "v2", amount: "0.00" },
+    ],
+  });
+  assert.equal(batch.notes, "Batch minggu 4");
+  assert.equal(batch.items.length, 1);
+  assert.equal(batch.items[0].billId, "b1");
+});

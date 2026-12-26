@@ -14,6 +14,7 @@ import { chainTypeToHref, docSlugToChainType, isZeroDecimalString, remainingQtyS
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
 import "@/components/document-page.css";
+import { Select } from "@/components/select";
 
 const statusLabel: Record<string, string> = { ...documentStatuses, belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup", cocok: "Cocok", selisih: "Selisih", tidak_berlaku: "Tidak berlaku", lunas: "Lunas", menunggu: "Menunggu", disetujui: "Disetujui", ditolak: "Ditolak", aktif: "Aktif", dilepas: "Dilepas" };
 
@@ -66,10 +67,10 @@ function HeaderInputs({ fields, values, onChange }: { fields: Field[]; values: D
       return <label key={f.name} className={`form-field ${f.kind === "textarea" ? "wide" : ""}`}>
         <span>{f.label}{f.required ? " *" : ""}</span>
         {f.kind === "textarea" ? <textarea value={val} onChange={(e) => set(e.target.value)} rows={2} />
-          : f.kind === "select" ? <select value={val} onChange={(e) => set(e.target.value)}>
+          : f.kind === "select" ? <Select value={val} onChange={(e) => set(e.target.value)}>
             <option value="">Pilih {f.label.toLocaleLowerCase("id")}</option>
             {(f.options ?? []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-          </select>
+          </Select>
             : f.kind === "decimal" ? <DecimalInput value={val} onChange={set} label={f.label} />
               : <input type={f.kind === "date" ? "date" : "text"} value={val} onChange={(e) => set(e.target.value)} />}
       </label>;
@@ -336,11 +337,11 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   }
 
   function cellEditor(c: DocConfig["columns"][number], row: Dict, idx: number) {
-    if (c.kind === "select") return <select value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)}>
+    if (c.kind === "select") return <Select value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)}>
       <option value="">—</option>
       {(c.options?.(opts!, header, ctx) ?? []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-    </select>;
-    if (c.kind === "item") return <select value={row[c.key] ?? ""} onChange={(e) => {
+    </Select>;
+    if (c.kind === "item") return <Select value={row[c.key] ?? ""} onChange={(e) => {
       const v = e.target.value;
       const item = opts!.itemById[v];
       setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, [c.key]: v, uomId: r.uomId || item?.baseUomId || "" } : r)));
@@ -356,11 +357,11 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     }}>
       <option value="">—</option>
       {opts!.items.map((it) => <option key={it.id} value={it.id}>{it.code} - {it.name}</option>)}
-    </select>;
-    if (c.kind === "uom") return <select value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)}>
+    </Select>;
+    if (c.kind === "uom") return <Select value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)}>
       <option value="">—</option>
       {opts!.uoms.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
-    </select>;
+    </Select>;
     if (c.kind === "qty" || c.kind === "price") return <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty"} label={c.label} onChange={(v) => updateRow(idx, c.key, v)} />;
     return <input type={c.kind === "date" ? "date" : "text"} value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)} />;
   }
@@ -438,10 +439,10 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                   {charges.map((row, idx) => <tr key={idx}>
                     <td>{idx + 1}</td>
                     {cfg.chargeColumns!.map((c) => <td key={c.key} style={c.width ? { minWidth: c.width } : undefined}>
-                      {c.kind === "select" ? <select value={row[c.key] ?? ""} onChange={(e) => updateCharge(idx, c.key, e.target.value)}>
+                      {c.kind === "select" ? <Select value={row[c.key] ?? ""} onChange={(e) => updateCharge(idx, c.key, e.target.value)}>
                         <option value="">—</option>
                         {(c.options?.(opts, header, ctx) ?? []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                      </select>
+                      </Select>
                         : c.kind === "price" || c.kind === "qty" ? <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty"} label={c.label} onChange={(v) => updateCharge(idx, c.key, v)} />
                           : <input type={c.kind === "date" ? "date" : "text"} value={row[c.key] ?? ""} onChange={(e) => updateCharge(idx, c.key, e.target.value)} />}
                     </td>)}
@@ -607,10 +608,10 @@ function PaymentAllocations({ doc, opts, onDone }: { doc: Row; opts: Opts; onDon
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {canAllocate && <div className="form-fields" style={{ marginBottom: 12 }}>
       <label className="form-field"><span>Alokasikan ke tagihan</span>
-        <select value={billId} onChange={(e) => setBillId(e.target.value)}>
+        <Select value={billId} onChange={(e) => setBillId(e.target.value)}>
           <option value="">Pilih tagihan</option>
           {opts.bills.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-        </select></label>
+        </Select></label>
       <label className="form-field"><span>Jumlah alokasi</span>
         <DecimalInput value={amount} label="Jumlah alokasi" onChange={setAmount} /></label>
       <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void allocate()}>Alokasikan</button></div>

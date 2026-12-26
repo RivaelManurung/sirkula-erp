@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
+import { Select } from "@/components/select";
 
 export type Column<T> = {
   key: string;
@@ -60,6 +61,18 @@ export function DataTable<T extends { id: string }>({
   bulkActions?: ReactNode;
 }) {
   const selectAllRef = useRef<HTMLInputElement>(null);
+  // Tanpa onPage (data sudah lengkap di klien), tabel memecah halaman sendiri.
+  const [localOffset, setLocalOffset] = useState(0);
+  const [localSize, setLocalSize] = useState(pageSizes[0]);
+  const local = !onPage;
+  if (local) {
+    total = rows.length;
+    pageSize = localSize;
+    offset = Math.min(localOffset, Math.max(0, Math.ceil(total / localSize) - 1) * localSize);
+    onPage = setLocalOffset;
+    onPageSizeChange = (size) => { setLocalSize(size); setLocalOffset(0); };
+    rows = rows.slice(offset, offset + localSize);
+  }
   const selected = new Set(selectedIds ?? []);
   const allSelected = selectable && rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selectable && rows.some((row) => selected.has(row.id)) && !allSelected;
@@ -169,13 +182,13 @@ export function DataTable<T extends { id: string }>({
         </tbody>
       </table>
     </div>
-    {offset !== undefined && total !== undefined && pageSize && onPage && (
+    {offset !== undefined && total !== undefined && pageSize && onPage && (!local || total > pageSizes[0]) && (
       <nav className="pagination" aria-label="Halaman daftar">
         <span>{rows.length ? `${offset + 1}–${offset + rows.length} dari ${total}` : `0 dari ${total}`}</span>
         {onPageSizeChange && (
           <label className="page-size-picker">
             <span className="sr-only">Baris per halaman</span>
-            <select
+            <Select
               aria-label="Baris per halaman"
               value={String(pageSize)}
               onChange={(event) => onPageSizeChange(Number.parseInt(event.target.value, 10))}
@@ -183,7 +196,7 @@ export function DataTable<T extends { id: string }>({
               {pageSizes.map((size) => (
                 <option key={size} value={String(size)}>{size} / hal</option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         <button className="button icon-button" aria-label="Halaman sebelumnya" disabled={offset === 0}

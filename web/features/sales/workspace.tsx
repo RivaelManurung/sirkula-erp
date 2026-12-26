@@ -30,6 +30,7 @@ import {
   type SalesOpts,
 } from "./model";
 import "@/components/document-page.css";
+import { Select } from "@/components/select";
 
 function emptyHeader(cfg: SalesDocConfig, o: SalesOpts, ctx: SalesCtx): Dict {
   const out: Dict = {};
@@ -136,14 +137,14 @@ function HeaderInputs({
             {f.kind === "textarea" ? (
               <textarea value={val} onChange={(e) => set(e.target.value)} rows={2} />
             ) : f.kind === "select" ? (
-              <select value={val} onChange={(e) => set(e.target.value)}>
+              <Select value={val} onChange={(e) => set(e.target.value)}>
                 <option value="">Pilih {f.label.toLocaleLowerCase("id")}</option>
                 {(f.options ?? []).map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : f.kind === "decimal" ? (
               <DecimalInput value={val} onChange={set} label={f.label} />
             ) : (
@@ -676,7 +677,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                         if (c.kind === "item") {
                           return (
                             <td key={c.key}>
-                              <select
+                              <Select
                                 aria-label={c.label}
                                 value={val}
                                 disabled={!editing}
@@ -701,21 +702,21 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                                     {it.code} — {it.name}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </td>
                           );
                         }
                         if (c.kind === "uom") {
                           return (
                             <td key={c.key}>
-                              <select aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)}>
+                              <Select aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)}>
                                 <option value="">Satuan</option>
                                 {opts.uoms.map((u) => (
                                   <option key={u.value} value={u.value}>
                                     {u.label}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </td>
                           );
                         }
@@ -723,14 +724,14 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                           const optList = c.options ? c.options(opts, header, ctx) : [];
                           return (
                             <td key={c.key}>
-                              <select aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)}>
+                              <Select aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)}>
                                 <option value="">Pilih</option>
                                 {optList.map((op) => (
                                   <option key={op.value} value={op.value}>
                                     {op.label}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </td>
                           );
                         }
@@ -993,14 +994,14 @@ function ReceiptAllocationsPanel({ doc, opts, onDone }: { doc: Row; opts: SalesO
         <div className="form-fields" style={{ marginBottom: 12 }}>
           <label className="form-field">
             <span>Alokasikan ke faktur</span>
-            <select value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)}>
+            <Select value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)}>
               <option value="">Pilih faktur</option>
               {opts.invoices.map((i) => (
                 <option key={i.value} value={i.value}>
                   {i.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="form-field">
             <span>Jumlah alokasi</span>

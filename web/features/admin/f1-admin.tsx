@@ -10,6 +10,7 @@ import { ResourceList, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
+import { Select } from "@/components/select";
 
 function findSetting(path: string) {
   return settings.find((item) => item.path === path)!;
@@ -79,12 +80,12 @@ export function EffectiveAccessScreen() {
     <PageHeader title={screen.title} />
     <div className="filters">
       <label className="filter-field">
-        <select aria-label="Pilih pengguna" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+        <Select aria-label="Pilih pengguna" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
           <option value="me">Akun saya ({user.name})</option>
           {canViewAll && users.filter((item) => item.id !== user.id).map((item) => (
             <option key={item.id} value={item.id}>{item.name} ({item.email})</option>
           ))}
-        </select>
+        </Select>
       </label>
     </div>
     {loading ? <EmptyState icon={ShieldCheck} title="Memuat hak efektif…" />
@@ -184,17 +185,17 @@ export function UserDefaultsScreen() {
       <form onSubmit={saveDefaults} className="form-fields">
         <label className="form-field wide">
           <span>Cabang bawaan</span>
-          <select name="defaultBranchId" defaultValue={defaults?.defaultBranchId ?? ""} key={`b-${defaults?.defaultBranchId ?? ""}`}>
+          <Select name="defaultBranchId" defaultValue={defaults?.defaultBranchId ?? ""} key={`b-${defaults?.defaultBranchId ?? ""}`}>
             <option value="">Ikuti default perusahaan / pilihan sesi</option>
             {user.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="form-field wide">
           <span>Gudang bawaan</span>
-          <select name="defaultWarehouseId" defaultValue={defaults?.defaultWarehouseId ?? ""} key={`w-${defaults?.defaultWarehouseId ?? ""}`}>
+          <Select name="defaultWarehouseId" defaultValue={defaults?.defaultWarehouseId ?? ""} key={`w-${defaults?.defaultWarehouseId ?? ""}`}>
             <option value="">Ikuti default cabang</option>
             {warehouses.map((wh) => <option key={wh.id} value={wh.id}>{wh.code} — {wh.name}</option>)}
-          </select>
+          </Select>
         </label>
         <div className="wide muted" style={{ fontSize: 12 }}>
           Urutan resolusi: dokumen asal → pilihan sesi → default pengguna → default perusahaan/cabang.
@@ -350,9 +351,9 @@ export function ImportsScreen() {
       <form onSubmit={handlePreview} className="form-fields">
         <label className="form-field">
           <span>Jenis data</span>
-          <select value={kind} onChange={(e) => { setKind(e.target.value); setPreview(undefined); }}>
+          <Select value={kind} onChange={(e) => { setKind(e.target.value); setPreview(undefined); }}>
             {importKinds.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="form-field">
           <span>File CSV / Excel</span>

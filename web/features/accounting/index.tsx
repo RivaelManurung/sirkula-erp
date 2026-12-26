@@ -256,7 +256,8 @@ export function TrialBalanceReportScreen() {
       return { rows: raw.map((r, i) => ({ ...r, id: r.id || str(r, "accountId") || `tb-${i}` })) };
     },
     columns: [
-      ...pairs({ accountCode: "Kode akun", accountName: "Nama akun", rootType: "Kelompok" }),
+      ...pairs({ accountCode: "Kode akun", accountName: "Nama akun" }),
+      { key: "rootType", label: "Kelompok", render: (r: Row) => ({ asset: "Aset", liability: "Kewajiban", equity: "Ekuitas", income: "Pendapatan", expense: "Beban" } as Record<string, string>)[str(r, "rootType")] ?? str(r, "rootType") },
       { key: "debit", label: "Debit", numeric: true, render: (r: Row) => formatDecimal(str(r, "debit") || "0.00") },
       { key: "credit", label: "Kredit", numeric: true, render: (r: Row) => formatDecimal(str(r, "credit") || "0.00") },
     ],

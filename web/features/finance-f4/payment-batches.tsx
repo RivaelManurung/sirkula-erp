@@ -1,0 +1,212 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
+import { DataTable, EmptyState, Status } from "@/components/table";
+import { DocumentForm } from "@/components/document-form";
+import { api, ApiError, has } from "@/lib/api";
+import { useSession } from "@/components/session";
+import { screens } from "@/lib/navigation";
+import { formatDecimal } from "@/lib/decimal";
+import { buildPaymentBatchPayload, paymentBatchStatusLabels } from "@/lib/f4";
+
+type Rec = Record<string, unknown> & { id: string };
+type Option = { value: string; label: string };
+
+function findScreen(path: string) {
+  return screens.find((item) => item.path === path);
+}
+
+export function PaymentBatchesScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const user = useSession();
+  const [rows, setRows] = useState<Rec[]>();
+  const [branches, setBranches] = useState<Option[]>([]);
+  const [banks, setBanks] = useState<Option[]>([]);
+  const [bills, setBills] = useState<Rec[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<Rec | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<Rec | null>(null);
+  const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  const [branchId, setBranchId] = useState("");
+  const [bankAccountId, setBankAccountId] = useState("");
+  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [notes, setNotes] = useState("");
+  const [items, setItems] = useState<{ billId: string; vendorId: string; amount: string }[]>([
+    { billId: "", vendorId: "", amount: "0.00" },
+  ]);
+
+  useEffect(() => {
+    api<{ data: { id: string; name: string }[] }>("/branches").then((r) => {
+      const opts = (r.data ?? []).map((b) => ({ value: b.id, label: b.name }));
+      setBranches(opts);
+      if (opts[0] && !branchId) setBranchId(opts[0].value);
+    }).catch(() => undefined);
+    api<{ data: { id: string; code: string; name: string }[] }>("/bank-accounts").then((r) => {
+      const opts = (r.data ?? []).map((b) => ({ value: b.id, label: `${b.code} - ${b.name}` }));
+      setBanks(opts);
+      if (opts[0] && !bankAccountId) setBankAccountId(opts[0].value);
+    }).catch(() => undefined);
+    api<{ data: Rec[] }>("/vendor-bills?status=posted").then((r) => {
+      setBills((r.data ?? []).map((b) => ({ ...b, id: String(b.id) })));
+    }).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    api<{ data: Rec[] }>("/payment-batches")
+      .then((r) => { setRows((r.data ?? []).map((x) => ({ ...x, id: String(x.id) }))); setProblem(""); })
+      .catch((e: unknown) => { setRows([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat batch pembayaran."); });
+  }, [revision]);
+
+  async function saveBatch(e: React.FormEvent) {
+    e.preventDefault();
+    setProblem(""); setNotice("");
+    const payload = buildPaymentBatchPayload({ branchId, bankAccountId, paymentDate, notes, items });
+    if (!payload.items.length) {
+      setProblem("Tambahkan minimal satu tagihan dengan nominal lebih dari 0.");
+      return;
+    }
+    try {
+      await api("/payment-batches", { method: "POST", body: JSON.stringify(payload) });
+      setNotice("Usulan batch pembayaran disimpan sebagai draft.");
+      setCreating(false);
+      setNotes("");
+      setItems([{ billId: "", vendorId: "", amount: "0.00" }]);
+      setRevision((v) => v + 1);
+    } catch (err) {
+      setProblem(err instanceof ApiError ? err.message : "Gagal menyimpan batch pembayaran.");
+    }
+  }
+
+  async function act(row: Rec, action: "submit" | "approve" | "generate-drafts") {
+    setProblem(""); setNotice("");
+    try {
+      await api(`/payment-batches/${encodeURIComponent(row.id)}/${action}`, {
+        method: "POST",
+        body: JSON.stringify({ version: row.version ?? 1 }),
+      });
+      setNotice(
+        action === "submit" ? "Batch diajukan untuk persetujuan."
+          : action === "approve" ? "Batch disetujui."
+            : "Draft pembayaran pemasok berhasil dibuat (belum diposting).",
+      );
+      setRevision((v) => v + 1);
+    } catch (err) {
+      setProblem(err instanceof ApiError ? err.message : "Aksi batch gagal.");
+    }
+  }
+
+  if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
+  const canCreate = has(user, "invoices_payments:create");
+  const canApprove = has(user, "invoices_payments:approve");
+  const canCancel = has(user, "invoices_payments:cancel");
+
+  return <>
+    <PageHeader title={screen.title} actions={canCreate && (
+      <button type="button" className="button primary" onClick={() => setCreating((v) => !v)}>
+        <Plus /> {creating ? "Tutup form" : "Buat batch"}
+      </button>
+    )} />
+    <p className="muted" style={{ marginBottom: 12 }}>
+      Batch pembayaran menghasilkan dokumen pembayaran berstatus <strong>draft</strong> dan tidak pernah memposting sendiri.
+    </p>
+    {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
+    {notice && <p className="notice" role="status">{notice}</p>}
+
+    {creating && (
+      <form onSubmit={saveBatch} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16, marginBottom: 16 }}>
+        <div className="form-fields" style={{ maxWidth: 920 }}>
+          <label className="form-field"><span>Cabang *</span>
+            <select value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
+              <option value="">Pilih cabang</option>
+              {branches.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+            </select></label>
+          <label className="form-field"><span>Rekening kas/bank *</span>
+            <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} required>
+              <option value="">Pilih rekening</option>
+              {banks.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+            </select></label>
+          <label className="form-field"><span>Tanggal bayar *</span>
+            <input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} required /></label>
+          <label className="form-field"><span>Catatan</span>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+            <strong>Daftar tagihan pemasok</strong>
+            <button type="button" className="button" onClick={() => setItems((p) => [...p, { billId: "", vendorId: "", amount: "0.00" }])}><Plus /> Tambah tagihan</button>
+          </div>
+          {items.map((item, idx) => (
+            <div key={idx} className="form-fields" style={{ maxWidth: 820, marginBottom: 8, alignItems: "end" }}>
+              <label className="form-field"><span>Tagihan *</span>
+                <select value={item.billId} onChange={(e) => {
+                  const bill = bills.find((b) => b.id === e.target.value);
+                  setItems((p) => p.map((x, i) => (i === idx ? {
+                    billId: e.target.value,
+                    vendorId: String(bill?.vendorId ?? ""),
+                    amount: String(bill?.outstandingAmount ?? bill?.amountPayable ?? "0.00"),
+                  } : x)));
+                }} required>
+                  <option value="">Pilih tagihan terposting</option>
+                  {bills.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {String(b.vendorBillNo ?? b.number ?? b.id)} — {String(b.vendorName ?? "")} ({formatDecimal(String(b.outstandingAmount ?? b.amountPayable ?? "0"))})
+                    </option>
+                  ))}
+                </select></label>
+              <label className="form-field"><span>Nominal bayar *</span>
+                <input value={item.amount} onChange={(e) => setItems((p) => p.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)))} required /></label>
+              <button type="button" className="button icon-button" aria-label="Hapus baris" disabled={items.length <= 1}
+                onClick={() => setItems((p) => p.filter((_, i) => i !== idx))}><Trash2 /></button>
+            </div>
+          ))}
+        </div>
+        <div className="inline-actions" style={{ marginTop: 12 }}>
+          <button type="submit" className="button primary">Simpan draft batch</button>
+          <button type="button" className="button" onClick={() => setCreating(false)}>Batal</button>
+        </div>
+      </form>
+    )}
+
+    {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
+      : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada batch pembayaran" description="Susun usulan pembayaran pemasok untuk disetujui bersama." />
+        : <DataTable rows={rows} title="Daftar batch pembayaran pemasok" columns={[
+          { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
+          { key: "paymentDate", label: "Tanggal bayar" },
+          { key: "bankAccountName", label: "Rekening" },
+          { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(String(r.totalAmount ?? "0")) },
+          { key: "status", label: "Status", render: (r) => {
+            const st = paymentBatchStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
+            return <Status tone={st.tone}>{st.label}</Status>;
+          } },
+          { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
+            {r.status === "draft" && canCreate && <button type="button" className="button" onClick={() => void act(r, "submit")}>Ajukan</button>}
+            {r.status === "pending_approval" && canApprove && <>
+              <button type="button" className="button primary" onClick={() => void act(r, "approve")}>Setujui</button>
+              <button type="button" className="button" onClick={() => setRejectTarget(r)}>Tolak</button>
+            </>}
+            {r.status === "approved" && canCreate && <button type="button" className="button primary" onClick={() => void act(r, "generate-drafts")}>Buat draft pembayaran</button>}
+            {(r.status === "draft" || r.status === "pending_approval" || r.status === "approved") && canCancel && (
+              <button type="button" className="button" onClick={() => setCancelTarget(r)}>Batalkan</button>
+            )}
+          </span> },
+        ]} />}
+
+    {rejectTarget && (
+      <DocumentForm title="Tolak batch pembayaran" path={`/payment-batches/${encodeURIComponent(rejectTarget.id)}/reject`} method="POST" label="Tolak"
+        fields={[{ name: "reason", label: "Alasan penolakan", kind: "textarea", required: true }]}
+        mapValues={(v) => ({ version: rejectTarget.version ?? 1, reason: v.reason })}
+        onClose={() => setRejectTarget(null)} onSaved={() => { setRejectTarget(null); setNotice("Batch ditolak."); setRevision((v) => v + 1); }} />
+    )}
+    {cancelTarget && (
+      <DocumentForm title="Batalkan batch pembayaran" path={`/payment-batches/${encodeURIComponent(cancelTarget.id)}/cancel`} method="POST" label="Batalkan"
+        fields={[{ name: "reason", label: "Alasan pembatalan", kind: "textarea", required: true }]}
+        mapValues={(v) => ({ version: cancelTarget.version ?? 1, reason: v.reason })}
+        onClose={() => setCancelTarget(null)} onSaved={() => { setCancelTarget(null); setNotice("Batch dibatalkan."); setRevision((v) => v + 1); }} />
+    )}
+  </>;
+}

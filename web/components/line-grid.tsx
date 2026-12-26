@@ -11,6 +11,7 @@ import {
 } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
 import "./line-grid.css";
+import { Select } from "@/components/select";
 
 export type TrackingAllocation = {
   label: string;
@@ -388,7 +389,7 @@ export function LineGrid({
                       {readOnly ? (
                         <span>{taxOptions.find((opt) => opt.value === line.taxCode)?.label ?? (line.taxCode || "—")}</span>
                       ) : (
-                        <select
+                        <Select
                           className="grid-input"
                           data-grid-row={index}
                           data-grid-field="taxCode"
@@ -409,7 +410,7 @@ export function LineGrid({
                           {taxOptions.map((opt) => (
                             <option key={opt.value} value={opt.value}>{opt.label}</option>
                           ))}
-                        </select>
+                        </Select>
                       )}
                     </td>
                     {!hideCost && (

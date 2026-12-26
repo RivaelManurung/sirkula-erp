@@ -9,6 +9,8 @@ import { api, ApiError } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { statusColumn } from "@/lib/screen-fields";
+import { Select } from "@/components/select";
+import { DateInput } from "@/components/date-input";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -189,7 +191,13 @@ export function BankAccountsScreen({ path }: { path: string }) {
   return <ResourceList screen={screen} config={config} />;
 }
 
-const docTypeOptions = ["purchase_request", "purchase_order", "goods_receipt", "vendor_bill", "vendor_bill_match", "purchase_return", "debit_note", "payment", "cash_transfer", "cash_transaction", "transfer_request", "party_bank_account"].map((v) => ({ value: v, label: v }));
+const docTypeNames: Record<string, string> = {
+  purchase_request: "Permintaan pembelian", purchase_order: "Pesanan pembelian", goods_receipt: "Penerimaan barang",
+  vendor_bill: "Tagihan pemasok", vendor_bill_match: "Selisih tagihan", purchase_return: "Retur pembelian",
+  debit_note: "Nota koreksi", payment: "Pembayaran", cash_transfer: "Transfer kas", cash_transaction: "Transaksi kas",
+  transfer_request: "Permintaan transfer", party_bank_account: "Rekening bank pemasok",
+};
+const docTypeOptions = ["purchase_request", "purchase_order", "goods_receipt", "vendor_bill", "vendor_bill_match", "purchase_return", "debit_note", "payment", "cash_transfer", "cash_transaction", "transfer_request", "party_bank_account"].map((v) => ({ value: v, label: docTypeNames[v] ?? v }));
 
 export function ApprovalRulesScreen({ path }: { path: string }) {
   const screen = findScreen(path);
@@ -209,7 +217,7 @@ export function ApprovalRulesScreen({ path }: { path: string }) {
   const config: ListConfig = {
     endpoint: "/approval-rules", item: "aturan persetujuan",
     columns: [
-      { key: "docType", label: "Jenis dokumen" },
+      { key: "docType", label: "Jenis dokumen", render: (r) => docTypeNames[str(r, "docType")] ?? str(r, "docType") },
       { key: "minAmount", label: "Ambang minimum", numeric: true, render: (r) => formatDecimal(str(r, "minAmount") || "0") },
       { key: "roleName", label: "Peran penyetuju" },
       { key: "branchId", label: "Cabang", render: (r) => str(r, "branchId") || "Semua" },
@@ -285,22 +293,22 @@ export function ApprovalsScreen({ path }: { path: string }) {
     {notice && <p className="notice" role="status">{notice}</p>}
     <div className="form-fields" style={{ maxWidth: 820, marginBottom: 12 }}>
       <label className="form-field"><span>Status</span>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="menunggu">Menunggu</option>
           <option value="semua">Semua</option>
-        </select></label>
+        </Select></label>
       <label className="form-field"><span>Jenis dokumen</span>
-        <select value={docTypeFilter} onChange={(e) => setDocTypeFilter(e.target.value)}>
+        <Select value={docTypeFilter} onChange={(e) => setDocTypeFilter(e.target.value)}>
           <option value="">Semua jenis</option>
           {docTypeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select></label>
+        </Select></label>
       <label className="form-field"><span>Alasan / catatan keputusan</span>
         <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Wajib untuk tolak / kembalikan" /></label>
     </div>
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada persetujuan" description="Tidak ada permintaan persetujuan pada filter ini." />
         : <DataTable rows={rows.map((r): Rec => ({ ...r, id: String(r.id) }))} title="Daftar persetujuan" columns={[
-          { key: "docType", label: "Jenis dokumen", render: (r) => String(r.docType ?? "—") }, { key: "docNumber", label: "Nomor", render: (r) => String(r.docNumber ?? r.docId ?? "—") },
+          { key: "docType", label: "Jenis dokumen", render: (r) => docTypeNames[String(r.docType)] ?? String(r.docType ?? "—") }, { key: "docNumber", label: "Nomor", render: (r) => String(r.docNumber ?? "Belum bernomor") },
           { key: "amount", label: "Nilai", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
           { key: "requiredRole", label: "Peran penyetuju", render: (r) => String(r.requiredRole ?? r.requiredRoleId ?? "—") },
           { key: "status", label: "Status", render: (r) => {
@@ -350,12 +358,12 @@ export function APAgingScreen({ path }: { path: string }) {
   return <>
     <PageHeader title={screen.title} />
     <div className="form-fields" style={{ maxWidth: 520, marginBottom: 16 }}>
-      <label className="form-field"><span>Per tanggal</span><input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+      <label className="form-field"><span>Per tanggal</span><DateInput value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>
-        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Semua cabang</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select></label>
+        </Select></label>
     </div>
     <ReportTable title="Aging utang usaha per pemasok" endpoint={endpoint} columns={[
       { key: "vendorName", label: "Pemasok" }, money("current", "Belum jatuh tempo"), money("days1To30", "1–30 hari"),
@@ -383,13 +391,13 @@ export function PurchasingReportScreen({ path }: { path: string }) {
   return <>
     <PageHeader title={screen.title} />
     <div className="form-fields" style={{ maxWidth: 680, marginBottom: 16 }}>
-      <label className="form-field"><span>Dari tanggal</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-      <label className="form-field"><span>Sampai tanggal</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      <label className="form-field"><span>Dari tanggal</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label className="form-field"><span>Sampai tanggal</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>
-        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Semua cabang</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select></label>
+        </Select></label>
     </div>
     <ReportTable title="Pembelian per pemasok" endpoint={`/reports/purchasing${pQs.size ? `?${pQs}` : ""}`} columns={[
       { key: "vendorName", label: "Pemasok" }, { key: "billCount", label: "Jumlah tagihan", numeric: true },
