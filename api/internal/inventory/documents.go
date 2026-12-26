@@ -1239,6 +1239,18 @@ func (s *Service) PostStockAdjustment(ctx context.Context, actor *auth.Actor, id
 		if l.UnitCost != nil && *l.UnitCost != "" {
 			unitCost, _ = decimal.NewFromString(*l.UnitCost)
 		}
+		if qd.IsNegative() {
+			var curQtyStr string
+			if err := tx.QueryRow(ctx, `SELECT qty::text FROM stock_balance WHERE item_id = $1 AND warehouse_id = $2 FOR UPDATE`, l.ItemID, l.WarehouseID).Scan(&curQtyStr); err == nil {
+				curQty, _ := decimal.NewFromString(curQtyStr)
+				newQty := curQty.Add(qd)
+				if !newQty.IsNegative() {
+					if _, err := ReleaseReservationsOnShortageTx(ctx, tx, actor, l.ItemID, l.WarehouseID, newQty, meta); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
 		res, err := ApplyStockMovementTx(ctx, tx, actor, StockMovementInput{
 			ItemID:           l.ItemID,
 			WarehouseID:      l.WarehouseID,
@@ -3420,6 +3432,19 @@ func (s *Service) PostStockCount(ctx context.Context, actor *auth.Actor, id stri
 				SerialNo:   l.SerialNo,
 				BaseQty:    diffQty.Abs(),
 			})
+		}
+
+		if diffQty.IsNegative() {
+			var curQtyStr string
+			if err := tx.QueryRow(ctx, `SELECT qty::text FROM stock_balance WHERE item_id = $1 AND warehouse_id = $2 FOR UPDATE`, l.ItemID, prev.WarehouseID).Scan(&curQtyStr); err == nil {
+				curQty, _ := decimal.NewFromString(curQtyStr)
+				newQty := curQty.Add(diffQty)
+				if !newQty.IsNegative() {
+					if _, err := ReleaseReservationsOnShortageTx(ctx, tx, actor, l.ItemID, prev.WarehouseID, newQty, meta); err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 
 		res, err := ApplyStockMovementTx(ctx, tx, actor, StockMovementInput{
