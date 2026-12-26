@@ -328,6 +328,26 @@ func TestFixPurchasing(t *testing.T) {
 	})
 
 	// Terakhir: sengaja merusak data lewat koneksi migrasi untuk membuktikan invariant mendeteksinya.
+	// Baris jasa di PO tidak boleh ditagih dua kali.
+	t.Run("JasaTidakDitagihDuaKali", func(t *testing.T) {
+		po := create(t, "/api/purchase-orders", head(map[string]any{"vendorId": vendor, "warehouseId": wh,
+			"lines": []map[string]any{{"itemId": svc, "uomId": "uom-pcs", "qty": "1", "unitPrice": "500000"}}}), buyer)
+		po = post(t, "/api/purchase-orders", po, buyer)
+		lineID := po["lines"].([]any)[0].(map[string]any)["id"].(string)
+		bill := func(no string) map[string]any {
+			return create(t, "/api/vendor-bills", head(map[string]any{"vendorId": vendor, "vendorBillNo": no, "poId": po["id"],
+				"lines": []map[string]any{{"poLineId": lineID, "itemId": svc, "uomId": "uom-pcs", "qty": "1", "unitPrice": "500000", "accountId": expense}}}), fin)
+		}
+		first, twin := bill("FX-SVC-1"), bill("FX-SVC-2")
+		post(t, "/api/vendor-bills", first, fin)
+		want(t, q(t, `SELECT qty_billed::numeric(20,0)::text FROM purchase_order_line WHERE id=$1`, lineID), "1", "qty tertagih PO")
+		rec := doF1Req(t, env.router, http.MethodPost, "/api/vendor-bills/"+twin["id"].(string)+"/post", ver(t, twin), fin, nil)
+		if rec.Code != http.StatusConflict {
+			t.Errorf("tagihan jasa kedua harus ditolak, dapat %d %s", rec.Code, rec.Body.String())
+		}
+		want(t, bill("FX-SVC-3")["matchStatus"].(string), "selisih", "match tagihan jasa berlebih")
+	})
+
 	t.Run("B9_Invariant", func(t *testing.T) {
 		account := func(typ string) string {
 			return q(t, `SELECT id FROM account WHERE account_type=$1 AND NOT is_group ORDER BY code LIMIT 1`, typ)

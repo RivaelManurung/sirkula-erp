@@ -222,26 +222,28 @@ func (s *Service) loadBillTx(ctx context.Context, tx pgx.Tx, id string) (*Vendor
 	if err := rows2.Err(); err != nil {
 		return nil, shared.Internal("Gagal membaca biaya tagihan.", err)
 	}
-	// Derive payment status from open items (payable target bill).
-	var paidStr string
-	_ = tx.QueryRow(ctx, `
-		SELECT (COALESCE($2::numeric, 0) - COALESCE(sum(amount), 0))::text FROM open_item_entry
-		WHERE kind = 'payable' AND target_type = 'vendor_bill' AND target_id = $1
-	`, id, b.AmountPayable).Scan(&paidStr)
+	// Derive payment status from open items (payable target bill). Utang baru ada setelah posting:
+	// sebelum itu belum ada yang dibayar, dan tagihan batal tidak punya utang.
 	payable, _ := decimal.NewFromString(b.AmountPayable)
-	paid, _ := decimal.NewFromString(paidStr)
-	if paid.IsNegative() {
-		paid = decimal.Zero
-	}
-	outstanding := payable.Sub(paid)
-	if outstanding.IsNegative() {
+	paid, outstanding := decimal.Zero, payable
+	switch b.Status {
+	case "posted":
+		var openStr string
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(sum(amount), 0)::text FROM open_item_entry
+			WHERE kind = 'payable' AND target_type = 'vendor_bill' AND target_id = $1
+		`, id).Scan(&openStr); err != nil {
+			return nil, shared.Internal("Gagal membaca saldo utang tagihan.", err)
+		}
+		open, _ := decimal.NewFromString(openStr)
+		outstanding = decimal.Max(open, decimal.Zero)
+		paid = decimal.Max(payable.Sub(open), decimal.Zero)
+	case "cancelled":
 		outstanding = decimal.Zero
 	}
 	b.PaidAmount = shared.FormatMoney(paid)
 	b.OutstandingAmount = shared.FormatMoney(outstanding)
 	switch {
-	case b.Status != "posted" && b.Status != "cancelled":
-		b.PaymentStatus = "belum"
 	case paid.IsZero():
 		b.PaymentStatus = "belum"
 	case outstanding.IsZero():
@@ -429,6 +431,17 @@ func computeBillMatchTx(ctx context.Context, tx pgx.Tx, vendorID, branchID, poID
 	for i := range lines {
 		l := &lines[i]
 		if l.IsService {
+			if l.POLineID == "" {
+				continue
+			}
+			pl, err := loadPOLineTx(ctx, tx, l.POLineID)
+			if err != nil {
+				return "", "", err
+			}
+			left := mustDec(pl.Qty).Mul(mustDec(pl.ConversionFactor)).Sub(mustDec(pl.QtyBilled))
+			if l.BaseQty.GreaterThan(left) {
+				issues = append(issues, fmt.Sprintf("Baris %d: qty jasa ditagih melebihi sisa PO (%s > %s)", i+1, l.BaseQty.StringFixed(6), left.StringFixed(6)))
+			}
 			continue
 		}
 		anyStock = true
@@ -475,11 +488,11 @@ func computeBillMatchTx(ctx context.Context, tx pgx.Tx, vendorID, branchID, poID
 			}
 		}
 	}
-	if !anyStock {
-		return "tidak_berlaku", "", nil
-	}
 	if len(issues) > 0 {
 		return "selisih", strings.Join(issues, "; "), nil
+	}
+	if !anyStock {
+		return "tidak_berlaku", "", nil
 	}
 	return "cocok", "", nil
 }
@@ -1198,9 +1211,19 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 				}
 			}
 		}
-		if l.POLineID != nil {
+		if l.POLineID != nil && l.IsService {
+			tag, err := tx.Exec(ctx, `UPDATE purchase_order_line SET qty_billed = qty_billed + $2::numeric
+				WHERE id = $1 AND ($3 OR qty_billed + $2::numeric <= qty * conversion_factor)`,
+				*l.POLineID, shared.FormatQty(mustDec(l.Qty).Mul(mustDec(l.ConversionFactor))), b.Status == "approved")
+			if err != nil {
+				return nil, shared.Internal("Gagal memperbarui qty ditagih PO.", err)
+			}
+			if tag.RowsAffected() != 1 {
+				return nil, shared.Conflict("Jasa pada baris " + itoa(l.LineNo) + " sudah ditagih penuh di PO ini.")
+			}
+		} else if l.POLineID != nil {
 			billed := mustDec(l.BilledBaseQty)
-			if !l.IsService && billed.IsPositive() {
+			if billed.IsPositive() {
 				if _, err := tx.Exec(ctx, `UPDATE purchase_order_line SET qty_billed = qty_billed + $2::numeric WHERE id = $1`, *l.POLineID, shared.FormatQty(billed)); err != nil {
 					return nil, shared.Internal("Gagal memperbarui qty ditagih PO.", err)
 				}
@@ -1480,6 +1503,9 @@ func (s *Service) CancelVendorBill(ctx context.Context, actor *auth.Actor, id st
 				if _, err := tx.Exec(ctx, `UPDATE goods_receipt_line SET qty_billed = GREATEST(qty_billed - $2::numeric, 0) WHERE id = $1`, *l.ReceiptLineID, shared.FormatQty(billed)); err != nil {
 					return nil, shared.Internal("Gagal mengembalikan qty ditagih penerimaan.", err)
 				}
+			}
+			if l.IsService {
+				billed = mustDec(l.Qty).Mul(mustDec(l.ConversionFactor))
 			}
 			if l.POLineID != nil && billed.IsPositive() {
 				if _, err := tx.Exec(ctx, `UPDATE purchase_order_line SET qty_billed = GREATEST(qty_billed - $2::numeric, 0) WHERE id = $1`, *l.POLineID, shared.FormatQty(billed)); err != nil {

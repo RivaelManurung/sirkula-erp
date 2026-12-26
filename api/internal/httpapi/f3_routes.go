@@ -150,6 +150,15 @@ func (s *Server) registerF3Routes(prot *gin.RouterGroup) {
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
 
+	prot.GET("/salespeople", func(c *gin.Context) {
+		data, err := sl.ListSalespeople(c.Request.Context(), currentActor(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+
 	// --- 20.2 Quotations (SAL-01) ---
 	prot.GET("/quotations", func(c *gin.Context) {
 		data, total, err := sl.ListQuotations(c.Request.Context(), currentActor(c), sales.QuotationFilter{

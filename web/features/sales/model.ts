@@ -78,6 +78,8 @@ export type SalesDocAction = {
   key: string;
   label: string;
   needsReason?: boolean;
+  /** Hak yang dibutuhkan; tanpa hak, tombol disembunyikan. */
+  perm?: "create" | "post";
   idempotent?: boolean;
   path: string;
   extraFields?: Field[];
@@ -163,7 +165,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
     api<{ data: { id: string; code: string; name: string }[] }>("/price-lists").then(listOf).catch(() => []),
     api<{ data: { id: string; code: string; name: string; ratePercent?: string }[] }>("/withholding-types").then(listOf).catch(() => []),
     api<{ data: { id: string; code: string; name: string }[] }>("/accounts").then(listOf).catch(() => []),
-    api<{ data: { id: string; name: string; email?: string }[] }>("/users").then(listOf).catch(() => []),
+    api<{ data: { id: string; name: string }[] }>("/salespeople").then(listOf).catch(() => []),
     loadAll<Row>("/items").catch((): Row[] => []),
     api<{ data: Row[] }>("/quotations?limit=200").then(listOf).catch(() => []),
     api<{ data: Row[] }>("/sales-orders?limit=200").then(listOf).catch(() => []),
@@ -238,7 +240,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
       label: w.ratePercent ? `${w.code} — ${w.name} (${w.ratePercent}%)` : `${w.code} — ${w.name}`,
     })),
     accounts: accounts.map((a) => ({ value: a.id, label: `${a.code} — ${a.name}` })),
-    users: users.map((u) => ({ value: u.id, label: u.email ? `${u.name} (${u.email})` : u.name })),
+    users: users.map((u) => ({ value: u.id, label: u.name })),
     items: itemList,
     quotations: quotations.map((q) => docOpt(q)),
     orders: orders.map((o) => docOpt(o)),
@@ -340,6 +342,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       {
         key: "outcome",
         label: "Ubah hasil penawaran",
+        perm: "create",
         path: "/status",
         needsReason: false,
         extraFields: [
@@ -361,6 +364,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       {
         key: "to-order",
         label: "Konversi ke pesanan",
+        perm: "create",
         path: "/to-order",
         idempotent: true,
         body: (_doc, _values, version) => ({ version }),
@@ -409,6 +413,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       {
         key: "hold",
         label: doc.isHeld ? "Lepas tahan pesanan" : "Tahan pesanan",
+        perm: "post",
         path: "/hold",
         needsReason: true,
         body: (_d, values, version) => ({ version, hold: !doc.isHeld, reason: values.reason || "" }),
@@ -416,6 +421,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       {
         key: "short-close",
         label: "Tutup sisa (short-close)",
+        perm: "post",
         path: "/short-close",
         needsReason: true,
         body: (_d, values, version) => ({ version, reason: values.reason || "" }),
@@ -423,6 +429,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       {
         key: "reopen",
         label: "Buka kembali pesanan",
+        perm: "post",
         path: "/reopen",
         needsReason: true,
         body: (_d, values, version) => ({ version, reason: values.reason || "" }),
@@ -430,6 +437,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       {
         key: "copy",
         label: "Salin jadi draft baru",
+        perm: "create",
         path: "/copy",
         idempotent: true,
         body: (_d, _v, version) => ({ version }),

@@ -22,7 +22,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
   const user = useSession();
   const [rows, setRows] = useState<Rec[]>();
   const [branches, setBranches] = useState<Option[]>([]);
-  const [warehouses, setWarehouses] = useState<(Option & { branchId?: string })[]>([]);
+  const [warehouses, setWarehouses] = useState<(Option & { branchId?: string; type?: string })[]>([]);
   const [cashAccounts, setCashAccounts] = useState<(Option & { frozen?: boolean })[]>([]);
   const [showOpen, setShowOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<Rec | null>(null);
@@ -33,7 +33,9 @@ export function PosSessionsScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: Option[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/warehouses").then((r) => setWarehouses(r.data ?? [])).catch(() => undefined);
+    api<{ data: (Option & { type?: string })[] }>("/warehouses")
+      // Stok karantina dan transit tidak boleh dijual.
+      .then((r) => setWarehouses((r.data ?? []).filter((w) => w.type === "regular"))).catch(() => undefined);
     api<{ data: Option[] }>("/accounts?accountType=cash&isGroup=false&active=true")
       .then((r) => setCashAccounts((r.data ?? []).filter((a: Option & { frozen?: boolean }) => !a.frozen)))
       .catch(() => undefined);
@@ -148,7 +150,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
         title={`Tutup Sesi Kasir: ${String(closeTarget.number ?? "Sesi")}`}
         submitLabel="Tutup & Posting Selisih"
         fields={[
-          { name: "countedCash", label: "Total uang tunai fisik", kind: "decimal", required: true, value: String(closeTarget.expectedCash ?? closeTarget.openingFloat ?? "0.00") },
+          { name: "countedCash", label: "Total uang tunai fisik", kind: "decimal", required: true, value: "" },
           { name: "notes", label: "Catatan penutupan", kind: "textarea", value: "" },
         ]}
         onClose={() => setCloseTarget(null)}

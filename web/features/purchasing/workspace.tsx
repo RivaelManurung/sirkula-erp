@@ -13,8 +13,8 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, apiAll, ApiError, has } from "@/lib/api";
-import { formatDecimal, groupTyping, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
-import { chainTypeToHref, docSlugToChainType, isZeroDecimalString, keptFields, parseJson, remainingQtyString } from "@/lib/purchasing";
+import { formatDecimal, groupTyping, parseIdrAmount, parseIdrQty, sumDecimals } from "@/lib/decimal";
+import { billRow, billRows, chainTypeToHref, docSlugToChainType, isZeroDecimalString, lineQty, receiveRows, keptFields, parseJson, remainingQtyString } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
 import "@/components/document-page.css";
@@ -105,46 +105,68 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       .catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Gagal memuat dokumen."));
   }, [id, cfg.apiBase]);
 
+  // Dari pesanan pembelian: isi pemasok, gudang, dan baris dari sisa yang belum diterima / ditagih.
   const poId = header.poId ?? (doc?.poId as string | undefined) ?? "";
+  const appliedPo = useRef("");
   useEffect(() => {
-    if ((cfg.slug !== "goods-receipts" && cfg.slug !== "vendor-bills") || !poId) {
-      setCtx((c) => (c.poLines.length ? { ...c, poLines: [] } : c));
+    if (cfg.slug !== "goods-receipts" && cfg.slug !== "vendor-bills") return;
+    if (!poId) {
+      appliedPo.current = "";
+      setCtx((c) => (c.poLines.length || c.receiptLines.length ? { poLines: [], receiptLines: [] } : c));
       return;
     }
-    api<{ data: Row }>(`/purchase-orders/${encodeURIComponent(poId)}`).then(({ data }) => {
-      const lines = (data.lines as Row[] | undefined) ?? [];
-      setCtx((c) => ({ ...c, poLines: lines.map((l) => ({
-        id: String(l.id),
-        itemId: String(l.itemId),
-        uomId: String(l.uomId),
-        unitPrice: l.unitPrice !== undefined ? String(l.unitPrice) : undefined,
-        conversionFactor: String(l.conversionFactor ?? "1"),
-        label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})`,
-        remaining: formatDecimal(remainingQtyString(String(l.qty ?? "0"), String(l.conversionFactor ?? "1"), String(l.qtyReceived ?? "0"))),
-      })) }));
-    }).catch(() => undefined);
-    if (cfg.slug === "vendor-bills") {
-      apiAll<Row & { id?: string }>(`/goods-receipts?status=posted`).then(({ data }) => {
-        const matched = data.filter((gr) => String(gr.poId ?? "") === poId);
-        return Promise.all(matched.map((gr) => api<{ data: Row }>(`/goods-receipts/${encodeURIComponent(String(gr.id))}`).then((r) => r.data).catch(() => null)));
-      }).then((details) => {
-        const recLines: Ctx["receiptLines"] = [];
-        for (const gr of details) {
-          if (!gr) continue;
-          const grNum = String(gr.number ?? "Belum bernomor");
-          for (const l of (gr.lines as Row[] | undefined) ?? []) {
-            recLines.push({
-              id: String(l.id),
-              itemId: String(l.itemId ?? ""),
-              label: `${grNum} · ${String(l.itemName ?? "Barang")}`,
-              remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyBilled ?? "0"))),
-            });
-          }
-        }
-        setCtx((c) => ({ ...c, receiptLines: recLines }));
-      }).catch(() => undefined);
-    }
-  }, [cfg.slug, poId]);
+    let live = true;
+    const isBill = cfg.slug === "vendor-bills";
+    const loadReceipts = async () => {
+      const { data } = await apiAll<Row & { id?: string }>(`/goods-receipts?status=posted`);
+      const matched = data.filter((gr) => String(gr.poId ?? "") === poId);
+      return Promise.all(matched.map((gr) => api<{ data: Row }>(`/goods-receipts/${encodeURIComponent(String(gr.id))}`).then((r) => r.data)));
+    };
+    Promise.all([api<{ data: Row }>(`/purchase-orders/${encodeURIComponent(poId)}`), isBill ? loadReceipts().catch(() => {
+      if (live) setProblem("Gagal memuat penerimaan barang; baris barang tidak terisi otomatis.");
+      return [] as Row[];
+    }) : []]).then(([{ data: po }, receipts]) => {
+      if (!live) return;
+      const lines = (po.lines as Row[] | undefined) ?? [];
+      const received = receipts.flatMap((gr) => ((gr.lines as Row[] | undefined) ?? []).map((l): Row => ({ ...l, grNumber: gr.number })));
+      const billable = isBill ? billRows(lines, received) : [];
+      setCtx({
+        poLines: lines.map((l) => {
+          const factor = String(l.conversionFactor ?? "1");
+          const own = billable.filter((r) => r.poLineId === l.id);
+          const unbilled = remainingQtyString(String(l.qty ?? "0"), factor, String(l.qtyBilled ?? "0"));
+          const qty = own.length ? remainingQtyString(sumDecimals(own.map((r) => r.qty), 6)) : lineQty(unbilled, factor);
+          return {
+            id: String(l.id),
+            itemId: String(l.itemId),
+            uomId: String(l.uomId),
+            unitPrice: l.unitPrice !== undefined ? String(l.unitPrice) : undefined,
+            conversionFactor: factor,
+            label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})`,
+            remaining: formatDecimal(remainingQtyString(String(l.qty ?? "0"), factor, String(l.qtyReceived ?? "0"))),
+            fill: billRow(l, qty),
+          };
+        }),
+        receiptLines: received.map((l) => ({
+          id: String(l.id),
+          itemId: String(l.itemId ?? ""),
+          label: `${String(l.grNumber ?? "Belum bernomor")} · ${String(l.itemName ?? "Barang")}`,
+          remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyBilled ?? "0"))),
+          fill: billable.find((r) => r.receiptLineId === l.id),
+        })),
+      });
+      if (!editing || poId === appliedPo.current) return;
+      appliedPo.current = poId;
+      const next = isBill ? billable : receiveRows(lines);
+      setHeader((h) => ({
+        ...h, vendorId: String(po.vendorId ?? h.vendorId), branchId: String(po.branchId ?? h.branchId),
+        ...(isBill ? { paymentTermId: h.paymentTermId || String(po.paymentTermId ?? "") } : { warehouseId: String(po.warehouseId ?? h.warehouseId) }),
+      }));
+      setRows(next.length ? next : [cfg.emptyRow ? cfg.emptyRow() : {}]);
+      setNotice(next.length ? "" : isBill ? "Belum ada barang diterima atau jasa yang bisa ditagih dari pesanan ini." : "Tidak ada sisa barang yang perlu diterima dari pesanan ini.");
+    }).catch((e: unknown) => { if (live) setProblem(e instanceof Error ? e.message : "Gagal memuat pesanan pembelian."); });
+    return () => { live = false; };
+  }, [cfg, poId, editing]);
 
   const receiptId = header.receiptId ?? (doc?.receiptId as string | undefined) ?? "";
   useEffect(() => {
@@ -286,6 +308,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     for (const f of fields) { const v = doc[f.name]; h[f.name] = v === null || v === undefined ? "" : String(v); }
     setHeader(h);
     appliedPr.current = String(doc.purchaseRequestId ?? "");
+    appliedPo.current = String(doc.poId ?? "");
     const stored = cfg.fromDoc?.(doc);
     const lines = stored?.rows ?? ((doc.lines as Row[] | undefined) ?? []).map((l) => {
       let r: Dict = cfg.rowFromLine?.(l) ?? {};
@@ -328,13 +351,13 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       if (i !== idx) return r;
       const next = { ...r, [key]: value };
       if (key === "billId" && !next.amount) next.amount = opts?.billInfo[value]?.outstandingAmount ?? "";
-      if (key === "poLineId" && cfg.slug === "vendor-bills") {
-        const pl = ctx.poLines.find((x) => x.id === value);
-        if (pl) {
-          if (!next.itemId) next.itemId = pl.itemId;
-          if (!next.uomId) next.uomId = pl.uomId;
-          if (!next.unitPrice && pl.unitPrice) next.unitPrice = pl.unitPrice;
-        }
+      if (cfg.slug === "vendor-bills" && key === "poLineId") {
+        const fill = ctx.poLines.find((x) => x.id === value)?.fill;
+        if (fill) return { ...next, ...fill, receiptLineId: ctx.receiptLines.find((x) => x.id === r.receiptLineId)?.fill?.poLineId === value ? r.receiptLineId : "" };
+      }
+      if (cfg.slug === "vendor-bills" && key === "receiptLineId") {
+        const fill = ctx.receiptLines.find((x) => x.id === value)?.fill;
+        if (fill) return { ...next, ...fill };
       }
       return next;
     }));
@@ -492,7 +515,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             {doc.chargesTotal !== undefined && !isZeroDecimalString(String(doc.chargesTotal)) && <div><dt>Biaya tambahan</dt><dd className="numeric">{formatDecimal(String(doc.chargesTotal))}</dd></div>}
             {doc.grandTotal !== undefined && <div><dt>Total</dt><dd className="numeric">{formatDecimal(String(doc.grandTotal))}</dd></div>}
             {doc.withholdingAmount !== undefined && <div><dt>Potongan PPh</dt><dd className="numeric">{formatDecimal(String(doc.withholdingAmount))}</dd></div>}
-            {doc.amountPayable !== undefined && <div><dt>Jumlah dibayar</dt><dd className="numeric">{formatDecimal(String(doc.amountPayable))}</dd></div>}
+            {doc.amountPayable !== undefined && <div><dt>Total yang harus dibayar</dt><dd className="numeric">{formatDecimal(String(doc.amountPayable))}</dd></div>}
             {Boolean(doc.paidAmount) && <div><dt>Sudah dibayar</dt><dd className="numeric">{formatDecimal(String(doc.paidAmount))}</dd></div>}
             {Boolean(doc.outstandingAmount) && <div><dt>Sisa utang</dt><dd className="numeric">{formatDecimal(String(doc.outstandingAmount))}</dd></div>}
             {doc.bankAmount !== undefined && <div><dt>Kas/bank keluar</dt><dd className="numeric">{formatDecimal(String(doc.bankAmount))}</dd></div>}

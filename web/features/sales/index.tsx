@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert, Printer, ShieldAlert } from "lucide-react";
 import { DocumentForm } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
@@ -15,7 +15,10 @@ import { reason as reasonField, statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
 import { loadAll } from "../catalog-f5/options";
-import { statementRows } from "./payload";
+import { salesDocRouteMap } from "@/lib/sales";
+import { salesDocPerms } from "./model";
+import { priceItemsBody, statementRows, trimDecimal } from "./payload";
+import { PriceItemsEditor, type PriceItemRow } from "./price-items";
 import { BatchTraceResult } from "./trace";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -85,6 +88,7 @@ function salesListConfig(route: string, endpoint: string, item: string, columns:
 
 export function SalesListScreen({ path }: { path: string }) {
   const screen = findScreen(path);
+  const user = useSession();
   const statusFilter = {
     key: "status",
     label: "Status",
@@ -180,13 +184,18 @@ export function SalesListScreen({ path }: { path: string }) {
 
   const config = configs[path];
   if (!screen || !config) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  return <ResourceList screen={screen} config={config} />;
+  const perms = salesDocPerms[salesDocRouteMap[path.split("/")[2]]];
+  const canCreate = !!perms && has(user, perms.create);
+  return <ResourceList screen={screen} config={canCreate ? config : { ...config, createHref: undefined }} />;
 }
 
 export function PriceListsScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const [parties, setParties] = useState<{ value: string; label: string }[]>([]);
   const [groups, setGroups] = useState<{ value: string; label: string }[]>([]);
+  const user = useSession();
+  const canEdit = has(user, "price_lists:create");
+  const itemRows = useRef<PriceItemRow[]>([]);
   useEffect(() => {
     loadAll<{ id: string; name: string }>("/parties?kind=customer")
       .then((r) => setParties(r.map((p) => ({ value: p.id, label: p.name }))))
@@ -208,7 +217,7 @@ export function PriceListsScreen({ path }: { path: string }) {
       { key: "priority", label: "Prioritas", numeric: true },
       { key: "active", label: "Aktif", render: (r) => (r.active ? "Ya" : "Tidak") },
     ],
-    create: () => ({
+    create: canEdit ? () => ({
       title: "Daftar harga baru",
       path: "/price-lists",
       method: "POST",
@@ -224,8 +233,40 @@ export function PriceListsScreen({ path }: { path: string }) {
         { name: "active", label: "Aktif", kind: "check", value: true },
       ],
       mapValues: (v) => ({ ...v, priority: Number(v.priority || 0), currency: "IDR", active: v.active !== false }),
-    }),
-    actions: (row) => [
+    }) : undefined,
+    actions: (row) => !canEdit ? [] : [
+      {
+        label: "Barang & harga",
+        edit: async () => {
+          const path = `/price-lists/${encodeURIComponent(row.id)}`;
+          const [list, items, uoms] = await Promise.all([
+            api<{ data: { items?: PriceItemRow[] } }>(path),
+            loadAll<{ id: string; sku: string; name: string; baseUomId: string }>("/items"),
+            api<{ data: { id: string; name: string }[] }>("/uoms"),
+          ]);
+          const initial = (list.data.items ?? []).map((line) => ({
+            itemId: line.itemId, uomId: line.uomId, minQty: trimDecimal(line.minQty), unitPrice: trimDecimal(line.unitPrice),
+          }));
+          itemRows.current = initial;
+          return {
+            title: `Barang & harga — ${str(row, "name")}`,
+            path: `${path}/items`,
+            method: "PUT",
+            label: "Simpan",
+            fields: [{
+              name: "items",
+              label: "Barang dan harga",
+              render: () => <PriceItemsEditor
+                initial={initial}
+                items={items.map((item) => ({ value: item.id, label: `${item.sku} — ${item.name}`, baseUomId: item.baseUomId }))}
+                uoms={(uoms.data ?? []).map((uom) => ({ value: uom.id, label: uom.name }))}
+                onChange={(next) => { itemRows.current = next; }}
+              />,
+            }],
+            mapValues: () => priceItemsBody(itemRows.current),
+          };
+        },
+      },
       {
         label: "Ubah",
         edit: () => ({

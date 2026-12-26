@@ -332,7 +332,8 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 		}
 		baseQty := qty.Mul(factor).Round(6)
 		gross := shared.RoundMoney(qty.Mul(unitPrice))
-		if discPct.IsPositive() && discAmt.IsZero() {
+		// Persen menentukan nominal; nominal kiriman hanya dipakai bila persen nol.
+		if discPct.IsPositive() {
 			discAmt = shared.RoundMoney(gross.Mul(discPct).Div(decimal.NewFromInt(100)))
 		}
 		if discAmt.GreaterThan(gross) {
@@ -340,11 +341,6 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 				shared.BadRequest(fmt.Sprintf("Baris %d: diskon melebihi nilai baris.", lineNo))
 		}
 		netLine := gross.Sub(discAmt)
-		taxSnap, err := computeLineTaxTx(ctx, tx, l.TaxCodeID, docDate, netLine)
-		if err != nil {
-			return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, err
-		}
-
 		revAccID := strings.TrimSpace(l.RevenueAccountID)
 		if revAccID == "" {
 			revAccID, err = resolveItemRevenueAccountTx(ctx, tx, l.ItemID)
@@ -355,7 +351,6 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 
 		subtotal = subtotal.Add(gross)
 		lineDiscTotal = lineDiscTotal.Add(discAmt)
-		taxTotal = taxTotal.Add(taxSnap.TaxAmount)
 		lines = append(lines, computedInvoiceLine{
 			input:            l,
 			itemType:         itemType,
@@ -366,21 +361,40 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 			discountPct:      discPct,
 			discountAmt:      discAmt,
 			lineSubtotal:     netLine,
-			tax:              taxSnap,
 			revenueAccountID: revAccID,
 		})
 	}
 
 	netAfterLineDisc := subtotal.Sub(lineDiscTotal)
-	if docDiscPct.IsPositive() && docDiscAmt.IsZero() {
+	if docDiscPct.IsPositive() {
 		docDiscAmt = shared.RoundMoney(netAfterLineDisc.Mul(docDiscPct).Div(decimal.NewFromInt(100)))
 	}
 	if docDiscAmt.GreaterThan(netAfterLineDisc) {
 		return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero,
 			shared.BadRequest("Diskon dokumen melebihi subtotal setelah diskon baris.")
 	}
+	// Pajak dihitung setelah bagian diskon dokumen, sama seperti pesanan penjualan.
+	allocated := decimal.Zero
+	for i := range lines {
+		share := decimal.Zero
+		if docDiscAmt.IsPositive() && netAfterLineDisc.IsPositive() {
+			if i == len(lines)-1 {
+				share = docDiscAmt.Sub(allocated)
+			} else {
+				share = shared.RoundMoney(docDiscAmt.Mul(lines[i].lineSubtotal).Div(netAfterLineDisc))
+			}
+			allocated = allocated.Add(share)
+		}
+		lines[i].tax, err = computeLineTaxTx(ctx, tx, lines[i].input.TaxCodeID, docDate, lines[i].lineSubtotal.Sub(share))
+		if err != nil {
+			return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, err
+		}
+		taxTotal = taxTotal.Add(lines[i].tax.TaxAmount)
+		// LineTotal sudah memperhitungkan harga yang termasuk pajak.
+		grandTotal = grandTotal.Add(lines[i].tax.LineTotal)
+	}
 	discountTotal = lineDiscTotal.Add(docDiscAmt)
-	grandTotal = shared.RoundMoney(subtotal.Sub(discountTotal).Add(taxTotal))
+	grandTotal = shared.RoundMoney(grandTotal)
 	return lines, subtotal, docDiscPct, docDiscAmt, discountTotal, taxTotal, grandTotal, nil
 }
 
@@ -1143,11 +1157,12 @@ func (s *Service) PostSalesInvoice(ctx context.Context, actor *auth.Actor, id st
 	type lineRow struct {
 		id, itemID, itemType, warehouseID, revAccID, soLineID, dnLineID, taxCodeID string
 		baseQty, lineSubtotal, taxAmt                                              decimal.Decimal
+		taxInclusive                                                               bool
 	}
 	lrows, err := tx.Query(ctx, `
 		SELECT l.id, l.item_id, COALESCE(i.item_type,'stock'), COALESCE(l.warehouse_id,''),
 		       COALESCE(l.revenue_account_id,''), COALESCE(l.sales_order_line_id,''), COALESCE(l.delivery_note_line_id,''),
-		       COALESCE(l.tax_code_id,''), l.base_qty::text, l.line_subtotal::text, l.tax_amount::text
+		       COALESCE(l.tax_code_id,''), l.base_qty::text, l.line_subtotal::text, l.tax_amount::text, l.tax_price_inclusive
 		FROM sales_invoice_line l
 		JOIN item i ON i.id = l.item_id
 		WHERE l.sales_invoice_id = $1
@@ -1160,7 +1175,7 @@ func (s *Service) PostSalesInvoice(ctx context.Context, actor *auth.Actor, id st
 	for lrows.Next() {
 		var r lineRow
 		var bq, ls, ta string
-		if err := lrows.Scan(&r.id, &r.itemID, &r.itemType, &r.warehouseID, &r.revAccID, &r.soLineID, &r.dnLineID, &r.taxCodeID, &bq, &ls, &ta); err != nil {
+		if err := lrows.Scan(&r.id, &r.itemID, &r.itemType, &r.warehouseID, &r.revAccID, &r.soLineID, &r.dnLineID, &r.taxCodeID, &bq, &ls, &ta, &r.taxInclusive); err != nil {
 			lrows.Close()
 			return nil, shared.Internal("Gagal memindai baris faktur.", err)
 		}
@@ -1209,6 +1224,9 @@ func (s *Service) PostSalesInvoice(ctx context.Context, actor *auth.Actor, id st
 			discAllocated = discAllocated.Add(lineDiscShare)
 		}
 		revCredit := li.lineSubtotal.Sub(lineDiscShare)
+		if li.taxInclusive {
+			revCredit = revCredit.Sub(li.taxAmt)
+		}
 		revAcc := li.revAccID
 		if revAcc == "" {
 			revAcc, err = resolveItemRevenueAccountTx(ctx, tx, li.itemID)

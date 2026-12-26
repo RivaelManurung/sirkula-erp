@@ -155,3 +155,55 @@ export function paymentLines(kind: string | undefined, rows: Fields[], charges: 
     })),
   };
 }
+
+/** Qty dasar (6 desimal) menjadi qty dalam satuan baris; "" bila tidak ada sisa. */
+export function lineQty(base: string, factor: string): string {
+  const b = parseDec(base);
+  const f = parseDec(factor || "1");
+  if (b.scaled <= ZERO || f.scaled <= ZERO) return "";
+  const scaled = (b.scaled * pow10(f.scale + 6)) / (f.scaled * pow10(b.scale));
+  const digits = scaled.toString().padStart(7, "0");
+  const out = remainingQtyString(`${digits.slice(0, -6)}.${digits.slice(-6)}`);
+  return isZeroDecimalString(out) ? "" : out;
+}
+
+const str = (value: unknown, fallback = "") => value === null || value === undefined || value === "" ? fallback : String(value);
+
+/** Baris penerimaan dari sisa barang PO yang belum diterima; jasa tidak diterima di gudang. */
+export function receiveRows(poLines: Source[]): Fields[] {
+  return poLines.flatMap((l) => {
+    if (l.itemType === "service") return [];
+    const factor = str(l.conversionFactor, "1");
+    const qty = lineQty(remainingQtyString(str(l.qty, "0"), factor, str(l.qtyReceived, "0")), factor);
+    return qty ? [{ poLineId: str(l.id), qtyReceived: qty, qtyRejected: "", batchNo: "", serialNo: "", expiryDate: "" }] : [];
+  });
+}
+
+/** Isian baris tagihan yang berasal dari satu baris PO (dan baris penerimaannya bila ada). */
+export function billRow(poLine: Source, qty: string, receiptLineId = ""): Fields {
+  const price = str(poLine.unitPrice);
+  return {
+    poLineId: str(poLine.id), receiptLineId, itemId: str(poLine.itemId), uomId: str(poLine.uomId), qty,
+    unitPrice: price && remainingQtyString(price), taxCodeId: str(poLine.taxCodeId), accountId: "",
+    _keep: keptFields({ discountPercent: poLine.discountPercent }, ["discountPercent"]),
+  };
+}
+
+/**
+ * Baris tagihan dari sisa yang belum ditagih: barang per baris penerimaan (diterima - ditagih - diretur),
+ * jasa dari baris PO.
+ */
+export function billRows(poLines: Source[], receiptLines: Source[]): Fields[] {
+  return poLines.flatMap((pl) => {
+    const factor = str(pl.conversionFactor, "1");
+    if (pl.itemType === "service") {
+      const qty = lineQty(remainingQtyString(str(pl.qty, "0"), factor, str(pl.qtyBilled, "0")), factor);
+      return qty ? [billRow(pl, qty)] : [];
+    }
+    return receiptLines.filter((r) => r.poLineId === pl.id && str(r.inspectionStatus, "lulus") === "lulus").flatMap((r) => {
+      const unbilled = remainingQtyString(str(r.baseQty, "0"), "1", str(r.qtyBilled, "0"));
+      const qty = lineQty(remainingQtyString(unbilled, "1", str(r.qtyReturned, "0")), factor);
+      return qty ? [billRow(pl, qty, str(r.id))] : [];
+    });
+  });
+}

@@ -13,7 +13,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
-import { formatDecimal, groupTyping, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
+import { formatDecimal } from "@/lib/decimal";
 import {
   isZeroDecimal,
   salesChainTypeToHref,
@@ -33,7 +33,18 @@ import {
   type SalesDocConfig,
   type SalesOpts,
 } from "./model";
-import { invoiceRowsFromDelivery, receiptFormFromDoc, remainingQty, scalarFields, trimDecimal } from "./payload";
+import {
+  dropDerivedDiscounts,
+  invoiceDocDiscount,
+  invoiceRowsFromDelivery,
+  pickItem,
+  pickOrderLine,
+  receiptFormFromDoc,
+  remainingQty,
+  scalarFields,
+  trimDecimal,
+} from "./payload";
+import { DecimalInput } from "./decimal-input";
 import "@/components/document-page.css";
 import { Select } from "@/components/select";
 
@@ -43,69 +54,6 @@ function emptyHeader(cfg: SalesDocConfig, o: SalesOpts, ctx: SalesCtx): Dict {
     out[f.name] = typeof f.value === "string" ? f.value : "";
   }
   return out;
-}
-
-function DecimalInput({
-  value,
-  onChange,
-  qty = false,
-  label,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  qty?: boolean;
-  label?: string;
-}) {
-  const parse = (t: string) => (qty ? parseIdrQty(t, 6) : parseIdrAmount(t));
-  const [text, setText] = useState(() => (value ? formatDecimal(value) : ""));
-  const [bad, setBad] = useState(false);
-
-  useEffect(() => {
-    setText((t) => {
-      if (t === "") return value ? formatDecimal(value) : "";
-      const parsed = parse(t);
-      if (parsed !== null && parsed === value) return t;
-      if (parsed === null && t === value) return t;
-      return value ? formatDecimal(value) : "";
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-
-  return (
-    <input
-      aria-label={label}
-      inputMode="decimal"
-      aria-invalid={bad || undefined}
-      value={text}
-      onChange={(e) => {
-        groupTyping(e.target, e.nativeEvent);
-      const t = e.target.value;
-        setText(t);
-        if (t.trim() === "") {
-          setBad(false);
-          onChange("");
-          return;
-        }
-        const parsed = parse(t);
-        if (parsed === null) {
-          setBad(true);
-          onChange(t);
-        } else {
-          setBad(false);
-          onChange(parsed);
-        }
-      }}
-      onBlur={() => {
-        const parsed = parse(text);
-        if (parsed !== null) {
-          onChange(parsed);
-          setText(formatDecimal(parsed));
-        } else if (text.trim() !== "") {
-          setBad(true);
-        }
-      }}
-    />
-  );
 }
 
 export function SalesDocPage({ slug, id }: { slug: string; id?: string }) {
@@ -131,13 +79,26 @@ export function SalesDocPage({ slug, id }: { slug: string; id?: string }) {
       </>
     );
   }
+  if (!id && !has(user, [perms.create])) {
+    return (
+      <>
+        <PageHeader title={cfg.title} />
+        <EmptyState
+          icon={ShieldAlert}
+          title="Tidak bisa membuat dokumen"
+          description={`Akun Anda hanya dapat melihat ${cfg.title.toLocaleLowerCase("id")}, tidak membuatnya.`}
+          action={<Link className="button" href={cfg.listPath}>Kembali ke daftar</Link>}
+        />
+      </>
+    );
+  }
   return <SalesWorkspace key={(id ?? "new") + cfg.slug} cfg={cfg} id={id} />;
 }
 
 function rowFromDocLine(line: Row): Dict {
   const allocs = Array.isArray(line.allocations) ? (line.allocations as Row[]) : [];
   const firstAlloc = allocs[0] ?? {};
-  const out: Dict = scalarFields(line);
+  const out: Dict = dropDerivedDiscounts(scalarFields(line), "discountPercent", "discountAmount");
   if (!out.batchNo && firstAlloc.batchNo) out.batchNo = String(firstAlloc.batchNo);
   if (!out.serialNo && firstAlloc.serialNo) out.serialNo = String(firstAlloc.serialNo);
   if (!out.overrideReason && firstAlloc.overrideReason) out.overrideReason = String(firstAlloc.overrideReason);
@@ -168,6 +129,9 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const [orderLines, setOrderLines] = useState<SalesCtx["orderLines"]>([]);
   const [deliveryLines, setDeliveryLines] = useState<SalesCtx["deliveryLines"]>([]);
   const readyRef = useRef(false);
+  const rowsRef = useRef<Dict[]>([]);
+  rowsRef.current = rows;
+  const invoiceOrders = useRef(new Map<string, Row>());
   const [addresses, setAddresses] = useState<SalesCtx["addresses"]>([]);
   const creating = !id;
   const custom = useCustomFields(cfg.slug === "sales-orders" ? "sales_order" : undefined, id);
@@ -213,8 +177,21 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         const price = await api<{ data: { unitPrice?: string } }>(`/price-lists/resolve?${params}`).catch(() => undefined);
         row.unitPrice = trimDecimal(String(price?.data?.unitPrice ?? ""));
       }
+      // Diskon dokumen dihitung ulang dari semua baris, bukan ditambahkan per surat jalan.
+      const merged = [
+        ...rowsRef.current.filter((r) => r.itemId && !added.some((a) => a.deliveryNoteLineId === r.deliveryNoteLineId)),
+        ...added,
+      ];
+      rowsRef.current = merged;
+      if (order) invoiceOrders.current.set(orderId, order);
+      if (header.salesOrderId && !invoiceOrders.current.has(header.salesOrderId)) {
+        const first = (await api<{ data: Row }>(`/sales-orders/${encodeURIComponent(header.salesOrderId)}`)).data;
+        invoiceOrders.current.set(header.salesOrderId, first);
+      }
+      const discount = invoiceDocDiscount([...invoiceOrders.current.values()], merged);
       setHeader((h) => ({
         ...h,
+        ...discount,
         branchId: String(dn.branchId ?? ""),
         customerId: String(dn.customerId ?? ""),
         salesOrderId: h.salesOrderId || orderId,
@@ -222,10 +199,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         paymentTermId: h.paymentTermId || String(order?.paymentTermId ?? ""),
         updateStock: "false",
       }));
-      setRows((prev) => [
-        ...prev.filter((r) => r.itemId && !added.some((a) => a.deliveryNoteLineId === r.deliveryNoteLineId)),
-        ...added,
-      ]);
+      setRows(merged);
       setNotice(`Baris dari surat jalan ${String(dn.docNumber ?? "")} ditambahkan.`);
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memuat surat jalan.");
@@ -263,7 +237,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         if (!alive) return;
         const d = res.data;
         setDoc(d);
-        const h: Dict = scalarFields(d);
+        const h: Dict = dropDerivedDiscounts(scalarFields(d), "docDiscountPercent", "docDiscountAmount");
         if (cfg.slug === "customer-receipts") Object.assign(h, receiptFormFromDoc(d));
         if (cfg.slug === "sales-orders") {
           h.overrideCreditReason = h.creditOverrideReason ?? "";
@@ -273,7 +247,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         setHeader(h);
         const docLines = Array.isArray(d.lines) ? (d.lines as Row[]) : [];
         setRows(docLines.map(rowFromDocLine));
-        setEditing(d.status === "draft");
+        setEditing(d.status === "draft" && has(user, [perms.create]));
         setReady(true);
       })
       .catch((e: unknown) => {
@@ -324,6 +298,17 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
     api<{ data: Row }>(`/sales-orders/${encodeURIComponent(header.salesOrderId)}`)
       .then((r) => {
         const lines = Array.isArray(r.data.lines) ? (r.data.lines as Row[]) : [];
+        if (editing) {
+          const known = new Set(lines.map((l) => String(l.id)));
+          setHeader((h) => ({
+            ...h,
+            branchId: String(r.data.branchId ?? ""),
+            customerId: String(r.data.customerId ?? ""),
+            shippingAddressId: h.shippingAddressId || String(r.data.shippingAddressId ?? ""),
+          }));
+          // Baris milik pesanan sebelumnya tidak berlaku lagi.
+          setRows((prev) => prev.map((row) => (row.salesOrderLineId && !known.has(row.salesOrderLineId) ? {} : row)));
+        }
         setOrderLines(
           lines.map((l) => ({
             id: String(l.id ?? ""),
@@ -364,7 +349,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
     if (!id) return;
     const res = await api<{ data: Row }>(`${cfg.apiBase}/${encodeURIComponent(id)}`);
     setDoc(res.data);
-    setEditing(res.data.status === "draft");
+    setEditing(res.data.status === "draft" && has(user, [perms.create]));
     if (msg) setNotice(msg);
   }
 
@@ -433,7 +418,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         }
       }
       if (res.data) setDoc(res.data);
-      setEditing(res.data?.status === "draft");
+      setEditing(res.data?.status === "draft" && has(user, [perms.create]));
       setNotice(msg);
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Aksi gagal.");
@@ -454,7 +439,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
     try {
       const res = await api<{ data: { unitPrice?: string } }>(`/price-lists/resolve?${params.toString()}`);
       if (res.data?.unitPrice) {
-        setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, unitPrice: String(res.data.unitPrice) } : r)));
+        setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, unitPrice: trimDecimal(String(res.data.unitPrice)) } : r)));
       }
     } catch {
       // No matching price list; leave user price unchanged.
@@ -507,7 +492,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const canCreate = has(user, [perms.create]);
   const canPost = has(user, [perms.post]);
   const canCancel = has(user, [perms.cancel]);
-  const extraActions = doc && cfg.actions ? cfg.actions(doc, opts) : [];
+  const extraActions = (doc && cfg.actions ? cfg.actions(doc, opts) : [])
+    .filter((a) => !a.perm || has(user, [perms[a.perm]]));
 
   return (
     <>
@@ -592,7 +578,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               Buat faktur dari surat jalan
             </Link>
           )}
-          {!creating && cfg.slug === "sales-orders" && status === "posted" && canCreate && (
+          {!creating && cfg.slug === "sales-orders" && status === "posted" && canPost && (
             <>
               <button type="button" className="button" onClick={() => setReviseOpen(true)}>
                 Revisi baris
@@ -662,7 +648,12 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         <DocTabs
           fields={cfg.header(opts, ctx)}
           values={header}
-          onChange={editing ? setHeader : () => undefined}
+          onChange={editing ? (next) => setHeader(
+            // Persen dan nominal saling menggantikan: yang terakhir diketik berlaku.
+            next.docDiscountPercent !== header.docDiscountPercent ? { ...next, docDiscountAmount: "" }
+              : next.docDiscountAmount !== header.docDiscountAmount ? { ...next, docDiscountPercent: "" }
+                : next,
+          ) : () => undefined}
           decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}
         >
         <CustomFields state={custom} disabled={!editing} />
@@ -716,7 +707,13 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                       {cfg.columns.map((c) => {
                         const val = r[c.key] ?? "";
                         const update = (v: string) =>
-                          setRows((prev) => prev.map((row, i) => (i === idx ? { ...row, [c.key]: v } : row)));
+                          setRows((prev) => prev.map((row, i) => {
+                            if (i !== idx) return row;
+                            const source = c.key === "salesOrderLineId" ? orderLines.find((l) => l.id === v) : undefined;
+                            if (source) return pickOrderLine(row, source);
+                            // Persen diubah: nominal lama tidak lagi berlaku.
+                            return { ...row, [c.key]: v, ...(c.key === "discountPercent" && v !== (row.discountPercent ?? "") ? { discountAmount: "" } : {}) };
+                          }));
                         if (c.kind === "item") {
                           return (
                             <td key={c.key}>
@@ -727,15 +724,10 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                                 onChange={(e) => {
                                   const itemId = e.target.value;
                                   const item = opts.itemById[itemId];
-                                  setRows((prev) =>
-                                    prev.map((row, i) =>
-                                      i === idx
-                                        ? { ...row, itemId, uomId: row.uomId || item?.baseUomId || "" }
-                                        : row,
-                                    ),
-                                  );
+                                  const picked = pickItem(r, itemId, item?.baseUomId ?? "");
+                                  setRows((prev) => prev.map((row, i) => (i === idx ? pickItem(row, itemId, item?.baseUomId ?? "") : row)));
                                   if (itemId && (cfg.slug === "quotations" || cfg.slug === "sales-orders")) {
-                                    void resolveLinePrice(idx, { ...r, itemId });
+                                    void resolveLinePrice(idx, picked);
                                   }
                                 }}
                               >
@@ -961,6 +953,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               qty: String(l.id) === targetId ? String(values.qty) : String(l.qty),
               unitPrice: String(l.id) === targetId ? String(values.unitPrice) : String(l.unitPrice),
               discountPercent: String(l.discountPercent ?? "0"),
+              discountAmount: isZeroDecimal(String(l.discountPercent ?? "0")) ? String(l.discountAmount ?? "") : "",
               taxCodeId: String(l.taxCodeId ?? ""),
             }));
             const res = await api<{ data: Row }>(`/sales-orders/${encodeURIComponent(id!)}/revise-lines`, {

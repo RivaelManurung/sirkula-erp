@@ -119,7 +119,8 @@ func computeSalesLinesTx(ctx context.Context, tx pgx.Tx, refDate string, docDisc
 				return nil, shared.BadRequest(fmt.Sprintf("discountAmount baris %d harus >= 0.", i+1))
 			}
 		}
-		if discAmt.IsZero() && discPct.IsPositive() {
+		// Persen menentukan nominal; nominal kiriman hanya dipakai bila persen nol.
+		if discPct.IsPositive() {
 			discAmt = shared.RoundMoney(gross.Mul(discPct).Div(decimal.NewFromInt(100)))
 		}
 		if discAmt.GreaterThan(gross) {
@@ -176,7 +177,7 @@ func computeSalesLinesTx(ctx context.Context, tx pgx.Tx, refDate string, docDisc
 		}
 		docDiscAmt = d
 	}
-	if docDiscAmt.IsZero() && docDiscPct.IsPositive() {
+	if docDiscPct.IsPositive() {
 		docDiscAmt = shared.RoundMoney(netAfterLines.Mul(docDiscPct).Div(decimal.NewFromInt(100)))
 	}
 	if docDiscAmt.GreaterThan(netAfterLines) {
@@ -2692,9 +2693,9 @@ func (s *Service) ReviseSalesOrderLines(ctx context.Context, actor *auth.Actor, 
 	if _, err := tx.Exec(ctx, `
 		UPDATE sales_order
 		SET subtotal = $2::numeric, discount_total = $3::numeric, tax_total = $4::numeric,
-		    grand_total = $5::numeric, version = version + 1, updated_at = now()
+		    grand_total = $5::numeric, doc_discount_amount = $6::numeric, version = version + 1, updated_at = now()
 		WHERE id = $1
-	`, id, moneyStr(comp.Subtotal), moneyStr(comp.DiscountTotal), moneyStr(comp.TaxTotal), moneyStr(comp.GrandTotal)); err != nil {
+	`, id, moneyStr(comp.Subtotal), moneyStr(comp.DiscountTotal), moneyStr(comp.TaxTotal), moneyStr(comp.GrandTotal), moneyStr(comp.DocDiscountAmount)); err != nil {
 		return nil, shared.Internal("Gagal memperbarui total pesanan.", err)
 	}
 	reloaded, err := loadSalesOrderTx(ctx, tx, actor, id)

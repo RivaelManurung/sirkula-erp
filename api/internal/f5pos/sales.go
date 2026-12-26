@@ -1261,6 +1261,40 @@ func (s *Service) getSaleTx(ctx context.Context, tx pgx.Tx, id string) (*POSSale
 	return &sale, nil
 }
 
+var (
+	receiptKindLabels   = map[string]string{"sale": "Penjualan", "return": "Retur"}
+	receiptStatusLabels = map[string]string{"draft": "Draft", "posted": "Selesai", "voided": "Dibatalkan", "cancelled": "Dibatalkan"}
+	receiptMethodLabels = map[string]string{"cash": "Tunai", "transfer": "Transfer", "qris": "QRIS", "edc": "EDC / Kartu"}
+)
+
+func label(labels map[string]string, key string) string {
+	if v, ok := labels[key]; ok {
+		return v
+	}
+	return key
+}
+
+// formatReceiptNumber mengubah angka desimal dari database ke gaya Indonesia (12.000 atau 12.000,50)
+// tanpa konversi float.
+func formatReceiptNumber(value string, minDecimals int) string {
+	units, frac, _ := strings.Cut(value, ".")
+	sign := ""
+	if rest, neg := strings.CutPrefix(units, "-"); neg {
+		sign, units = "-", rest
+	}
+	for i := len(units) - 3; i > 0; i -= 3 {
+		units = units[:i] + "." + units[i:]
+	}
+	frac = strings.TrimRight(frac, "0")
+	for frac != "" && len(frac) < minDecimals {
+		frac += "0"
+	}
+	if frac != "" {
+		units += "," + frac
+	}
+	return sign + units
+}
+
 // PrintReceiptHTML generates an XSS-safe thermal receipt HTML (58mm or 80mm) (POS-05).
 func (s *Service) PrintReceiptHTML(ctx context.Context, actor *auth.Actor, saleID string, width string) (string, error) {
 	sale, err := s.GetSale(ctx, actor, saleID)
@@ -1298,31 +1332,31 @@ func (s *Service) PrintReceiptHTML(ctx context.Context, actor *auth.Actor, saleI
 	buf.WriteString(`</div><div class="hr"></div>`)
 	buf.WriteString(`No: ` + esc(num) + `<br>`)
 	buf.WriteString(`Tgl: ` + esc(sale.DocDate) + `<br>`)
-	buf.WriteString(`Jenis: ` + esc(strings.ToUpper(sale.Kind)) + ` (` + esc(sale.Status) + `)<br>`)
+	buf.WriteString(`Jenis: ` + esc(label(receiptKindLabels, sale.Kind)) + ` (` + esc(label(receiptStatusLabels, sale.Status)) + `)<br>`)
 	buf.WriteString(`Pelanggan: ` + esc(cust) + `<br>`)
 	buf.WriteString(`<div class="hr"></div><table>`)
 	for _, l := range sale.Lines {
 		buf.WriteString(`<tr><td colspan="2">` + esc(l.ItemName) + `</td></tr>`)
-		buf.WriteString(`<tr><td>` + esc(l.Qty) + ` ` + esc(l.UOMCode) + ` x ` + esc(l.UnitPrice) + `</td><td class="r">` + esc(l.LineTotal) + `</td></tr>`)
+		buf.WriteString(`<tr><td>` + esc(formatReceiptNumber(l.Qty, 0)) + ` ` + esc(l.UOMCode) + ` x ` + esc(formatReceiptNumber(l.UnitPrice, 2)) + `</td><td class="r">` + esc(formatReceiptNumber(l.LineTotal, 2)) + `</td></tr>`)
 		if l.DiscountAmount != "0.00" {
-			buf.WriteString(`<tr><td>&nbsp;Diskon</td><td class="r">-` + esc(l.DiscountAmount) + `</td></tr>`)
+			buf.WriteString(`<tr><td>&nbsp;Diskon</td><td class="r">-` + esc(formatReceiptNumber(l.DiscountAmount, 2)) + `</td></tr>`)
 		}
 	}
 	buf.WriteString(`</table><div class="hr"></div><table>`)
-	buf.WriteString(`<tr><td>Subtotal</td><td class="r">` + esc(sale.Subtotal) + `</td></tr>`)
+	buf.WriteString(`<tr><td>Subtotal</td><td class="r">` + esc(formatReceiptNumber(sale.Subtotal, 2)) + `</td></tr>`)
 	if sale.DiscountTotal != "0.00" {
-		buf.WriteString(`<tr><td>Diskon</td><td class="r">-` + esc(sale.DiscountTotal) + `</td></tr>`)
+		buf.WriteString(`<tr><td>Diskon</td><td class="r">-` + esc(formatReceiptNumber(sale.DiscountTotal, 2)) + `</td></tr>`)
 	}
 	if sale.TaxTotal != "0.00" {
-		buf.WriteString(`<tr><td>Pajak</td><td class="r">` + esc(sale.TaxTotal) + `</td></tr>`)
+		buf.WriteString(`<tr><td>Pajak</td><td class="r">` + esc(formatReceiptNumber(sale.TaxTotal, 2)) + `</td></tr>`)
 	}
-	buf.WriteString(`<tr><td><strong>Total</strong></td><td class="r"><strong>` + esc(sale.GrandTotal) + `</strong></td></tr>`)
+	buf.WriteString(`<tr><td><strong>Total</strong></td><td class="r"><strong>` + esc(formatReceiptNumber(sale.GrandTotal, 2)) + `</strong></td></tr>`)
 	buf.WriteString(`</table><div class="hr"></div><table>`)
 	for _, p := range sale.Payments {
-		buf.WriteString(`<tr><td>Bayar (` + esc(strings.ToUpper(p.Method)) + `)</td><td class="r">` + esc(p.Amount) + `</td></tr>`)
+		buf.WriteString(`<tr><td>Bayar (` + esc(label(receiptMethodLabels, p.Method)) + `)</td><td class="r">` + esc(formatReceiptNumber(p.Amount, 2)) + `</td></tr>`)
 	}
 	if sale.ChangeAmount != "0.00" {
-		buf.WriteString(`<tr><td>Kembali</td><td class="r">` + esc(sale.ChangeAmount) + `</td></tr>`)
+		buf.WriteString(`<tr><td>Kembali</td><td class="r">` + esc(formatReceiptNumber(sale.ChangeAmount, 2)) + `</td></tr>`)
 	}
 	buf.WriteString(`</table><div class="hr"></div><div class="c">Terima kasih</div></body></html>`)
 	return buf.String(), nil

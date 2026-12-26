@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GET, POST } from "../app/api/[...path]/route.ts";
 import {
+  billRows,
+  receiveRows,
   buildPaymentAllocations,
   buildPaymentDeductions,
   chainTypeToHref,
@@ -377,4 +379,21 @@ test("helper F6: settlement marketplace, pelepasan aset, ambang UMKM, dan custom
   assert.equal(isValidCustomFieldKey("No-BPOM"), false);
   assert.equal(isValidCustomFieldKey("1abc"), false);
   assert.deepEqual(parseCustomFieldOptions("A, B\nC, A"), ["A", "B", "C"]);
+});
+
+test("prefill penerimaan dan tagihan dari PO memakai sisa yang belum diterima / ditagih", () => {
+  const poLines = [
+    { id: "l1", itemId: "i1", itemType: "stock", uomId: "box", conversionFactor: "12", qty: "10.000000", qtyReceived: "36.000000", qtyBilled: "0", unitPrice: "12000.000000", discountPercent: "0.0000", taxCodeId: "ppn" },
+    { id: "l2", itemId: "i2", itemType: "service", uomId: "pcs", conversionFactor: "1", qty: "2", qtyReceived: "0", qtyBilled: "0", unitPrice: "5000.000000", taxCodeId: null },
+  ];
+  assert.deepEqual(receiveRows(poLines).map((r) => [r.poLineId, r.qtyReceived]), [["l1", "7"]]);
+  const received = [
+    { id: "g1", poLineId: "l1", baseQty: "24.000000", qtyBilled: "12.000000", qtyReturned: "0", inspectionStatus: "lulus" },
+    { id: "g2", poLineId: "l1", baseQty: "12.000000", qtyBilled: "0", qtyReturned: "12.000000", inspectionStatus: "lulus" },
+    { id: "g3", poLineId: "l1", baseQty: "12.000000", qtyBilled: "0", qtyReturned: "0", inspectionStatus: "menunggu" },
+  ];
+  assert.deepEqual(
+    billRows(poLines, received).map((r) => [r.poLineId, r.receiptLineId, r.qty, r.unitPrice, r.taxCodeId]),
+    [["l1", "g1", "1", "12000", "ppn"], ["l2", "", "2", "5000", ""]],
+  );
 });

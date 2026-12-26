@@ -1052,6 +1052,7 @@ func (s *Service) CreateCreditNote(ctx context.Context, actor *auth.Actor, in Cr
 
 	subtotal := decimal.Zero
 	taxTotal := decimal.Zero
+	grandTotal := decimal.Zero
 	type compLine struct {
 		in  CreditNoteLineInput
 		qty decimal.Decimal
@@ -1076,9 +1077,10 @@ func (s *Service) CreateCreditNote(ctx context.Context, actor *auth.Actor, in Cr
 		}
 		subtotal = subtotal.Add(sub)
 		taxTotal = taxTotal.Add(ts.TaxAmount)
+		// LineTotal sudah memperhitungkan harga yang termasuk pajak.
+		grandTotal = grandTotal.Add(ts.LineTotal)
 		clines = append(clines, compLine{in: l, qty: qty, up: up, sub: sub, tax: ts})
 	}
-	grandTotal := subtotal.Add(taxTotal)
 	if invoiceID := strings.TrimSpace(in.SalesInvoiceID); invoiceID != "" {
 		inv, err := lockInvoiceTx(ctx, tx, invoiceID)
 		if err != nil {
@@ -1142,6 +1144,7 @@ func (s *Service) UpdateCreditNote(ctx context.Context, actor *auth.Actor, id st
 	postingDate := defaultDate(in.PostingDate)
 	subtotal := decimal.Zero
 	taxTotal := decimal.Zero
+	grandTotal := decimal.Zero
 	type compLine struct {
 		in  CreditNoteLineInput
 		qty decimal.Decimal
@@ -1166,9 +1169,10 @@ func (s *Service) UpdateCreditNote(ctx context.Context, actor *auth.Actor, id st
 		}
 		subtotal = subtotal.Add(sub)
 		taxTotal = taxTotal.Add(ts.TaxAmount)
+		// LineTotal sudah memperhitungkan harga yang termasuk pajak.
+		grandTotal = grandTotal.Add(ts.LineTotal)
 		clines = append(clines, compLine{in: l, qty: qty, up: up, sub: sub, tax: ts})
 	}
-	grandTotal := subtotal.Add(taxTotal)
 	_, _ = tx.Exec(ctx, `
 		UPDATE credit_note SET reason=$2, notes=$3, doc_date=$4::date, posting_date=$5::date,
 		    subtotal=$6::numeric, tax_total=$7::numeric, grand_total=$8::numeric, version=version+1, updated_at=now()
@@ -1259,7 +1263,6 @@ func (s *Service) PostCreditNote(ctx context.Context, actor *auth.Actor, id stri
 	if err != nil {
 		return nil, err
 	}
-	sub := mustDec(subStr)
 	tax := mustDec(taxStr)
 	grand := mustDec(grandStr)
 	prefix := "CN"
@@ -1293,10 +1296,12 @@ func (s *Service) PostCreditNote(ctx context.Context, actor *auth.Actor, id stri
 		}
 	}
 
+	// Pendapatan tanpa pajak, juga bila harga sudah termasuk pajak.
+	net := grand.Sub(tax)
 	var jLines []accounting.JournalLineInput
 	if direction == "credit" {
-		if sub.IsPositive() {
-			jLines = append(jLines, accounting.JournalLineInput{AccountID: revAccID, BranchID: branchID, Debit: sub, Memo: "Retur/koreksi penjualan " + docNumber})
+		if net.IsPositive() {
+			jLines = append(jLines, accounting.JournalLineInput{AccountID: revAccID, BranchID: branchID, Debit: net, Memo: "Retur/koreksi penjualan " + docNumber})
 		}
 		if tax.IsPositive() {
 			taxAccID, err := resolveAccountTx(ctx, tx, "sales", "tax_output_account", "tax_output")
@@ -1308,8 +1313,8 @@ func (s *Service) PostCreditNote(ctx context.Context, actor *auth.Actor, id stri
 		jLines = append(jLines, accounting.JournalLineInput{AccountID: arAccID, BranchID: branchID, PartyID: customerID, Credit: grand, Memo: "Nota kredit " + docNumber})
 	} else {
 		jLines = append(jLines, accounting.JournalLineInput{AccountID: arAccID, BranchID: branchID, PartyID: customerID, Debit: grand, Memo: "Nota debit " + docNumber})
-		if sub.IsPositive() {
-			jLines = append(jLines, accounting.JournalLineInput{AccountID: revAccID, BranchID: branchID, Credit: sub, Memo: "Penyesuaian penjualan " + docNumber})
+		if net.IsPositive() {
+			jLines = append(jLines, accounting.JournalLineInput{AccountID: revAccID, BranchID: branchID, Credit: net, Memo: "Penyesuaian penjualan " + docNumber})
 		}
 		if tax.IsPositive() {
 			taxAccID, err := resolveAccountTx(ctx, tx, "sales", "tax_output_account", "tax_output")

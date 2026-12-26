@@ -159,3 +159,73 @@ export function statementRows(statement: Row) {
     })),
   ];
 }
+
+/** Bila persen diisi, nominalnya turunan: jangan disimpan di form agar tidak dikirim basi. */
+export function dropDerivedDiscounts(values: Record<string, string>, percentKey: string, amountKey: string): Record<string, string> {
+  return scaled(values[percentKey], 6) > BigInt(0) ? { ...values, [amountKey]: "" } : values;
+}
+
+/** Ganti barang: satuan kembali ke satuan dasar barang baru. */
+export function pickItem(row: Record<string, string>, itemId: string, baseUomId: string): Record<string, string> {
+  return { ...row, itemId, uomId: baseUomId };
+}
+
+export function pickOrderLine(
+  row: Record<string, string>,
+  line: { id: string; itemId: string; uomId: string; warehouseId?: string; remaining: string },
+): Record<string, string> {
+  return {
+    ...row, salesOrderLineId: line.id, itemId: line.itemId, uomId: line.uomId,
+    warehouseId: line.warehouseId || row.warehouseId || "", qty: line.remaining,
+  };
+}
+
+/**
+ * Diskon dokumen pesanan untuk baris faktur. Persen diteruskan apa adanya; nominal
+ * dibagi menurut nilai yang ditagih secara kumulatif sehingga total semua faktur
+ * tidak pernah melebihi diskon pesanan. null = pesanan tanpa diskon dokumen.
+ */
+export function invoiceDocDiscount(orders: Row[], rows: Record<string, string>[]) {
+  let total = BigInt(0);
+  const used: { percent: bigint; raw: unknown; rows: number }[] = [];
+  for (const order of orders) {
+    const discount = scaled(order.docDiscountAmount, 2);
+    const percent = scaled(order.docDiscountPercent, 6);
+    if (discount <= BigInt(0) && percent <= BigInt(0)) continue;
+    let net = BigInt(0);
+    let before = BigInt(0);
+    let now = BigInt(0);
+    let matched = 0;
+    for (const line of list(order.lines)) {
+      const value = scaled(line.lineSubtotal, 2) * BigInt(1_000_000);
+      net += value;
+      const baseQty = scaled(line.baseQty, 6);
+      if (baseQty > BigInt(0)) before += (value * scaled(line.qtyInvoicedBase, 6)) / baseQty;
+      const qty = scaled(line.qty, 6);
+      for (const row of rows) {
+        if (row.salesOrderLineId !== line.id || row.uomId !== line.uomId || qty <= BigInt(0)) continue;
+        now += (value * scaled(row.qty, 6)) / qty;
+        matched++;
+      }
+    }
+    if (!matched || net <= BigInt(0)) continue;
+    const upTo = (billed: bigint) => (discount * (billed > net ? net : billed)) / net;
+    total += upTo(before + now) - upTo(before);
+    used.push({ percent, raw: order.docDiscountPercent, rows: matched });
+  }
+  if (!used.length) return null;
+  const only = used.length === 1 ? used[0] : undefined;
+  if (only && only.percent > BigInt(0) && only.rows === rows.filter((row) => row.itemId).length) {
+    return { docDiscountPercent: trimDecimal(text(only.raw)), docDiscountAmount: "" };
+  }
+  return { docDiscountPercent: "", docDiscountAmount: unscaled(total, 2) };
+}
+
+/** Body PUT /price-lists/:id/items; baris tanpa barang diabaikan. */
+export function priceItemsBody(rows: Record<string, string>[]) {
+  return {
+    items: rows.filter((row) => row.itemId).map((row) => ({
+      itemId: row.itemId, uomId: row.uomId, minQty: row.minQty || "1", unitPrice: row.unitPrice || "",
+    })),
+  };
+}

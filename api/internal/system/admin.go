@@ -1566,6 +1566,16 @@ func (s *Service) UpsertNumbering(ctx context.Context, actor *auth.Actor, in Ups
 	return &d, nil
 }
 
+// defaultDocPrefixes adalah awalan nomor untuk tipe dokumen yang belum punya counter.
+// Harus unik terhadap awalan modul lain (mis. DN dipakai nota debit penjualan).
+var defaultDocPrefixes = map[string]string{
+	"PURCHASE_REQUEST": "PR", "PURCHASE_ORDER": "PO", "GOODS_RECEIPT": "GR", "VENDOR_BILL": "VB",
+	"PAYMENT": "PAY", "PURCHASE_RETURN": "PRT", "DEBIT_NOTE": "DNP", "TRANSFER_REQUEST": "TRQ",
+	"CASH_TRANSFER": "CTF", "CASH_TRANSACTION": "CTX", "STOCK_OPENING": "SOP", "STOCK_ADJUSTMENT": "ADJ",
+	"STOCK_VALUE_ADJUSTMENT": "SVA", "STOCK_TRANSFER": "TRF", "STOCK_COUNT": "OPN", "STOCK_DISPOSAL": "DSP",
+	"KASBON": "KSB", "PAYROLL": "PRL", "pick_list": "PL", "repack": "RPK", "shipment": "SHP",
+}
+
 // NextDocNumberTx atomically increments doc_counter inside the posting transaction (BR-10).
 func NextDocNumberTx(ctx context.Context, tx pgx.Tx, docType, branchID, postingDate string) (string, error) {
 	periodKey := "0000"
@@ -1594,7 +1604,10 @@ func NextDocNumberTx(ctx context.Context, tx pgx.Tx, docType, branchID, postingD
 		LIMIT 1
 	`, docType, branchID).Scan(&tmplPrefix, &tmplPadding, &tmplFormat)
 	if errors.Is(err, pgx.ErrNoRows) {
-		tmplPrefix = strings.ToUpper(strings.TrimSpace(docType))
+		tmplPrefix = defaultDocPrefixes[docType]
+		if tmplPrefix == "" {
+			tmplPrefix = strings.ToUpper(strings.TrimSpace(docType))
+		}
 		tmplPadding = 4
 		tmplFormat = "{PREFIX}-{SERIES}-{PERIOD}-{SEQ}"
 	} else if err != nil {

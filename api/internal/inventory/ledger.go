@@ -890,26 +890,41 @@ type StockCardFilter struct {
 }
 
 type StockCardRow struct {
-	ID           string    `json:"id"`
-	ItemID       string    `json:"itemId"`
-	WarehouseID  string    `json:"warehouseId"`
-	BranchID     string    `json:"branchId"`
-	PostingAt    time.Time `json:"postingAt"`
-	PostingDate  string    `json:"postingDate"`
-	Seq          int64     `json:"seq"`
-	SourceType   string    `json:"sourceType"`
-	SourceID     string    `json:"sourceId"`
-	SourceLineID string    `json:"sourceLineId"`
-	QtyDelta     string    `json:"qtyDelta"`
-	RunningQty   string    `json:"runningQty"`
-	UnitCost     *string   `json:"unitCost,omitempty"`
-	ValueDelta   *string   `json:"valueDelta,omitempty"`
-	BatchID      *string   `json:"batchId,omitempty"`
-	BatchNo      *string   `json:"batchNo,omitempty"`
-	SerialID     *string   `json:"serialId,omitempty"`
-	SerialNo     *string   `json:"serialNo,omitempty"`
-	CreatedBy    string    `json:"createdBy"`
+	ID            string    `json:"id"`
+	ItemID        string    `json:"itemId"`
+	WarehouseID   string    `json:"warehouseId"`
+	BranchID      string    `json:"branchId"`
+	PostingAt     time.Time `json:"postingAt"`
+	PostingDate   string    `json:"postingDate"`
+	Seq           int64     `json:"seq"`
+	SourceType    string    `json:"sourceType"`
+	SourceID      string    `json:"sourceId"`
+	SourceLineID  string    `json:"sourceLineId"`
+	DocNumber     string    `json:"docNumber"`
+	ItemSKU       string    `json:"itemSku"`
+	WarehouseCode string    `json:"warehouseCode"`
+	QtyDelta      string    `json:"qtyDelta"`
+	RunningQty    string    `json:"runningQty"`
+	UnitCost      *string   `json:"unitCost,omitempty"`
+	ValueDelta    *string   `json:"valueDelta,omitempty"`
+	BatchID       *string   `json:"batchId,omitempty"`
+	BatchNo       *string   `json:"batchNo,omitempty"`
+	SerialID      *string   `json:"serialId,omitempty"`
+	SerialNo      *string   `json:"serialNo,omitempty"`
+	CreatedBy     string    `json:"createdBy"`
 }
+
+// stockDocNumbersSQL memetakan stock_ledger.source_id ke nomor dokumennya (id unik lintas tabel).
+const stockDocNumbersSQL = `
+	SELECT id, number FROM goods_receipt UNION ALL SELECT id, number FROM purchase_return
+	UNION ALL SELECT id, number FROM vendor_bill UNION ALL SELECT id, number FROM debit_note
+	UNION ALL SELECT id, number FROM landed_cost UNION ALL SELECT id, number FROM stock_opening
+	UNION ALL SELECT id, number FROM stock_adjustment UNION ALL SELECT id, number FROM stock_value_adjustment
+	UNION ALL SELECT id, number FROM stock_transfer UNION ALL SELECT id, number FROM stock_count
+	UNION ALL SELECT id, doc_number FROM stock_disposal UNION ALL SELECT id, number FROM repack_order
+	UNION ALL SELECT id, number FROM pos_sale UNION ALL SELECT id, doc_number FROM delivery_note
+	UNION ALL SELECT id, doc_number FROM sales_invoice UNION ALL SELECT id, doc_number FROM sales_return
+`
 
 func (s *Service) GetStockCard(ctx context.Context, actor *auth.Actor, f StockCardFilter) ([]StockCardRow, error) {
 	if err := auth.Authorize(actor, "inventory:view", f.BranchID); err != nil {
@@ -950,8 +965,12 @@ func (s *Service) GetStockCard(ctx context.Context, actor *auth.Actor, f StockCa
 			sl.posting_at, sl.posting_date::text, sl.seq,
 			sl.source_type, sl.source_id, sl.source_line_id,
 			sl.qty_delta::text, sl.unit_cost::text, sl.value_delta::text,
-			sl.batch_id, b.batch_no, sl.serial_id, sr.serial_no, sl.created_by
+			sl.batch_id, b.batch_no, sl.serial_id, sr.serial_no, sl.created_by,
+			COALESCE(d.number, ''), i.sku, w.code
 		FROM stock_ledger sl
+		JOIN item i ON i.id = sl.item_id
+		JOIN warehouse w ON w.id = sl.warehouse_id
+		LEFT JOIN (`+stockDocNumbersSQL+`) d ON d.id = sl.source_id
 		LEFT JOIN batch b ON b.id = sl.batch_id
 		LEFT JOIN serial sr ON sr.id = sl.serial_id
 		%s
@@ -973,6 +992,7 @@ func (s *Service) GetStockCard(ctx context.Context, actor *auth.Actor, f StockCa
 			&r.SourceType, &r.SourceID, &r.SourceLineID,
 			&r.QtyDelta, &ucStr, &vdStr,
 			&r.BatchID, &r.BatchNo, &r.SerialID, &r.SerialNo, &r.CreatedBy,
+			&r.DocNumber, &r.ItemSKU, &r.WarehouseCode,
 		); err != nil {
 			return nil, shared.Internal("Gagal memindai kartu stok.", err)
 		}

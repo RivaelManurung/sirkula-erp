@@ -240,6 +240,32 @@ func requireAnyPerm(actor *auth.Actor, pairs [][2]string) error {
 	return shared.Forbidden("Anda tidak memiliki izin untuk aksi ini.")
 }
 
+// Salesperson adalah pilihan sales pada dokumen: hanya id dan nama.
+type Salesperson struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ListSalespeople mengembalikan pengguna aktif yang berbagi cabang dengan pemanggil.
+func (s *Service) ListSalespeople(ctx context.Context, actor *auth.Actor) ([]Salesperson, error) {
+	if err := requirePerm(actor, "sales_orders", "view"); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, u.name FROM app_user u
+		WHERE u.active AND EXISTS (SELECT 1 FROM user_branch ub WHERE ub.user_id = u.id AND ub.branch_id = ANY($1))
+		ORDER BY u.name, u.id
+	`, actor.BranchIDs)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca daftar sales.", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Salesperson])
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca daftar sales.", err)
+	}
+	return out, nil
+}
+
 func resolveAccountTx(ctx context.Context, tx pgx.Tx, scopeKey, mappingKey, fallbackType string) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `

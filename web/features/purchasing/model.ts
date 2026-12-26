@@ -9,11 +9,11 @@ export type Dict = Record<string, string>;
 export type Row = Record<string, unknown>;
 
 export type ItemOpt = { id: string; code: string; name: string; itemType: string; baseUomId: string; hasBatch: boolean; hasSerial: boolean };
-export type PoLineOpt = { id: string; itemId: string; uomId: string; unitPrice?: string; conversionFactor?: string; label: string; remaining: string };
+export type PoLineOpt = { id: string; itemId: string; uomId: string; unitPrice?: string; conversionFactor?: string; label: string; remaining: string; fill?: Dict };
 
 export type Ctx = {
   poLines: PoLineOpt[];
-  receiptLines: { id: string; itemId?: string; label: string; remaining: string }[];
+  receiptLines: { id: string; itemId?: string; label: string; remaining: string; fill?: Dict }[];
 };
 export type Opts = {
   branches: Option[];
@@ -179,7 +179,7 @@ export const docConfigs: Record<string, DocConfig> = {
       { name: "vendorId", label: "Pemasok", kind: "select", options: o.vendors, required: true }, { name: "warehouseId", label: "Gudang", kind: "select", options: o.warehouses, required: true },
       { name: "paymentTermId", label: "Termin pembayaran", kind: "select", options: o.terms }, { name: "purchaseRequestId", label: "Dari permintaan pembelian", kind: "select", options: o.prs },
       { name: "termsTemplateId", label: "Template syarat & ketentuan", kind: "select", options: o.termsTemplates }, { name: "notes", label: "Catatan", kind: "textarea" }],
-    columns: [itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "discountPercent", label: "Diskon %", kind: "text", width: "90px" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }],
+    columns: [itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "discountPercent", label: "Diskon %", kind: "qty", width: "90px" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }],
     keep: ["id", "itemId", "sourceLineId", "warehouseId", "description", "notes"],
     lineToApi: (r) => {
       // Barang diganti: keterangan dan asal permintaan baris lama tidak berlaku lagi.
