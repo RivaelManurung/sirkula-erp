@@ -224,6 +224,21 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 	isIncoming := in.QtyDelta.IsPositive()
 	absQty := in.QtyDelta.Abs()
 
+	// Quarantine stock is not yet (or no longer) fit to sell or consume. It only
+	// leaves through inspection, transfer, adjustment, or a return to the supplier.
+	if !isIncoming {
+		switch in.SourceType {
+		case "delivery_note", "sales_invoice", "pos_sale", "repack", "mfg_material_issue", "mfg_subcontract_send":
+			var quarantine bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM warehouse WHERE id = $1 AND type = 'quarantine')`, in.WarehouseID).Scan(&quarantine); err != nil {
+				return nil, shared.Internal("Gagal membaca gudang.", err)
+			}
+			if quarantine {
+				return nil, shared.Conflict("Barang di gudang karantina tidak dapat dijual atau dipakai (INV-27).")
+			}
+		}
+	}
+
 	if hasBatch || hasSerial {
 		if err := ValidateAllocationSum(absQty, in.Allocations); err != nil {
 			return nil, err

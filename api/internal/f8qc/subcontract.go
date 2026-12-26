@@ -280,6 +280,14 @@ func (s *Service) CreateSubcontractOrder(ctx context.Context, actor *auth.Actor,
 	if outUom == "" {
 		outUom = outBaseUom
 	}
+	for _, wh := range []string{in.SourceWarehouseID, in.VendorWarehouseID, in.TargetWarehouseID} {
+		if err := f8mfg.RequireWarehouseTx(ctx, tx, wh, in.BranchID); err != nil {
+			return nil, err
+		}
+	}
+	if in.VendorWarehouseID == in.SourceWarehouseID {
+		return nil, shared.BadRequest("Gudang pemasok harus berbeda dari gudang bahan.")
+	}
 	docNo, err := accounting.NextDocNumberTx(ctx, tx, "SC", in.BranchID, pDate, "SC")
 	if err != nil {
 		return nil, err
@@ -363,6 +371,13 @@ func (s *Service) SendSubcontractMaterials(ctx context.Context, actor *auth.Acto
 		}
 	}
 	totalSentCost := decimal.Zero
+	var srcAcc, vendorAcc string
+	if srcAcc, err = inventory.ResolveStockAccountTx(ctx, tx, o.SourceWarehouseID); err != nil {
+		return nil, err
+	}
+	if vendorAcc, err = inventory.ResolveStockAccountTx(ctx, tx, o.VendorWarehouseID); err != nil {
+		return nil, err
+	}
 	for _, m := range mats {
 		qty, err := parsePosDec(m.Qty, "materials.qty")
 		if err != nil {
@@ -371,6 +386,16 @@ func (s *Service) SendSubcontractMaterials(ctx context.Context, actor *auth.Acto
 		allocs, err := toInvAllocs(m.Allocations)
 		if err != nil {
 			return nil, err
+		}
+		var remaining decimal.Decimal
+		err = tx.QueryRow(ctx, `
+			SELECT (COALESCE(SUM(planned_qty - sent_qty), 0))::text FROM mfg_subcontract_material
+			WHERE subcontract_order_id = $1 AND item_id = $2`, o.ID, m.ItemID).Scan(&remaining)
+		if err != nil {
+			return nil, err
+		}
+		if qty.GreaterThan(remaining) {
+			return nil, shared.Conflict("Bahan tidak ada di order atau melebihi sisa rencana kirim.")
 		}
 		mvOut, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
 			ItemID:       m.ItemID,
@@ -406,11 +431,26 @@ func (s *Service) SendSubcontractMaterials(ctx context.Context, actor *auth.Acto
 			return nil, err
 		}
 		totalSentCost = totalSentCost.Add(cost)
-		_, _ = tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			UPDATE mfg_subcontract_material
 			SET sent_qty = sent_qty + $3, sent_cost = sent_cost + $4
-			WHERE subcontract_order_id = $1 AND item_id = $2
-		`, o.ID, m.ItemID, fmtQty(qty), fmtMoney(cost))
+			WHERE id = (SELECT id FROM mfg_subcontract_material WHERE subcontract_order_id = $1 AND item_id = $2 ORDER BY id LIMIT 1)
+		`, o.ID, m.ItemID, fmtQty(qty), fmtMoney(cost)); err != nil {
+			return nil, err
+		}
+	}
+	if srcAcc != vendorAcc && totalSentCost.IsPositive() {
+		if _, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
+			DocType: "SC", DefaultPrefix: "SC", BranchID: o.BranchID, PostingDate: pDate,
+			SourceType: "mfg_subcontract_send", SourceID: o.ID, Purpose: shared.NewID("send"),
+			Memo: "Kirim bahan subkontrak " + o.DocNo,
+			Lines: []accounting.JournalLineInput{
+				{AccountID: vendorAcc, BranchID: o.BranchID, Debit: totalSentCost, Credit: decimal.Zero},
+				{AccountID: srcAcc, BranchID: o.BranchID, Debit: decimal.Zero, Credit: totalSentCost},
+			},
+		}, meta); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE mfg_subcontract_order
@@ -470,6 +510,10 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 	plannedOut, _ := decimal.NewFromString(o.PlannedOutputQty)
 	prevRecv, _ := decimal.NewFromString(o.ReceivedOutputQty)
 	ratio := recvQty.Div(plannedOut)
+	if prevRecv.Add(recvQty).GreaterThan(plannedOut) {
+		return nil, shared.Conflict("Kuantitas diterima melebihi sisa order subkontrak.")
+	}
+	final := prevRecv.Add(recvQty).Equal(plannedOut)
 
 	svcFee, _ := decimal.NewFromString(o.ServiceFee)
 	if strings.TrimSpace(in.ServiceFee) != "" {
@@ -487,7 +531,11 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 	matCostUsed := decimal.Zero
 	for _, m := range dbMats {
 		sentQty, _ := decimal.NewFromString(m.SentQty)
-		consumeQty := sentQty.Mul(ratio).Round(6)
+		usedQty, _ := decimal.NewFromString(m.ConsumedQty)
+		consumeQty := decimal.Min(sentQty.Mul(ratio).Round(6), sentQty.Sub(usedQty))
+		if final {
+			consumeQty = sentQty.Sub(usedQty)
+		}
 		if !consumeQty.IsPositive() {
 			continue
 		}
@@ -565,9 +613,18 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 	}
 
 	if fgTotalCost.IsPositive() {
-		fgAcc, _ := inventory.ResolveStockAccountTx(ctx, tx, o.TargetWarehouseID)
-		rmAcc, _ := inventory.ResolveStockAccountTx(ctx, tx, o.VendorWarehouseID)
-		svcAcc, _ := f8mfg.ResolveProdAccountTx(ctx, tx, "subcontract_expense_account")
+		fgAcc, err := inventory.ResolveStockAccountTx(ctx, tx, o.TargetWarehouseID)
+		if err != nil {
+			return nil, err
+		}
+		rmAcc, err := inventory.ResolveStockAccountTx(ctx, tx, o.VendorWarehouseID)
+		if err != nil {
+			return nil, err
+		}
+		svcAcc, err := f8mfg.ResolveProdAccountTx(ctx, tx, "subcontract_expense_account")
+		if err != nil {
+			return nil, err
+		}
 		lines := []accounting.JournalLineInput{
 			{AccountID: fgAcc, BranchID: o.BranchID, Debit: fgTotalCost, Credit: decimal.Zero, Memo: "Hasil subkontrak " + o.DocNo},
 		}
@@ -584,7 +641,7 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 			PostingDate:   pDate,
 			SourceType:    "mfg_subcontract_receive",
 			SourceID:      o.ID,
-			Purpose:       "receive",
+			Purpose:       shared.NewID("receive"),
 			Memo:          "Terima hasil subkontrak " + o.DocNo,
 			Lines:         lines,
 		}, meta); err != nil {

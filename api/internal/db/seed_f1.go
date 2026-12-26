@@ -110,6 +110,20 @@ func SeedF1(ctx context.Context, connStr string) error {
 		}
 	}
 
+	// Production mappings (MFG-05) point at their own accounts, never at inventory.
+	for key, code := range map[string]string{
+		"wip_account": "1-1520", "variance_account": "5-1100", "labor_applied_account": "5-1110",
+		"overhead_applied_account": "5-1120", "subcontract_expense_account": "5-1130",
+	} {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO account_mapping (id, scope_type, scope_key, mapping_key, account_id, updated_by)
+			SELECT $1, 'transaction', 'production', $2, id, 'seed' FROM account WHERE code = $3 AND is_group = false
+			ON CONFLICT (scope_type, scope_key, mapping_key) DO NOTHING
+		`, "map-prod-"+key, key, code); err != nil {
+			return fmt.Errorf("seed account_mapping %s: %w", key, err)
+		}
+	}
+
 	// 4. Default tax code PPN_UMUM (MD-10, TAX-01, verified=false per Lampiran A V-04)
 	taxOutID, _ := findAccID("tax_output")
 	var taxOutPtr *string

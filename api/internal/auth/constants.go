@@ -260,6 +260,7 @@ var DefaultRoles = []DefaultRoleDef{
 		Description: "BoM, work order, hasil produksi.",
 		Permissions: map[string]string{
 			"items":           "L",
+			"contacts":        "L",
 			"sales_orders":    "L",
 			"purchase_orders": "LB",
 			"inventory":       "LB",

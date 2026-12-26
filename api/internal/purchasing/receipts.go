@@ -665,7 +665,7 @@ func resolveQuarantineWarehouseTx(ctx context.Context, tx pgx.Tx, branchID, pref
 		return preferred, nil
 	}
 	var id string
-	err := tx.QueryRow(ctx, `SELECT id FROM warehouse WHERE branch_id = $1 AND type = 'karantina' AND active = true ORDER BY code LIMIT 1`, branchID).Scan(&id)
+	err := tx.QueryRow(ctx, `SELECT id FROM warehouse WHERE branch_id = $1 AND type = 'quarantine' AND active = true ORDER BY code LIMIT 1`, branchID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", shared.BadRequest("Gudang karantina untuk cabang ini belum tersedia.")
 	}

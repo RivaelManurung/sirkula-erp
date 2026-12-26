@@ -282,6 +282,9 @@ func (s *Service) CreateInspection(ctx context.Context, actor *auth.Actor, in Cr
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := validateInspectionSourceTx(ctx, tx, &in, qty); err != nil {
+		return nil, err
+	}
 	docNo, err := accounting.NextDocNumberTx(ctx, tx, "QI", in.BranchID, pDate, "QI")
 	if err != nil {
 		return nil, err
@@ -314,6 +317,68 @@ func (s *Service) CreateInspection(ctx context.Context, actor *auth.Actor, in Cr
 		return nil, err
 	}
 	return s.GetInspection(ctx, actor, id)
+}
+
+// validateInspectionSourceTx keeps a manual inspection from holding, releasing or
+// moving stock that does not belong to its branch and source document.
+func validateInspectionSourceTx(ctx context.Context, tx pgx.Tx, in *CreateQIInput, qty decimal.Decimal) error {
+	if in.SourceType == "production_output" {
+		var itemID, warehouseID string
+		var batchID *string
+		var outQty decimal.Decimal
+		err := tx.QueryRow(ctx, `
+			SELECT item_id, warehouse_id, batch_id, qty::text FROM mfg_production_output
+			WHERE id = $1 AND branch_id = $2 AND status = 'posted' FOR UPDATE
+		`, in.SourceID, in.BranchID).Scan(&itemID, &warehouseID, &batchID, &outQty)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return shared.NotFound("Hasil produksi sumber inspeksi tidak ditemukan.")
+		}
+		if err != nil {
+			return err
+		}
+		if itemID != in.ItemID || qty.GreaterThan(outQty) || batchID == nil {
+			return shared.BadRequest("Barang, batch, atau kuantitas tidak sesuai hasil produksi.")
+		}
+		in.BatchID, in.WarehouseID, in.TargetWarehouseID = batchID, warehouseID, nil
+	} else {
+		var required bool
+		err := tx.QueryRow(ctx, `SELECT inspection_required FROM goods_receipt WHERE id = $1`, in.SourceID).Scan(&required)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if required {
+			return shared.Conflict("Penerimaan ini diperiksa lewat tombol Inspeksi di penerimaan barang.")
+		}
+	}
+	if err := f8mfg.RequireWarehouseTx(ctx, tx, in.WarehouseID, in.BranchID); err != nil {
+		return err
+	}
+	if t := in.TargetWarehouseID; t != nil && strings.TrimSpace(*t) != "" && *t != in.WarehouseID {
+		if err := f8mfg.RequireWarehouseTx(ctx, tx, *t, in.BranchID); err != nil {
+			return err
+		}
+		var kind string
+		if err := tx.QueryRow(ctx, `SELECT type FROM warehouse WHERE id = $1`, in.WarehouseID).Scan(&kind); err != nil {
+			return err
+		}
+		if kind != "quarantine" {
+			return shared.BadRequest("Pemindahan hasil inspeksi hanya dari gudang karantina.")
+		}
+	}
+	if in.BatchID != nil && *in.BatchID != "" {
+		var quality string
+		err := tx.QueryRow(ctx, `SELECT quality_status FROM batch WHERE id = $1 AND item_id = $2 FOR UPDATE`, *in.BatchID, in.ItemID).Scan(&quality)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return shared.BadRequest("Batch tidak sesuai barang.")
+		}
+		if err != nil {
+			return err
+		}
+		if quality == "ditolak" {
+			return shared.Conflict("Batch sudah ditolak inspeksi.")
+		}
+	}
+	return nil
 }
 
 func (s *Service) DecideInspection(ctx context.Context, actor *auth.Actor, id string, in DecideQIInput, idempotencyKey string, meta system.AuditMeta) (*QualityInspection, error) {
@@ -355,7 +420,18 @@ func (s *Service) DecideInspection(ctx context.Context, actor *auth.Actor, id st
 
 	if in.Decision == "passed" {
 		if qi.BatchID != nil && *qi.BatchID != "" {
-			if _, err := tx.Exec(ctx, `UPDATE batch SET quality_status = 'tersedia', updated_at = now() WHERE id = $1`, *qi.BatchID); err != nil {
+			var quality string
+			if err := tx.QueryRow(ctx, `SELECT quality_status FROM batch WHERE id = $1 FOR UPDATE`, *qi.BatchID).Scan(&quality); err != nil {
+				return nil, err
+			}
+			if quality == "ditolak" {
+				return nil, shared.Conflict("Batch sudah ditolak inspeksi lain.")
+			}
+			// Stay on hold while another inspection of this batch is still pending.
+			if _, err := tx.Exec(ctx, `
+				UPDATE batch SET quality_status = 'tersedia', updated_at = now()
+				WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM quality_inspection WHERE batch_id = $1 AND status = 'draft' AND id <> $2)
+			`, *qi.BatchID, qi.ID); err != nil {
 				return nil, err
 			}
 		}
@@ -481,6 +557,9 @@ func (s *Service) ReturnRejectedInspection(ctx context.Context, actor *auth.Acto
 	}
 	if qi.Status != "failed" {
 		return nil, shared.Conflict("Hanya inspeksi berstatus gagal (ditolak) yang dapat diretur.")
+	}
+	if qi.SourceType != "goods_receipt" {
+		return nil, shared.Conflict("Hasil produksi tidak dapat diretur ke pemasok. Batalkan hasil produksinya.")
 	}
 	pDate := defaultDate(postingDate)
 	postingAt := parsePostingAt(pDate)

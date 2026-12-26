@@ -499,6 +499,15 @@ func replaceRoutingOpsTx(ctx context.Context, tx pgx.Tx, routingID string, ops [
 		if err != nil {
 			return err
 		}
+		var sameBranch bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(SELECT 1 FROM mfg_work_center wc JOIN mfg_routing r ON r.branch_id = wc.branch_id
+			              WHERE wc.id = $1 AND r.id = $2)`, op.WorkCenterID, routingID).Scan(&sameBranch); err != nil {
+			return err
+		}
+		if !sameBranch {
+			return shared.BadRequest("Pusat kerja bukan milik cabang routing.")
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO mfg_routing_op (id, routing_id, sequence, work_center_id, operation_name, std_hours)
 			VALUES ($1, $2, $3, $4, $5, $6)
@@ -764,6 +773,10 @@ func (s *Service) insertBOMTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor,
 	if uomID == "" {
 		uomID = baseUomID
 	}
+	if uomID != baseUomID {
+		return nil, shared.BadRequest("Satuan hasil BOM harus satuan dasar barang.")
+	}
+	seenItems := map[string]bool{}
 	var maxVer int
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(bom_version), 0) FROM mfg_bom WHERE item_id = $1`, in.ItemID).Scan(&maxVer); err != nil {
 		return nil, err
@@ -823,6 +836,13 @@ func (s *Service) insertBOMTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor,
 		if lUom == "" {
 			lUom = lBaseUom
 		}
+		if lUom != lBaseUom {
+			return nil, shared.BadRequest("Satuan bahan BOM harus satuan dasar barang.")
+		}
+		if l.ItemID == in.ItemID || seenItems[l.ItemID] {
+			return nil, shared.BadRequest("Bahan BOM tidak boleh ganda atau sama dengan barang jadi.")
+		}
+		seenItems[l.ItemID] = true
 		unitCost := decimal.Zero
 		if strings.TrimSpace(l.StdUnitCost) != "" {
 			unitCost, err = parseNonNegDec(l.StdUnitCost, "stdUnitCost")
@@ -850,6 +870,13 @@ func (s *Service) insertBOMTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor,
 	if in.RoutingID != nil && strings.TrimSpace(*in.RoutingID) != "" {
 		rid := strings.TrimSpace(*in.RoutingID)
 		routingPtr = &rid
+		var sameBranch bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mfg_routing WHERE id = $1 AND branch_id = $2)`, rid, in.BranchID).Scan(&sameBranch); err != nil {
+			return nil, err
+		}
+		if !sameBranch {
+			return nil, shared.BadRequest("Routing bukan milik cabang BOM.")
+		}
 		rops, err := loadRoutingOps(ctx, tx, rid)
 		if err != nil {
 			return nil, err

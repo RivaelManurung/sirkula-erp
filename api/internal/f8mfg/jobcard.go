@@ -440,6 +440,9 @@ func (s *Service) CancelJobCard(ctx context.Context, actor *auth.Actor, id, reas
 	if jc.Status == "cancelled" {
 		return nil, shared.Conflict("Job card sudah dibatalkan.")
 	}
+	if err := lockOpenWorkOrderTx(ctx, tx, jc.WorkOrderID); err != nil {
+		return nil, err
+	}
 	laborCost, _ := decimal.NewFromString(jc.LaborCost)
 	overheadCost, _ := decimal.NewFromString(jc.OverheadCost)
 	totalCost := laborCost.Add(overheadCost).Round(2)
@@ -586,7 +589,7 @@ func (s *Service) GetWIPSummary(ctx context.Context, actor *auth.Actor, branchID
 	if branchID != "" {
 		_ = tx.QueryRow(ctx, q+` AND branch_id = $2`, wipAccID, branchID).Scan(&wipAccBal)
 	} else {
-		_ = tx.QueryRow(ctx, q, wipAccID).Scan(&wipAccBal)
+		_ = tx.QueryRow(ctx, q+` AND branch_id = ANY($2)`, wipAccID, actor.BranchIDs).Scan(&wipAccBal)
 	}
 	return &WIPSummary{
 		OpenWorkOrders:     list,
@@ -664,8 +667,8 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID, ba
 		JOIN mfg_work_order w ON w.id = l.work_order_id
 		JOIN item i ON i.id = l.input_item_id
 		JOIN batch ib ON ib.id = l.input_batch_id
-		WHERE l.output_batch_id = $1 AND l.active = true
-	`, b.ID)
+		WHERE l.output_batch_id = $1 AND l.active = true AND w.branch_id = ANY($2)
+	`, b.ID, actor.BranchIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -687,8 +690,8 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID, ba
 		JOIN mfg_work_order w ON w.id = l.work_order_id
 		JOIN item i ON i.id = l.output_item_id
 		JOIN batch ob ON ob.id = l.output_batch_id
-		WHERE l.input_batch_id = $1 AND l.output_batch_id IS NOT NULL AND l.active = true
-	`, b.ID)
+		WHERE l.input_batch_id = $1 AND l.output_batch_id IS NOT NULL AND l.active = true AND w.branch_id = ANY($2)
+	`, b.ID, actor.BranchIDs)
 	if err != nil {
 		return nil, err
 	}

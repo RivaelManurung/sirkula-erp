@@ -162,7 +162,7 @@ export function QualityScreen() {
   const canDecide = inventoryPost || has(user, "production:post");
   const types: Record<string, string> = {};
   if (has(user, "production:view") && (has(user, "production:create") || inventoryPost)) types.production_output = sourceTypes.production_output;
-  if (has(user, "goods_receipts:view") && (has(user, "production:create") || inventoryPost)) types.goods_receipt = sourceTypes.goods_receipt;
+  // Barang masuk wajib inspeksi diputuskan lewat tombol Inspeksi di penerimaan barang.
 
   const columns = [{ key: "docNo", label: "Nomor inspeksi", render: (row: Row) => docLabel(row) },
     sourceColumn, ...pairs({ sourceDocNo: "Dokumen sumber", itemSku: "SKU", itemName: "Barang", batchNo: "Batch" }),

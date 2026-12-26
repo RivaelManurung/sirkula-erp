@@ -210,6 +210,12 @@ func (s *Service) ImportForecasts(ctx context.Context, actor *auth.Actor, in Imp
 		if br == "" {
 			br = in.BranchID
 		}
+		if br == "" {
+			return nil, shared.BadRequest("branchId wajib diisi.")
+		}
+		if err := authorizeAny(actor, br, "production:create", "inventory:create"); err != nil {
+			return nil, err
+		}
 		qty, err := parseNonNegDec(r.ForecastQty, "forecastQty")
 		if err != nil {
 			return nil, err
@@ -371,9 +377,9 @@ func (s *Service) RunMRP(ctx context.Context, actor *auth.Actor, in RunMRPInput,
 		var bomOutQty decimal.Decimal
 		err := tx.QueryRow(ctx, `
 			SELECT id, output_qty FROM mfg_bom
-			WHERE item_id = $1 AND status = 'active'
+			WHERE item_id = $1 AND status = 'active' AND branch_id = $2
 			ORDER BY is_default DESC, bom_version DESC LIMIT 1
-		`, itemID).Scan(&bomID, &bomOutQty)
+		`, itemID, in.BranchID).Scan(&bomID, &bomOutQty)
 		if err == nil && bomID != "" {
 			if net.IsPositive() {
 				bid := bomID
@@ -440,6 +446,10 @@ func (s *Service) RunMRP(ctx context.Context, actor *auth.Actor, in RunMRPInput,
 		}
 	}
 
+	// Open proposals this run no longer needs would otherwise be bought or built twice.
+	if _, err := tx.Exec(ctx, `DELETE FROM mfg_mrp_proposal WHERE branch_id = $1 AND period = $2 AND status = 'open' AND run_id <> $3`, in.BranchID, period, runID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}

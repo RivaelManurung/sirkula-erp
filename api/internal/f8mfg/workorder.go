@@ -455,14 +455,25 @@ func (s *Service) CreateWorkOrder(ctx context.Context, actor *auth.Actor, in Wor
 	var bom BOM
 	err = tx.QueryRow(ctx, `
 		SELECT id, item_id, bom_version, output_qty::text, uom_id, routing_id,
-		       std_material_cost::text, std_labor_cost::text, std_overhead_cost::text, std_total_cost::text, std_unit_cost::text
+		       std_material_cost::text, std_labor_cost::text, std_overhead_cost::text, std_total_cost::text, std_unit_cost::text, branch_id, status
 		FROM mfg_bom WHERE id = $1
-	`, in.BomID).Scan(&bom.ID, &bom.ItemID, &bom.BomVersion, &bom.OutputQty, &bom.UomID, &bom.RoutingID, &bom.StdMaterialCost, &bom.StdLaborCost, &bom.StdOverheadCost, &bom.StdTotalCost, &bom.StdUnitCost)
+	`, in.BomID).Scan(&bom.ID, &bom.ItemID, &bom.BomVersion, &bom.OutputQty, &bom.UomID, &bom.RoutingID, &bom.StdMaterialCost, &bom.StdLaborCost, &bom.StdOverheadCost, &bom.StdTotalCost, &bom.StdUnitCost, &bom.BranchID, &bom.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("BOM tidak ditemukan.")
 	}
 	if err != nil {
 		return nil, err
+	}
+	if bom.BranchID != in.BranchID {
+		return nil, shared.BadRequest("BOM bukan milik cabang work order.")
+	}
+	if bom.Status != "active" {
+		return nil, shared.Conflict("BOM tidak aktif.")
+	}
+	for _, wh := range []string{in.SourceWarehouseID, in.TargetWarehouseID} {
+		if err := RequireWarehouseTx(ctx, tx, wh, in.BranchID); err != nil {
+			return nil, err
+		}
 	}
 	bomOutQty, _ := decimal.NewFromString(bom.OutputQty)
 	ratio := plannedQty.Div(bomOutQty)
@@ -769,6 +780,9 @@ func (s *Service) postMaterialIssueTx(ctx context.Context, tx pgx.Tx, actor *aut
 	if whID == "" {
 		whID = wo.SourceWarehouseID
 	}
+	if err := RequireWarehouseTx(ctx, tx, whID, wo.BranchID); err != nil {
+		return nil, nil, err
+	}
 	pDate := defaultDate(in.PostingDate)
 	postingAt := parsePostingAt(pDate)
 	docNo, err := accounting.NextDocNumberTx(ctx, tx, "WOI", wo.BranchID, pDate, "WOI")
@@ -808,6 +822,9 @@ func (s *Service) postMaterialIssueTx(ctx context.Context, tx pgx.Tx, actor *aut
 		if uomID == "" {
 			uomID = baseUom
 		}
+		if uomID != baseUom {
+			return nil, nil, shared.BadRequest("Pemakaian bahan " + sku + " harus memakai satuan dasar barang.")
+		}
 		allocs, err := convertAllocs(li.Allocations)
 		if err != nil {
 			return nil, nil, err
@@ -821,8 +838,9 @@ func (s *Service) postMaterialIssueTx(ctx context.Context, tx pgx.Tx, actor *aut
 				JOIN batch b ON b.id = sbb.batch_id
 				WHERE sbb.item_id = $1 AND sbb.warehouse_id = $2 AND sbb.qty > 0
 				  AND b.quality_status = 'tersedia' AND b.active = true
+				  AND (b.expiry_date IS NULL OR b.expiry_date >= $3::date)
 				ORDER BY b.expiry_date ASC NULLS LAST, b.created_at ASC
-			`, li.ItemID, whID)
+			`, li.ItemID, whID, pDate)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -1058,9 +1076,9 @@ func (s *Service) cancelIssueTx(ctx context.Context, tx pgx.Tx, actor *auth.Acto
 		qty, _ := decimal.NewFromString(l.Qty)
 		uc, _ := decimal.NewFromString(l.UnitCost)
 		tc, _ := decimal.NewFromString(l.TotalCost)
-		var allocs []inventory.StockAllocation
-		if l.BatchID != nil && *l.BatchID != "" {
-			allocs = append(allocs, inventory.StockAllocation{BatchID: l.BatchID, BatchNo: l.BatchNo, BaseQty: qty})
+		allocs, err := allocationsFromLedgerTx(ctx, tx, "mfg_material_issue", mi.ID, l.ID)
+		if err != nil {
+			return nil, err
 		}
 		if _, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
 			ItemID:       l.ItemID,
@@ -1173,6 +1191,21 @@ func (s *Service) CancelIssue(ctx context.Context, actor *auth.Actor, woID, issu
 			return &res, nil
 		}
 	}
+	if err := lockOpenWorkOrderTx(ctx, tx, woID); err != nil {
+		return nil, err
+	}
+	// The issue must belong to the work order whose branch was just authorised.
+	var isBackflush bool
+	err = tx.QueryRow(ctx, `SELECT is_backflush FROM mfg_material_issue WHERE id = $1 AND work_order_id = $2`, issueID, woID).Scan(&isBackflush)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Dokumen pemakaian bahan tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if isBackflush {
+		return nil, shared.Conflict("Pemakaian backflush dibatalkan lewat pembatalan hasil produksinya.")
+	}
 	mi, err := s.cancelIssueTx(ctx, tx, actor, issueID, postingDate, reason, meta)
 	if err != nil {
 		return nil, err
@@ -1241,11 +1274,36 @@ func (s *Service) RecordOutput(ctx context.Context, actor *auth.Actor, woID stri
 	if wo.Status != "released" && wo.Status != "in_progress" && wo.Status != "partial" {
 		return nil, shared.Conflict("Work order tidak dapat menerima hasil pada status saat ini.")
 	}
+	planned, _ := decimal.NewFromString(wo.PlannedQty)
+	produced, _ := decimal.NewFromString(wo.ProducedQty)
+	if produced.Add(qty).GreaterThan(planned) {
+		return nil, shared.Conflict("Hasil melebihi sisa rencana work order (" + fmtQty(planned.Sub(produced)) + ").")
+	}
+	if u := strings.TrimSpace(in.UomID); u != "" && u != wo.UomID {
+		return nil, shared.BadRequest("Hasil produksi harus memakai satuan work order.")
+	}
+	var fgHasBatch, fgHasSerial bool
+	if err := tx.QueryRow(ctx, `SELECT has_batch, has_serial FROM item WHERE id = $1`, wo.ItemID).Scan(&fgHasBatch, &fgHasSerial); err != nil {
+		return nil, err
+	}
+	if in.RequireQC && (!fgHasBatch || fgHasSerial) {
+		return nil, shared.BadRequest("Inspeksi hasil produksi hanya bisa menahan barang ber-batch tanpa nomor seri.")
+	}
+	if fgHasBatch {
+		for _, a := range in.Allocations[min(1, len(in.Allocations)):] {
+			if !sameText(a.BatchNo, in.Allocations[0].BatchNo) || !sameText(a.BatchID, in.Allocations[0].BatchID) {
+				return nil, shared.BadRequest("Satu hasil produksi hanya boleh satu batch.")
+			}
+		}
+	}
 	pDate := defaultDate(in.PostingDate)
 	postingAt := parsePostingAt(pDate)
 	whID := strings.TrimSpace(in.WarehouseID)
 	if whID == "" {
 		whID = wo.TargetWarehouseID
+	}
+	if err := RequireWarehouseTx(ctx, tx, whID, wo.BranchID); err != nil {
+		return nil, err
 	}
 
 	// If backflush mode, consume materials atomically before posting output (AC-F8-05)
@@ -1351,7 +1409,14 @@ func (s *Service) RecordOutput(ctx context.Context, actor *auth.Actor, woID stri
 				}
 				bc, nc := bID, bNo
 				outBatchID, outBatchNo = &bc, &nc
+				var quality string
+				if err := tx.QueryRow(ctx, `SELECT quality_status FROM batch WHERE id = $1 FOR UPDATE`, bID).Scan(&quality); err != nil {
+					return nil, err
+				}
 				if in.RequireQC {
+					if quality == "ditolak" {
+						return nil, shared.Conflict("Batch " + bNo + " sudah ditolak inspeksi. Pakai nomor batch baru.")
+					}
 					if _, err := tx.Exec(ctx, `UPDATE batch SET quality_status = 'ditahan', updated_at = now() WHERE id = $1`, bID); err != nil {
 						return nil, err
 					}
@@ -1484,6 +1549,13 @@ func (s *Service) RecordOutput(ctx context.Context, actor *auth.Actor, woID stri
 	return res, nil
 }
 
+func sameText(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return strings.TrimSpace(*a) == strings.TrimSpace(*b)
+}
+
 func (s *Service) CancelOutput(ctx context.Context, actor *auth.Actor, woID, outputID, postingDate, reason, idempotencyKey string, meta system.AuditMeta) (*OutputResult, error) {
 	if strings.TrimSpace(reason) == "" {
 		return nil, shared.BadRequest("Alasan pembatalan wajib diisi.")
@@ -1523,17 +1595,20 @@ func (s *Service) CancelOutput(ctx context.Context, actor *auth.Actor, woID, out
 	if po.Status == "cancelled" {
 		return nil, shared.Conflict("Hasil produksi sudah dibatalkan.")
 	}
+	if err := lockOpenWorkOrderTx(ctx, tx, woID); err != nil {
+		return nil, err
+	}
 	pDate := defaultDate(postingDate)
 	postingAt := parsePostingAt(pDate)
 	qty, _ := decimal.NewFromString(po.Qty)
 	tc, _ := decimal.NewFromString(po.TotalCost)
 	negTC := tc.Neg()
 
-	var allocs []inventory.StockAllocation
-	if po.BatchID != nil && *po.BatchID != "" {
-		allocs = append(allocs, inventory.StockAllocation{BatchID: po.BatchID, BatchNo: po.BatchNo, BaseQty: qty})
+	allocs, err := allocationsFromLedgerTx(ctx, tx, "mfg_production_output", po.ID, po.ID)
+	if err != nil {
+		return nil, err
 	}
-	if _, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
+	mv, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
 		ItemID:           po.ItemID,
 		WarehouseID:      po.WarehouseID,
 		BranchID:         po.BranchID,
@@ -1546,7 +1621,8 @@ func (s *Service) CancelOutput(ctx context.Context, actor *auth.Actor, woID, out
 		ValueDelta:       &negTC,
 		AllowHoldQuality: true,
 		Allocations:      allocs,
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
 	}
 	_, _ = tx.Exec(ctx, `UPDATE mfg_batch_link SET active = false WHERE output_id = $1`, po.ID)
@@ -1565,6 +1641,26 @@ func (s *Service) CancelOutput(ctx context.Context, actor *auth.Actor, woID, out
 		if po.JournalEntryID != nil {
 			reversesID = *po.JournalEntryID
 		}
+		// The ledger may release less or more than the standard value once the
+		// moving average has moved; WIP gets the standard back, the rest is variance.
+		stockValue := mv.ValueDelta.Abs()
+		lines := []accounting.JournalLineInput{
+			{AccountID: wipAccID, BranchID: po.BranchID, Debit: tc, Credit: decimal.Zero, Memo: "Balik WIP " + po.DocNo},
+		}
+		if stockValue.IsPositive() {
+			lines = append(lines, accounting.JournalLineInput{AccountID: fgStockAccID, BranchID: po.BranchID, Debit: decimal.Zero, Credit: stockValue, Memo: "Balik barang jadi " + po.DocNo})
+		}
+		if diff := tc.Sub(stockValue); !diff.IsZero() {
+			varAccID, err := ResolveProdAccountTx(ctx, tx, "variance_account")
+			if err != nil {
+				return nil, err
+			}
+			line := accounting.JournalLineInput{AccountID: varAccID, BranchID: po.BranchID, Debit: decimal.Zero, Credit: diff, Memo: "Selisih rata-rata " + po.DocNo}
+			if diff.IsNegative() {
+				line.Debit, line.Credit = diff.Neg(), decimal.Zero
+			}
+			lines = append(lines, line)
+		}
 		jid, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
 			DocType:       "WOO",
 			DefaultPrefix: "WOO",
@@ -1575,10 +1671,7 @@ func (s *Service) CancelOutput(ctx context.Context, actor *auth.Actor, woID, out
 			Purpose:       "reverse",
 			ReversesID:    reversesID,
 			Memo:          "Batal hasil produksi " + po.DocNo + ": " + reason,
-			Lines: []accounting.JournalLineInput{
-				{AccountID: wipAccID, BranchID: po.BranchID, Debit: tc, Credit: decimal.Zero, Memo: "Balik WIP " + po.DocNo},
-				{AccountID: fgStockAccID, BranchID: po.BranchID, Debit: decimal.Zero, Credit: tc, Memo: "Balik barang jadi " + po.DocNo},
-			},
+			Lines:         lines,
 		}, meta)
 		if err != nil {
 			return nil, err
@@ -1604,6 +1697,21 @@ func (s *Service) CancelOutput(ctx context.Context, actor *auth.Actor, woID, out
 		WHERE id = $1
 	`, po.WorkOrderID, fmtQty(qty), fmtMoney(tc)); err != nil {
 		return nil, err
+	}
+
+	// A pending inspection of this output must not be decidable any more.
+	voided, err := tx.Exec(ctx, `DELETE FROM quality_inspection WHERE source_type = 'production_output' AND source_id = $1 AND status = 'draft'`, po.ID)
+	if err != nil {
+		return nil, err
+	}
+	if voided.RowsAffected() > 0 && po.BatchID != nil {
+		if _, err := tx.Exec(ctx, `
+			UPDATE batch SET quality_status = 'tersedia', updated_at = now()
+			WHERE id = $1 AND quality_status = 'ditahan'
+			  AND NOT EXISTS (SELECT 1 FROM quality_inspection WHERE batch_id = $1 AND status IN ('draft', 'failed', 'returned'))
+		`, *po.BatchID); err != nil {
+			return nil, err
+		}
 	}
 
 	// Cancel paired backflush issue atomically if present
@@ -1765,6 +1873,16 @@ func (s *Service) CancelWorkOrder(ctx context.Context, actor *auth.Actor, woID, 
 	}
 	if err := auth.Authorize(actor, "production:cancel", branchID); err != nil {
 		return nil, err
+	}
+	if status == "closed" || status == "cancelled" {
+		return nil, shared.Conflict("Work order sudah ditutup atau dibatalkan.")
+	}
+	var activeCards int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mfg_job_card WHERE work_order_id = $1 AND status <> 'cancelled'`, woID).Scan(&activeCards); err != nil {
+		return nil, err
+	}
+	if activeCards > 0 {
+		return nil, shared.Conflict("Batalkan dulu semua kartu kerja sebelum membatalkan work order.")
 	}
 	var activeIssues, activeOutputs int
 	_ = tx.QueryRow(ctx, `SELECT count(*) FROM mfg_material_issue WHERE work_order_id = $1 AND status = 'posted'`, woID).Scan(&activeIssues)

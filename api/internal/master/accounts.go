@@ -160,6 +160,7 @@ func DefaultCOATemplate() COATemplate {
 			{Code: "1-1300", ParentCode: sp("1-1000"), Name: "Piutang Usaha", RootType: "asset", AccountType: "receivable", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
 			{Code: "1-1400", ParentCode: sp("1-1000"), Name: "Uang Muka Pemasok", RootType: "asset", AccountType: "advance_supplier", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
 			{Code: "1-1500", ParentCode: sp("1-1000"), Name: "Persediaan Barang Dagang", RootType: "asset", AccountType: "stock", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
+			{Code: "1-1520", ParentCode: sp("1-1000"), Name: "Barang Dalam Proses (WIP)", RootType: "asset", AccountType: "other", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
 			{Code: "1-1510", ParentCode: sp("1-1000"), Name: "Persediaan Dalam Perjalanan", RootType: "asset", AccountType: "stock_transit", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
 			{Code: "1-1600", ParentCode: sp("1-1000"), Name: "PPN Masukan", RootType: "asset", AccountType: "tax_input", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
 			{Code: "1-1610", ParentCode: sp("1-1000"), Name: "Pajak Dibayar Dimuka", RootType: "asset", AccountType: "tax_prepaid", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
@@ -193,6 +194,10 @@ func DefaultCOATemplate() COATemplate {
 
 			{Code: "5", Name: "Beban Pokok & Operasional", RootType: "expense", AccountType: "other", IsGroup: true, Currency: "IDR"},
 			{Code: "5-1000", ParentCode: sp("5"), Name: "Harga Pokok Penjualan (HPP)", RootType: "expense", AccountType: "cogs", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
+			{Code: "5-1100", ParentCode: sp("5"), Name: "Selisih Produksi", RootType: "expense", AccountType: "expense", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
+			{Code: "5-1110", ParentCode: sp("5"), Name: "Upah Dibebankan ke Produksi", RootType: "expense", AccountType: "expense", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
+			{Code: "5-1120", ParentCode: sp("5"), Name: "Overhead Dibebankan ke Produksi", RootType: "expense", AccountType: "expense", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
+			{Code: "5-1130", ParentCode: sp("5"), Name: "Jasa Subkontrak Dibebankan", RootType: "expense", AccountType: "expense", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
 			{Code: "5-2000", ParentCode: sp("5"), Name: "Beban Operasional", RootType: "expense", AccountType: "other", IsGroup: true, Currency: "IDR"},
 			{Code: "5-2100", ParentCode: sp("5-2000"), Name: "Beban Gaji & Tunjangan", RootType: "expense", AccountType: "expense", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
 			{Code: "5-2110", ParentCode: sp("5-2000"), Name: "Beban BPJS Perusahaan", RootType: "expense", AccountType: "expense", IsGroup: false, Currency: "IDR", CashFlowCategory: sp("operating")},
