@@ -17,7 +17,7 @@ const sidebarGroups = [
   { title: "Akses", icon: ShieldCheck, items: ["Hak Efektif", "Default & Sandi", "Audit"] },
   { title: "Sistem", icon: Server, items: ["Pengaturan Sistem", "Sistem", "Staging & Kesiapan", "Token API", "Webhook"] },
   { title: "Laporan", icon: Table2, items: ["Kartu Stok", "Laporan Stok & Nilai", "Open Item", "Buku Besar", "Neraca Saldo", "Neraca", "Laba Rugi", "Arus Kas", "Umur Utang", "Laporan Pembelian", "Umur Piutang", "Rekening Pelanggan", "Laporan Penjualan", "Dikirim Belum Difaktur", "Telusur & Recall Batch", "PPh Final UMKM", "PPh 22 Marketplace", "Proyeksi Kas", "Analisis Pivot", "Arsip Dokumen"] },
-  { title: "Pengaturan", icon: Settings2, items: ["Gudang", "Satuan", "Kategori Barang", "Bagan Akun", "Periode", "Tahun Buku", "Dimensi", "Pemetaan Akun", "Rekening Kas & Bank", "Jenis Potongan PPh", "Template Jurnal", "Template Syarat & Ketentuan", "Aturan Persetujuan", "Daftar Harga", "Pengaturan Penjualan", "Dana Kas Kecil", "Tutup Periode & Tahun", "Kategori Aset", "Delegasi Persetujuan", "Lokasi Bin/Rak"] },
+  { title: "Pengaturan", icon: Settings2, items: ["Gudang", "Satuan", "Kategori Barang", "Bagan Akun", "Periode", "Tahun Buku", "Dimensi", "Pemetaan Akun", "Rekening Kas & Bank", "Jenis Potongan PPh", "Template Jurnal", "Template Syarat & Ketentuan", "Aturan Persetujuan", "Daftar Harga", "Pengaturan Penjualan", "Dana Kas Kecil", "Tutup Periode & Tahun", "Kategori Aset", "Delegasi Persetujuan", "Lokasi Bin/Rak", "Pengaturan SDM", "Pengaturan Payroll"] },
 ];
 
 type NotificationItem = {

@@ -111,6 +111,7 @@ import { CollectionsScreen, EmailSettingsScreen } from "@/features/collections-e
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
+import { ExitsScreen, LoansScreen, PayrollRunsScreen, PayrollSetupScreen, PayslipsScreen } from "@/features/payroll-f7";
 import { AttendanceScreen, ContractsScreen, EmployeesScreen, HrSettingsScreen, LeaveScreen, OvertimeScreen } from "@/features/hr-f7";
 import { ActivitiesScreen, Customer360Screen, ForecastScreen, LeadsScreen, PipelineScreen, SalesTargetsScreen } from "@/features/crm-f7";
 import { ApiTokensScreen, CustomFieldsScreen, WebhooksScreen } from "@/features/platform-f6";
@@ -263,6 +264,11 @@ const content = {
   "/hr/leave": () => <LeaveScreen path="/hr/leave" />,
   "/hr/overtime": () => <OvertimeScreen path="/hr/overtime" />,
   "/hr/settings": () => <HrSettingsScreen path="/hr/settings" />,
+  "/hr/payroll": () => <PayrollRunsScreen path="/hr/payroll" />,
+  "/hr/payroll-setup": () => <PayrollSetupScreen path="/hr/payroll-setup" />,
+  "/hr/loans": () => <LoansScreen path="/hr/loans" />,
+  "/hr/exits": () => <ExitsScreen path="/hr/exits" />,
+  "/hr/payslips": () => <PayslipsScreen />,
   "/settings/staging": () => <StagingStatusScreen path="/settings/staging" />,
   "/settings/email": () => <EmailSettingsScreen path="/settings/email" />,
 };

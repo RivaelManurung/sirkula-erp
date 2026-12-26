@@ -3,7 +3,7 @@ import {
   ClipboardList, FileSpreadsheet, FileStack, FolderTree, GitBranch, Hash, House,
   Landmark, Layers, MapPin, Package, Percent, ReceiptText, Ruler, Scale,
   ScrollText, Settings2, ShieldCheck, ShoppingBag, SlidersHorizontal, Tag, Tags, Upload,
-  UserCheck, Users, Wallet, Warehouse, Truck, Store, Clock, FileText, Archive, Table2, KeyRound, Webhook, SquareKanban, UserPlus, CalendarCheck, Contact, Target, TrendingUp, Handshake, type LucideIcon,
+  UserCheck, Users, Wallet, Warehouse, Truck, Store, Clock, FileText, Archive, Table2, KeyRound, Webhook, SquareKanban, UserPlus, CalendarCheck, Contact, Target, TrendingUp, Handshake, Banknote, HandCoins, DoorOpen, type LucideIcon,
 } from "lucide-react";
 
 export type Screen = {
@@ -209,6 +209,11 @@ export const hrScreens: Screen[] = [
   { path: "/hr/leave", title: "Cuti & Izin", description: "Pengajuan dan saldo cuti.", feature: "HR-05", icon: CalendarCheck, permissions: hrAccess },
   { path: "/hr/overtime", title: "Lembur", description: "Perintah dan persetujuan lembur.", feature: "HR-06", icon: CalendarRange },
   { path: "/hr/settings", title: "Pengaturan SDM", description: "Hari libur dan aturan ketenagakerjaan.", feature: "HR-04–06", icon: SlidersHorizontal, permissions: hrAccess },
+  { path: "/hr/payroll", title: "Payroll", description: "Hitung, setujui, posting, dan bayar gaji.", feature: "HR-08, 09, 11", icon: Banknote, permissions: ["hr_payroll:view", "hr_payroll:create", "hr_payroll:approve", "hr_payroll:post"] },
+  { path: "/hr/payroll-setup", title: "Pengaturan Payroll", description: "Komponen gaji, PPh 21, BPJS, dan tarif.", feature: "HR-07, 10", icon: Settings2, permissions: hrAccess },
+  { path: "/hr/loans", title: "Kasbon", description: "Pengajuan, pencairan, dan sisa kasbon.", feature: "HR-13", icon: HandCoins, permissions: [...hrAccess, "invoices_payments:create"] },
+  { path: "/hr/exits", title: "Karyawan Keluar", description: "Serah terima, penyelesaian akhir, dan pesangon.", feature: "HR-15, 16", icon: DoorOpen, permissions: hrAccess },
+  { path: "/hr/payslips", title: "Slip Gaji Saya", description: "Slip gaji dan bukti potong sendiri.", feature: "HR-12", icon: ReceiptText },
 ];
 
 export const modules = [
