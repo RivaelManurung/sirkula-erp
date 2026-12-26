@@ -317,7 +317,7 @@ func loadCustomerSettingTx(ctx context.Context, tx pgx.Tx, partyID string) (*Cus
 	err := tx.QueryRow(ctx, `
 		SELECT cs.party_id, cs.require_so, cs.require_delivery,
 		       cs.credit_limit_override::text, cs.overdue_days_block, cs.min_shelf_life_days,
-		       cs.frozen, cs.frozen_reason, cs.salesperson_id, u.full_name,
+		       cs.frozen, cs.frozen_reason, cs.salesperson_id, u.name,
 		       cs.updated_by, cs.updated_at
 		FROM customer_setting cs
 		LEFT JOIN app_user u ON u.id = cs.salesperson_id

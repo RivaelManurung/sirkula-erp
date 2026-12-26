@@ -136,11 +136,14 @@ func SeedF3(ctx context.Context, connStr string) error {
 		{"role-gudang", "inventory", "post"},
 	}
 	for _, p := range perms {
-		_, _ = tx.Exec(ctx, `
-			INSERT INTO role_permission (role_id, resource, action)
-			SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM role WHERE id = $1)
-			ON CONFLICT DO NOTHING
-		`, p.roleID, p.resource, p.action)
+		rpID := "rp-" + p.roleID + "-" + p.resource + "-" + p.action
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO role_permission (id, role_id, resource, action)
+			SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM role WHERE id = $2)
+			ON CONFLICT (role_id, resource, action) DO NOTHING
+		`, rpID, p.roleID, p.resource, p.action); err != nil {
+			return fmt.Errorf("seed role_permission %s %s:%s: %w", p.roleID, p.resource, p.action, err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

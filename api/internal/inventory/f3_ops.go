@@ -173,7 +173,7 @@ func queryAffectedCustomersByBatch(ctx context.Context, q interface {
 			SELECT sl.source_id, SUM(sl.qty_delta) AS qty_delta
 			FROM stock_ledger sl
 			WHERE sl.batch_id = $1
-			  AND sl.source_type = 'DELIVERY_NOTE'
+			  AND LOWER(sl.source_type) = 'delivery_note'
 			  AND sl.qty_delta < 0
 			  AND sl.branch_id = ANY($2)
 			GROUP BY sl.source_id
@@ -394,7 +394,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 		JOIN delivery_note dn ON dn.id = sl.source_id
 		JOIN party p ON p.id = dn.customer_id
 		WHERE sl.batch_id = $1
-		  AND sl.source_type = 'DELIVERY_NOTE'
+		  AND LOWER(sl.source_type) = 'delivery_note'
 		  AND sl.qty_delta < 0
 		  AND dn.branch_id = ANY($2)
 		GROUP BY dn.id, dn.doc_number, dn.branch_id, dn.customer_id, p.name, dn.doc_date, dn.posting_date, dn.status
@@ -426,7 +426,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 		JOIN sales_return sr ON sr.id = sl.source_id
 		JOIN party p ON p.id = sr.customer_id
 		WHERE sl.batch_id = $1
-		  AND sl.source_type = 'SALES_RETURN'
+		  AND LOWER(sl.source_type) = 'sales_return'
 		  AND sl.qty_delta > 0
 		  AND sr.branch_id = ANY($2)
 		GROUP BY sr.id, sr.doc_number, sr.branch_id, sr.customer_id, p.name, sr.doc_date, sr.posting_date, sr.status

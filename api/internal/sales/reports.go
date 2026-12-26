@@ -52,7 +52,7 @@ func (s *Service) GetARAging(ctx context.Context, actor *auth.Actor, asOf, branc
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT o.target_id, COALESCE(si.doc_number, o.target_id),
-		       COALESCE(si.due_date::text, o.due_date::text, o.posting_date::text),
+		       COALESCE(si.due_date::text, MAX(o.due_date)::text, MIN(o.posting_date)::text),
 		       o.party_id, COALESCE(p.code,''), COALESCE(p.name,''),
 		       sum(o.amount)::text
 		FROM open_item_entry o
@@ -63,7 +63,7 @@ func (s *Service) GetARAging(ctx context.Context, actor *auth.Actor, asOf, branc
 		  AND ($2 = '' OR o.branch_id = $2)
 		  AND ($3 = '' OR o.party_id = $3)
 		  AND o.posting_date <= $4::date
-		GROUP BY o.target_type, o.target_id, si.doc_number, si.due_date, o.due_date, o.posting_date, o.party_id, p.code, p.name
+		GROUP BY o.target_type, o.target_id, si.doc_number, si.due_date, o.party_id, p.code, p.name
 		HAVING sum(o.amount) > 0
 		ORDER BY p.name, 3, 2
 	`, actor.BranchIDs, branchID, customerID, asOf)
@@ -314,7 +314,7 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 		joinSQL = "LEFT JOIN item i ON i.id = l.item_id"
 	case "salesperson":
 		keyExpr = "COALESCE(si.salesperson_id, 'unassigned')"
-		labelExpr = "COALESCE(u.full_name, 'Tidak ditetapkan')"
+		labelExpr = "COALESCE(u.name, 'Tidak ditetapkan')"
 		joinSQL = "LEFT JOIN app_user u ON u.id = si.salesperson_id"
 	case "branch":
 		keyExpr = "si.branch_id"
@@ -346,6 +346,75 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 	}
 	defer rows.Close()
 
+	// Aggregate posted credit/debit notes (returns & price adjustments) by the same groupKey.
+	var cnKeyExpr string
+	switch groupBy {
+	case "", "customer":
+		cnKeyExpr = "cn.customer_id"
+	case "item":
+		cnKeyExpr = "COALESCE(cnl.item_id, '')"
+	case "salesperson":
+		cnKeyExpr = "COALESCE(si.salesperson_id, 'unassigned')"
+	case "branch":
+		cnKeyExpr = "cn.branch_id"
+	}
+	returnsByKey := map[string]decimal.Decimal{}
+	cnRows, err := s.pool.Query(ctx, fmt.Sprintf(`
+		SELECT %s AS grp_key,
+		       COALESCE(sum(CASE WHEN cn.direction = 'credit' THEN cnl.line_subtotal ELSE -cnl.line_subtotal END), 0)::text
+		FROM credit_note_line cnl
+		JOIN credit_note cn ON cn.id = cnl.credit_note_id
+		LEFT JOIN sales_invoice si ON si.id = cn.sales_invoice_id
+		WHERE cn.status = 'posted'
+		  AND cn.branch_id = ANY($1)
+		  AND ($2 = '' OR cn.branch_id = $2)
+		  AND cn.posting_date BETWEEN $3::date AND $4::date
+		GROUP BY 1
+	`, cnKeyExpr), actor.BranchIDs, branchID, from, to)
+	if err == nil {
+		for cnRows.Next() {
+			var k, v string
+			if err := cnRows.Scan(&k, &v); err == nil {
+				returnsByKey[k] = mustDec(v)
+			}
+		}
+		cnRows.Close()
+	}
+
+	// Aggregate posted sales returns COGS reversal by the same groupKey.
+	var srKeyExpr string
+	switch groupBy {
+	case "", "customer":
+		srKeyExpr = "sr.customer_id"
+	case "item":
+		srKeyExpr = "srl.item_id"
+	case "salesperson":
+		srKeyExpr = "COALESCE(si.salesperson_id, 'unassigned')"
+	case "branch":
+		srKeyExpr = "sr.branch_id"
+	}
+	cogsReturnByKey := map[string]decimal.Decimal{}
+	srRows, err := s.pool.Query(ctx, fmt.Sprintf(`
+		SELECT %s AS grp_key, COALESCE(sum(srl.total_cost_in), 0)::text
+		FROM sales_return_line srl
+		JOIN sales_return sr ON sr.id = srl.sales_return_id
+		LEFT JOIN sales_invoice si ON si.id = sr.sales_invoice_id
+		WHERE sr.status = 'posted'
+		  AND sr.branch_id = ANY($1)
+		  AND ($2 = '' OR sr.branch_id = $2)
+		  AND sr.posting_date BETWEEN $3::date AND $4::date
+		GROUP BY 1
+	`, srKeyExpr), actor.BranchIDs, branchID, from, to)
+	if err == nil {
+		for srRows.Next() {
+			var k, v string
+			if err := srRows.Scan(&k, &v); err == nil {
+				cogsReturnByKey[k] = mustDec(v)
+			}
+		}
+		srRows.Close()
+	}
+
 	showCost := canSeeCost(actor)
 	out := []SalesReportRow{}
 	for rows.Next() {
@@ -354,7 +423,7 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 			return nil, shared.Internal("Gagal memindai laporan penjualan.", err)
 		}
 		gross := mustDec(grossStr)
-		returns := decimal.Zero
+		returns := returnsByKey[key]
 		net := gross.Sub(returns)
 		r := SalesReportRow{
 			Key:        key,
@@ -364,7 +433,7 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 			NetSales:   moneyStr(net),
 		}
 		if showCost {
-			cogs := mustDec(cogsStr)
+			cogs := mustDec(cogsStr).Sub(cogsReturnByKey[key])
 			margin := net.Sub(cogs)
 			marginPct := decimal.Zero
 			if net.IsPositive() {
