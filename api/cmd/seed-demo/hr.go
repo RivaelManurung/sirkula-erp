@@ -50,7 +50,7 @@ func seedHR(t team, m masters) {
 				"fullName":        e.name,
 				"branchId":        m.branches[e.branchIdx],
 				"jobTitle":        e.title,
-				"joinDate":        monthDay(1, 2),
+				"joinDate":        "2024-01-02", // sudah >1 tahun, berhak cuti tahunan
 				"status":          "active",
 				"ptkpStatus":      "TK/0",
 				"workDaysPerWeek": 5,

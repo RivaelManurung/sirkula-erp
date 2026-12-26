@@ -251,7 +251,7 @@ func seedPurchasing(t team, m masters) {
 				"billId":   str(secondBill, "id"),
 				"reason":   "Koreksi harga diskon volume Q3",
 				"lines": []obj{
-					{"description": "Potongan harga volume MKN-003", "qty": "1", "unitPrice": "120000", "accountId": m.accounts["5-1000"]},
+					{"description": "Potongan harga volume MKN-003", "qty": "1", "unitPrice": "120000", "accountId": account(m.accounts, "5-1000")},
 				},
 			}))
 			t.finance.transition("/api/debit-notes", dn, "draft", "post")
@@ -261,7 +261,7 @@ func seedPurchasing(t team, m masters) {
 	// Landed cost (PUR-12)
 	if firstReceiptID != "" {
 		t.finance.run("landed-cost", func() {
-			expAcc := firstExistingAccount(m.accounts, "5-2300", "5-2200", "5-1000")
+			expAcc := account(m.accounts, "5-2300")
 			lc := t.finance.document("/api/landed-costs", "lc-jan-paid", "notes", datedStr(monthDay(1, 16), obj{
 				"branchId":         branch0,
 				"allocationMethod": "value",

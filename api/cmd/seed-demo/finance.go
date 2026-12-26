@@ -18,7 +18,7 @@ func seedFinance(t team, m masters) {
 				"bankAccountId":   bank,
 				"direction":       "masuk",
 				"amount":          "1000000000",
-				"offsetAccountId": m.accounts["3-1000"],
+				"offsetAccountId": account(m.accounts, "3-1000"),
 				"description":     "Setoran modal awal perusahaan",
 			}))
 		})
@@ -34,9 +34,9 @@ func seedFinance(t team, m masters) {
 	}
 
 	// Monthly operating expenses (rent, utilities, internet) across 12 months
-	expAcc := firstExistingAccount(m.accounts, "6-1200", "6-1100", "6-1000", "6-9000")
-	utilAcc := firstExistingAccount(m.accounts, "6-1300", "6-1200", "6-1000")
-	if expAcc != "" && utilAcc != "" {
+	expAcc := account(m.accounts, "5-2200")  // sewa & utilitas
+	utilAcc := account(m.accounts, "5-2200") // sewa & utilitas
+	{
 		for mo := 1; mo <= 12; mo++ {
 			t.finance.run(fmt.Sprintf("ops-exp-%02d", mo), func() {
 				branch := m.branches[0]
@@ -65,15 +65,15 @@ func seedFinance(t team, m masters) {
 
 	// Journal template (FIN-23)
 	t.accountant.run("journal-template", func() {
-		debitAcc := firstExistingAccount(m.accounts, "6-1300", "6-1000")
-		creditAcc := firstExistingAccount(m.accounts, "2-1200", "2-1100", "1-1100")
-		if debitAcc != "" && creditAcc != "" {
+		debitAcc := account(m.accounts, "5-2200")
+		creditAcc := t.accountant.accrualAccount(m.accounts)
+		{
 			t.accountant.ensure("/api/journal-templates", "code", "JT-AKRUAL-LISTRIK", obj{
-				"name":        "Akrual Beban Utilitas Bulanan",
-				"description": "Template pencatatan akrual listrik & air akhir bulan",
+				"name": "Akrual Beban Utilitas Bulanan",
+				"memo": "Template pencatatan akrual listrik & air akhir bulan",
 				"lines": []obj{
-					{"accountId": debitAcc, "description": "Beban utilitas bulan berjalan"},
-					{"accountId": creditAcc, "description": "Hutang akrual utilitas"},
+					{"accountId": debitAcc, "side": "debit", "memo": "Beban utilitas bulan berjalan"},
+					{"accountId": creditAcc, "side": "credit", "memo": "Utang akrual utilitas"},
 				},
 			})
 		}
@@ -81,9 +81,9 @@ func seedFinance(t team, m masters) {
 
 	// Manual journal (FIN-02)
 	t.accountant.run("manual-journal", func() {
-		debitAcc := firstExistingAccount(m.accounts, "6-1100", "6-1000")
-		creditAcc := firstExistingAccount(m.accounts, "2-1200", "2-1100", "1-1100")
-		if debitAcc != "" && creditAcc != "" {
+		debitAcc := account(m.accounts, "5-2300")
+		creditAcc := t.accountant.accrualAccount(m.accounts)
+		{
 			t.accountant.post("/api/journals", "jrn-accrual-dec", "memo", obj{
 				"branchId":    m.branches[0],
 				"docDate":     day(2),
@@ -129,53 +129,57 @@ func seedFinance(t team, m masters) {
 			"imprestAmount": "5000000",
 			"active":        true,
 		})
-		if fundID != "" && expAcc != "" {
+		if fundID != "" {
 			claim := t.finance.document("/api/expense-claims", "exp-claim-jkt-1", "notes", datedStr(monthDay(11, 22), obj{
+				"kind":     "expense",
 				"branchId": m.branches[0],
 				"fundId":   fundID,
-				"kind":     "petty_cash",
 				"notes":    "Pembelian ATK, galon air, dan parkir kurir",
 				"lines": []obj{
-					{"accountId": expAcc, "description": "ATK kantor & kertas HVS", "amount": "325000"},
-					{"accountId": expAcc, "description": "Air galon & konsumsi rapat", "amount": "185000"},
+					{"expenseAccountId": expAcc, "description": "ATK kantor & kertas HVS", "amount": "325000"},
+					{"expenseAccountId": expAcc, "description": "Air galon & konsumsi rapat", "amount": "185000"},
 				},
 			}))
-			t.finance.transition("/api/expense-claims", claim, "draft", "post")
+			claim = t.finance.transition("/api/expense-claims", claim, "draft", "submit")
+			// Pembuat klaim tidak boleh menyetujui sendiri.
+			claim = t.owner.transition("/api/expense-claims", claim, "pending_approval", "approve")
+			t.finance.transition("/api/expense-claims", claim, "approved", "post")
 		}
 	})
 
 	// Budgets (FIN-16)
 	t.accountant.run("budgets", func() {
-		if expAcc == "" {
-			return
-		}
 		t.accountant.ensure("/api/budgets", "code", "BDG-2026-OPS", obj{
-			"name":         "Anggaran Operasional 2026",
+			"name":         "Anggaran Sewa & Utilitas 2026",
 			"branchId":     m.branches[0],
 			"fiscalYearId": "fy-2026",
-			"lines": []obj{
-				{"accountId": expAcc, "period": "2026-01", "amount": "30000000"},
-				{"accountId": expAcc, "period": "2026-06", "amount": "30000000"},
-				{"accountId": expAcc, "period": "2026-12", "amount": "30000000"},
-			},
+			"accountId":    expAcc,
+			"annualAmount": "180000000",
+		})
+		t.accountant.ensure("/api/budgets", "code", "BDG-2026-KIRIM", obj{
+			"name":         "Anggaran Pengiriman 2026",
+			"branchId":     m.branches[0],
+			"fiscalYearId": "fy-2026",
+			"accountId":    account(m.accounts, "5-2300"),
+			"annualAmount": "60000000",
 		})
 	})
 
 	// Recurring journal template (FIN-15)
 	t.accountant.run("recurring-journals", func() {
-		debitAcc := firstExistingAccount(m.accounts, "6-1200", "6-1000")
-		creditAcc := firstExistingAccount(m.accounts, "2-1200", "2-1100", "1-1100")
-		if debitAcc != "" && creditAcc != "" {
+		debitAcc := account(m.accounts, "5-2200")
+		creditAcc := t.accountant.accrualAccount(m.accounts)
+		{
 			t.accountant.ensure("/api/recurring-journals", "code", "RJ-SEWA-BLN", obj{
-				"name":      "Akrual Sewa Gudang Bulanan",
-				"branchId":  m.branches[0],
-				"frequency": "monthly",
-				"startDate": monthDay(1, 1),
-				"nextDate":  later(5),
-				"active":    true,
+				"name":        "Akrual Sewa Gudang Bulanan",
+				"branchId":    m.branches[0],
+				"frequency":   "monthly",
+				"kind":        "recurring",
+				"nextRunDate": later(5),
+				"active":      true,
 				"lines": []obj{
-					{"accountId": debitAcc, "debit": "8000000", "credit": "0", "description": "Beban sewa bulanan"},
-					{"accountId": creditAcc, "debit": "0", "credit": "8000000", "description": "Akrual sewa"},
+					{"accountId": debitAcc, "debit": "8000000", "credit": "0", "memo": "Beban sewa bulanan"},
+					{"accountId": creditAcc, "debit": "0", "credit": "8000000", "memo": "Akrual sewa"},
 				},
 			})
 		}
@@ -183,20 +187,27 @@ func seedFinance(t team, m masters) {
 
 	// Deferred schedule (FIN-27)
 	t.accountant.run("deferred-schedules", func() {
-		srcAcc := firstExistingAccount(m.accounts, "1-1600", "1-1700", "1-1100")
-		dstAcc := firstExistingAccount(m.accounts, "6-1200", "6-1000")
-		if srcAcc != "" && dstAcc != "" {
+		// Bagan akun awal belum punya akun beban dibayar dimuka.
+		srcAcc := t.accountant.ensure("/api/accounts", "code", "1-1800", obj{
+			"parentId":    account(m.accounts, "1-1000"),
+			"name":        "Beban Dibayar Dimuka",
+			"rootType":    "asset",
+			"accountType": "other",
+		})
+		dstAcc := account(m.accounts, "5-2200")
+		{
 			t.accountant.ensureBy("/api/deferred-schedules", func(row obj) bool {
 				return strings.Contains(str(row, "name"), "Asuransi Gudang 2026")
 			}, obj{
-				"name":            "Beban Dibayar Dimuka Asuransi Gudang 2026",
-				"kind":            "expense",
-				"branchId":        m.branches[0],
-				"sourceAccountId": srcAcc,
-				"targetAccountId": dstAcc,
-				"totalAmount":     "12000000",
-				"months":          12,
-				"startDate":       monthDay(1, 1),
+				"name":              "Beban Dibayar Dimuka Asuransi Gudang 2026",
+				"kind":              "expense",
+				"branchId":          m.branches[0],
+				"deferredAccountId": srcAcc,
+				"targetAccountId":   dstAcc,
+				"totalAmount":       "12000000",
+				"totalPeriods":      12,
+				"startDate":         monthDay(1, 1),
+				"endDate":           monthDay(12, 31),
 			})
 		}
 	})
@@ -218,29 +229,26 @@ func seedFinance(t team, m masters) {
 
 	// Fixed asset categories & assets (AST-01..06)
 	t.accountant.run("fixed-assets", func() {
-		assetAcc := firstExistingAccount(m.accounts, "1-2100", "1-2000")
-		accumAcc := firstExistingAccount(m.accounts, "1-2110", "1-2200", "1-2100")
-		deprAcc := firstExistingAccount(m.accounts, "6-1500", "6-1400", "6-1000")
-		if assetAcc == "" || accumAcc == "" || deprAcc == "" {
-			return
-		}
+		assetAcc := account(m.accounts, "1-2100")
+		accumAcc := account(m.accounts, "1-2190")
+		deprAcc := account(m.accounts, "5-2410")
 		catVeh := t.accountant.ensure("/api/asset-categories", "code", "AST-KEND", obj{
-			"name":                 "Kendaraan Operasional",
-			"assetAccountId":       assetAcc,
-			"accumDeprAccountId":   accumAcc,
-			"deprExpenseAccountId": deprAcc,
-			"method":               "straight_line",
-			"usefulLifeMonths":     96,
-			"fiscalGroup":          "Kelompok 2",
+			"name":                    "Kendaraan Operasional",
+			"assetAccountId":          assetAcc,
+			"accumDepAccountId":       accumAcc,
+			"depExpenseAccountId":     deprAcc,
+			"defaultMethod":           "straight_line",
+			"defaultUsefulLifeMonths": 96,
+			"fiscalGroup":             "kelompok_2",
 		})
 		catIT := t.accountant.ensure("/api/asset-categories", "code", "AST-IT", obj{
-			"name":                 "Perangkat IT & Kantor",
-			"assetAccountId":       assetAcc,
-			"accumDeprAccountId":   accumAcc,
-			"deprExpenseAccountId": deprAcc,
-			"method":               "straight_line",
-			"usefulLifeMonths":     48,
-			"fiscalGroup":          "Kelompok 1",
+			"name":                    "Perangkat IT & Kantor",
+			"assetAccountId":          assetAcc,
+			"accumDepAccountId":       accumAcc,
+			"depExpenseAccountId":     deprAcc,
+			"defaultMethod":           "straight_line",
+			"defaultUsefulLifeMonths": 48,
+			"fiscalGroup":             "kelompok_1",
 		})
 		assets := []obj{
 			{"code": "FA-001", "name": "Mobil Box Blind Van B 9123 SRK", "categoryId": catVeh, "branchId": m.branches[0], "acquisitionDate": monthDay(1, 10), "acquisitionCost": "240000000", "residualValue": "24000000"},
@@ -254,11 +262,23 @@ func seedFinance(t team, m masters) {
 	})
 }
 
-func firstExistingAccount(accounts map[string]string, codes ...string) string {
-	for _, code := range codes {
-		if id, ok := accounts[code]; ok && id != "" {
-			return id
-		}
+// accrualAccount menyediakan akun akrual: bagan akun awal hanya punya utang usaha,
+// dan akun kontrol itu tidak boleh dijurnal manual.
+func (c *client) accrualAccount(accounts map[string]string) string {
+	return c.ensure("/api/accounts", "code", "2-1600", obj{
+		"parentId":    account(accounts, "2-1000"),
+		"name":        "Biaya yang Masih Harus Dibayar",
+		"rootType":    "liability",
+		"accountType": "other",
+	})
+}
+
+// account mengembalikan id akun. Kode yang tidak ada menghentikan langkah dengan pesan,
+// supaya data contoh tidak terlewat diam-diam.
+func account(accounts map[string]string, code string) string {
+	id := accounts[code]
+	if id == "" {
+		panic("akun " + code + " tidak ada di bagan akun")
 	}
-	return ""
+	return id
 }

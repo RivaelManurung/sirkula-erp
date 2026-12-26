@@ -241,7 +241,7 @@ func seedSales(t team, m masters) {
 				"kind":       "price_adjustment",
 				"reason":     "Koreksi harga promo grosir",
 				"lines": []obj{
-					{"description": "Potongan harga MKN-003", "qty": "1", "unitPrice": "80000", "accountId": m.accounts["4-1100"]},
+					{"description": "Potongan harga MKN-003", "qty": "1", "unitPrice": "80000", "accountId": account(m.accounts, "4-1000")},
 				},
 			}))
 			wasDraft := str(cn, "status") == "draft"
@@ -405,7 +405,7 @@ func seedSales(t team, m masters) {
 		sess := t.cashier.document("/api/pos/sessions", "pos-sess-1", "notes", obj{
 			"branchId":      m.branches[0],
 			"warehouseId":   m.warehouses[m.branches[0]],
-			"cashAccountId": m.accounts["1-1100"],
+			"cashAccountId": account(m.accounts, "1-1100"),
 			"openingFloat":  "500000",
 			"notes":         "Shift pagi kasir Jakarta",
 		})
