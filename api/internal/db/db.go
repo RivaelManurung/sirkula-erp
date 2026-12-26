@@ -91,11 +91,23 @@ GRANT USAGE ON SCHEMA public TO sirkula_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sirkula_app;
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO sirkula_app;
 
--- Enforce append-only on audit_log and doc_ledger_event (INV-T10)
+-- Enforce append-only on audit_log and ledger tables (INV-T10)
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE audit_log FROM sirkula_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE doc_ledger_event FROM sirkula_app;
 GRANT SELECT, INSERT ON TABLE audit_log TO sirkula_app;
 GRANT SELECT, INSERT ON TABLE doc_ledger_event TO sirkula_app;
+
+DO $$
+DECLARE
+    tbl text;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['journal_entry', 'journal_line', 'stock_ledger', 'open_item_entry'] LOOP
+        IF to_regclass('public.' || tbl) IS NOT NULL THEN
+            EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE %%I FROM sirkula_app', tbl);
+            EXECUTE format('GRANT SELECT, INSERT ON TABLE %%I TO sirkula_app', tbl);
+        END IF;
+    END LOOP;
+END $$;
 
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sirkula_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO sirkula_app;
