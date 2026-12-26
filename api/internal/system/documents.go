@@ -434,36 +434,105 @@ func hashRequest(parts ...string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// claimIdempotencyTx atomically claims an idempotency key inside the current transaction.
+// It MUST be called BEFORE locking doc_record to avoid deadlocks.
+// When a conflict occurs, SELECT ... FOR UPDATE blocks until the winning transaction commits or rolls back.
+func claimIdempotencyTx(ctx context.Context, tx pgx.Tx, key, scope, actorID, reqHash string) (cached []byte, claimed bool, err error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO idempotency_key (key, scope, actor_id, request_hash, status, expires_at)
+			VALUES ($1, $2, $3, $4, 'processing', now() + interval '24 hours')
+			ON CONFLICT (key) DO NOTHING
+		`, key, scope, actorID, reqHash)
+		if err != nil {
+			return nil, false, shared.Internal("Gagal mengklaim idempotency key.", err)
+		}
+		if tag.RowsAffected() == 1 {
+			return nil, true, nil
+		}
+
+		var existingScope, existingActorID, existingHash, existingStatus string
+		var existingBody []byte
+		err = tx.QueryRow(ctx, `
+			SELECT scope, COALESCE(actor_id, ''), request_hash, status, response_body
+			FROM idempotency_key
+			WHERE key = $1
+			FOR UPDATE
+		`, key).Scan(&existingScope, &existingActorID, &existingHash, &existingStatus, &existingBody)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Winning concurrent transaction rolled back; retry insert once.
+			continue
+		}
+		if err != nil {
+			return nil, false, shared.Internal("Gagal memeriksa idempotency key.", err)
+		}
+		if existingScope != scope || existingActorID != actorID || existingHash != reqHash {
+			return nil, false, shared.Conflict("Idempotency-Key sudah digunakan untuk permintaan atau pengguna berbeda.")
+		}
+		if existingStatus == "completed" {
+			return existingBody, false, nil
+		}
+		return nil, false, shared.Conflict("Permintaan dengan Idempotency-Key ini sedang diproses.")
+	}
+	return nil, false, shared.Conflict("Gagal mengklaim Idempotency-Key karena konflik bersamaan. Silakan coba lagi.")
+}
+
+func completeIdempotencyTx(ctx context.Context, tx pgx.Tx, key string, responseCode int, body []byte) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE idempotency_key
+		SET status = 'completed', response_code = $2, response_body = $3
+		WHERE key = $1
+	`, key, responseCode, body); err != nil {
+		return shared.Internal("Gagal menyimpan hasil idempotency key.", err)
+	}
+	return nil
+}
+
 func (s *Service) PostDocument(ctx context.Context, actor *auth.Actor, docID string, version int, idempotencyKey string, meta AuditMeta) (*DocRecord, error) {
+	// 1. Check permission and document branch access BEFORE touching/returning any idempotency cache (REV-A3).
+	if err := auth.Authorize(actor, "documents:post", ""); err != nil {
+		return nil, err
+	}
+	var docBranchID string
+	if err := s.pool.QueryRow(ctx, "SELECT branch_id FROM doc_record WHERE id = $1", docID).Scan(&docBranchID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, shared.NotFound("Dokumen tidak ditemukan.")
+		}
+		return nil, shared.Internal("Gagal membaca dokumen.", err)
+	}
+	if err := auth.Authorize(actor, "documents:post", docBranchID); err != nil {
+		return nil, err
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// 1. Check idempotency key inside the SAME transaction (PRD §8.2, AC-09).
+	// 2. Atomically claim idempotency key BEFORE locking doc_record (PRD §8.2, AC-09, REV-A4).
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if idempotencyKey != "" {
 		reqHash := hashRequest("post", docID, fmt.Sprintf("%d", version))
-		var existingHash string
-		var existingBody []byte
-		err := tx.QueryRow(ctx, `
-			SELECT request_hash, response_body FROM idempotency_key WHERE key = $1 FOR UPDATE
-		`, idempotencyKey).Scan(&existingHash, &existingBody)
-		if err == nil {
-			if existingHash != reqHash {
-				return nil, shared.Conflict("Idempotency-Key sudah digunakan untuk permintaan berbeda.")
-			}
+		cachedBytes, claimed, err := claimIdempotencyTx(ctx, tx, idempotencyKey, "doc_post", actor.ID, reqHash)
+		if err != nil {
+			return nil, err
+		}
+		if !claimed {
 			var cached DocRecord
-			if json.Unmarshal(existingBody, &cached) == nil {
-				return &cached, nil
+			if err := json.Unmarshal(cachedBytes, &cached); err != nil {
+				return nil, shared.Internal("Data respons idempotency rusak.", err)
 			}
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return nil, shared.Internal("Gagal memeriksa idempotency key.", err)
+			if cached.BranchID != "" {
+				if err := auth.Authorize(actor, "documents:post", cached.BranchID); err != nil {
+					return nil, err
+				}
+			}
+			return &cached, nil
 		}
 	}
 
-	// 2. Lock document & check status + version.
+	// 3. Lock document & check branch, status + version.
 	prev, err := scanDoc(tx.QueryRow(ctx, "SELECT "+docSelectCols+" FROM doc_record WHERE id = $1 FOR UPDATE", docID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -472,7 +541,7 @@ func (s *Service) PostDocument(ctx context.Context, actor *auth.Actor, docID str
 		return nil, shared.Internal("Gagal mengunci dokumen.", err)
 	}
 
-	// 3. Check permission & branch & open period.
+	// 4. Re-check permission & branch & open period.
 	if err := auth.Authorize(actor, "documents:post", prev.BranchID); err != nil {
 		return nil, err
 	}
@@ -487,7 +556,7 @@ func (s *Service) PostDocument(ctx context.Context, actor *auth.Actor, docID str
 		return nil, err
 	}
 
-	// 4. Write ledger event (INV-T08).
+	// 5. Write ledger event (INV-T08).
 	evID := shared.NewID("dle")
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO doc_ledger_event (id, doc_id, doc_type, branch_id, posting_date, period_id, purpose, debit, credit, created_by)
@@ -496,7 +565,7 @@ func (s *Service) PostDocument(ctx context.Context, actor *auth.Actor, docID str
 		return nil, shared.Internal("Gagal menulis ledger dokumen.", err)
 	}
 
-	// 5. Allocate official document number last inside tx (BR-10).
+	// 6. Allocate official document number last inside tx (BR-10).
 	number, err := NextDocNumberTx(ctx, tx, prev.DocType, prev.BranchID, prev.PostingDate)
 	if err != nil {
 		return nil, err
@@ -512,21 +581,19 @@ func (s *Service) PostDocument(ctx context.Context, actor *auth.Actor, docID str
 		return nil, shared.Internal("Gagal memperbarui status posting.", err)
 	}
 
-	// 6. Audit log.
+	// 7. Audit log.
 	if err := WriteAuditTx(ctx, tx, actor, "doc_post", "doc_record", &updated.ID, &updated.BranchID, prev, updated, "Posting dokumen", meta); err != nil {
 		return nil, shared.Internal("Gagal mencatat audit posting.", err)
 	}
 
-	// 7. Save idempotency response.
+	// 8. Complete idempotency record in the same transaction.
 	if idempotencyKey != "" {
-		reqHash := hashRequest("post", docID, fmt.Sprintf("%d", version))
-		respBytes, _ := json.Marshal(updated)
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO idempotency_key (key, scope, actor_id, request_hash, status, response_code, response_body, expires_at)
-			VALUES ($1, 'doc_post', $2, $3, 'completed', 200, $4, now() + interval '24 hours')
-			ON CONFLICT (key) DO NOTHING
-		`, idempotencyKey, actor.ID, reqHash, respBytes); err != nil {
-			return nil, shared.Internal("Gagal menyimpan idempotency key.", err)
+		respBytes, err := json.Marshal(updated)
+		if err != nil {
+			return nil, shared.Internal("Gagal serialisasi respons posting.", err)
+		}
+		if err := completeIdempotencyTx(ctx, tx, idempotencyKey, 200, respBytes); err != nil {
+			return nil, err
 		}
 	}
 
@@ -541,30 +608,46 @@ func (s *Service) CancelDocument(ctx context.Context, actor *auth.Actor, docID s
 	if reason == "" {
 		return nil, shared.BadRequest("Alasan pembatalan wajib diisi.")
 	}
+	// 1. Check permission and document branch access BEFORE touching/returning any idempotency cache (REV-A3).
+	if err := auth.Authorize(actor, "documents:cancel", ""); err != nil {
+		return nil, err
+	}
+	var docBranchID string
+	if err := s.pool.QueryRow(ctx, "SELECT branch_id FROM doc_record WHERE id = $1", docID).Scan(&docBranchID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, shared.NotFound("Dokumen tidak ditemukan.")
+		}
+		return nil, shared.Internal("Gagal membaca dokumen.", err)
+	}
+	if err := auth.Authorize(actor, "documents:cancel", docBranchID); err != nil {
+		return nil, err
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// 2. Atomically claim idempotency key BEFORE locking doc_record (REV-A4).
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if idempotencyKey != "" {
 		reqHash := hashRequest("cancel", docID, fmt.Sprintf("%d", version), reason)
-		var existingHash string
-		var existingBody []byte
-		err := tx.QueryRow(ctx, `
-			SELECT request_hash, response_body FROM idempotency_key WHERE key = $1 FOR UPDATE
-		`, idempotencyKey).Scan(&existingHash, &existingBody)
-		if err == nil {
-			if existingHash != reqHash {
-				return nil, shared.Conflict("Idempotency-Key sudah digunakan untuk permintaan berbeda.")
-			}
+		cachedBytes, claimed, err := claimIdempotencyTx(ctx, tx, idempotencyKey, "doc_cancel", actor.ID, reqHash)
+		if err != nil {
+			return nil, err
+		}
+		if !claimed {
 			var cached DocRecord
-			if json.Unmarshal(existingBody, &cached) == nil {
-				return &cached, nil
+			if err := json.Unmarshal(cachedBytes, &cached); err != nil {
+				return nil, shared.Internal("Data respons idempotency rusak.", err)
 			}
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return nil, shared.Internal("Gagal memeriksa idempotency key.", err)
+			if cached.BranchID != "" {
+				if err := auth.Authorize(actor, "documents:cancel", cached.BranchID); err != nil {
+					return nil, err
+				}
+			}
+			return &cached, nil
 		}
 	}
 
@@ -615,13 +698,13 @@ func (s *Service) CancelDocument(ctx context.Context, actor *auth.Actor, docID s
 		return nil, shared.Internal("Gagal mencatat audit pembatalan.", err)
 	}
 	if idempotencyKey != "" {
-		reqHash := hashRequest("cancel", docID, fmt.Sprintf("%d", version), reason)
-		respBytes, _ := json.Marshal(updated)
-		_, _ = tx.Exec(ctx, `
-			INSERT INTO idempotency_key (key, scope, actor_id, request_hash, status, response_code, response_body, expires_at)
-			VALUES ($1, 'doc_cancel', $2, $3, 'completed', 200, $4, now() + interval '24 hours')
-			ON CONFLICT (key) DO NOTHING
-		`, idempotencyKey, actor.ID, reqHash, respBytes)
+		respBytes, err := json.Marshal(updated)
+		if err != nil {
+			return nil, shared.Internal("Gagal serialisasi respons pembatalan.", err)
+		}
+		if err := completeIdempotencyTx(ctx, tx, idempotencyKey, 200, respBytes); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit pembatalan dokumen.", err)

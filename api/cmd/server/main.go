@@ -36,6 +36,7 @@ func main() {
 
 	authSvc := auth.NewService(pool, cfg.SessionTTL)
 	sysSvc := system.NewService(pool, authSvc, cfg.BackupDir, cfg.BackupPassphrase)
+	sysSvc.SetBackupOffsiteDir(cfg.BackupOffsiteDir)
 	jobSvc, err := jobs.NewService(pool, nil)
 	if err != nil {
 		log.Fatalf("river client error: %v", err)

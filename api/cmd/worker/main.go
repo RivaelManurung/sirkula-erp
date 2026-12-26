@@ -10,9 +10,11 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"sirkula/api/internal/auth"
 	"sirkula/api/internal/config"
 	"sirkula/api/internal/db"
 	"sirkula/api/internal/jobs"
+	"sirkula/api/internal/system"
 )
 
 func main() {
@@ -32,10 +34,27 @@ func main() {
 	}
 	defer pool.Close()
 
+	authSvc := auth.NewService(pool, cfg.SessionTTL)
+	sysSvc := system.NewService(pool, authSvc, cfg.BackupDir, cfg.BackupPassphrase)
+	sysSvc.SetBackupOffsiteDir(cfg.BackupOffsiteDir)
+
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &jobs.InvariantCheckWorker{Pool: pool})
+	river.AddWorker(workers, &jobs.BackupWorker{Pool: pool, SystemSvc: sysSvc})
 
-	jobSvc, err := jobs.NewService(pool, workers)
+	var periodicJobs []*river.PeriodicJob
+	if cfg.BackupAutoEnabled {
+		periodicJobs = append(periodicJobs, river.NewPeriodicJob(
+			river.PeriodicInterval(24*time.Hour),
+			func() (river.JobArgs, *river.InsertOpts) {
+				return jobs.BackupArgs{}, &river.InsertOpts{MaxAttempts: 3}
+			},
+			&river.PeriodicJobOpts{RunOnStart: false},
+		))
+		log.Printf("auto backup periodic job enabled (interval=24h)")
+	}
+
+	jobSvc, err := jobs.NewServiceWithPeriodic(pool, workers, periodicJobs)
 	if err != nil {
 		log.Fatalf("river worker init error: %v", err)
 	}

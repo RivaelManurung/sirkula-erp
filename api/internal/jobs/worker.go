@@ -16,7 +16,10 @@ import (
 	"sirkula/api/internal/system"
 )
 
-const QueueInvariantCheck = "invariant_check"
+const (
+	QueueInvariantCheck = "invariant_check"
+	QueueBackupRun      = "backup_run"
+)
 
 type InvariantCheckArgs struct {
 	JobRecordID string `json:"job_record_id"`
@@ -56,6 +59,57 @@ func (w *InvariantCheckWorker) Work(ctx context.Context, job *river.Job[Invarian
 	return nil
 }
 
+type BackupArgs struct {
+	JobRecordID string `json:"job_record_id,omitempty"`
+}
+
+func (BackupArgs) Kind() string { return QueueBackupRun }
+
+type BackupWorker struct {
+	river.WorkerDefaults[BackupArgs]
+	Pool      *pgxpool.Pool
+	SystemSvc *system.Service
+}
+
+func (w *BackupWorker) Work(ctx context.Context, job *river.Job[BackupArgs]) error {
+	recID := job.Args.JobRecordID
+	if recID == "" {
+		recID = shared.NewID("job")
+		payloadBytes, _ := json.Marshal(map[string]any{"type": QueueBackupRun, "scheduled": true})
+		_, _ = w.Pool.Exec(ctx, `
+			INSERT INTO job_record (id, queue, river_job_id, payload, status, attempts, max_attempts)
+			VALUES ($1, $2, $3, $4, 'running', $5, $6)
+		`, recID, QueueBackupRun, job.ID, payloadBytes, job.Attempt, job.MaxAttempts)
+	} else {
+		_, _ = w.Pool.Exec(ctx, `
+			UPDATE job_record SET status = 'running', attempts = $2, updated_at = now() WHERE id = $1
+		`, recID, job.Attempt)
+	}
+
+	bkp, _, err := w.SystemSvc.CreateScheduledBackup(ctx)
+	if err != nil {
+		_, _ = w.Pool.Exec(ctx, `
+			UPDATE job_record SET status = 'failed', last_error = $2, updated_at = now() WHERE id = $1
+		`, recID, err.Error())
+		return err
+	}
+	if bkp.OffsiteStatus == "failed" {
+		msg := "Backup lokal berhasil tetapi salinan offsite gagal."
+		if bkp.Error != nil && *bkp.Error != "" {
+			msg = msg + " " + *bkp.Error
+		}
+		_, _ = w.Pool.Exec(ctx, `
+			UPDATE job_record SET status = 'failed', last_error = $2, updated_at = now() WHERE id = $1
+		`, recID, msg)
+		return fmt.Errorf("%s", msg)
+	}
+
+	_, _ = w.Pool.Exec(ctx, `
+		UPDATE job_record SET status = 'completed', last_error = NULL, updated_at = now() WHERE id = $1
+	`, recID)
+	return nil
+}
+
 type JobRecord struct {
 	ID          string          `json:"id"`
 	Queue       string          `json:"queue"`
@@ -75,12 +129,22 @@ type Service struct {
 	client *river.Client[pgx.Tx]
 }
 
+// NewService creates a River client. When workers is nil, Queues is omitted so
+// insert-only API processes start cleanly without River rejecting the config (REV-A1).
 func NewService(pool *pgxpool.Pool, workers *river.Workers) (*Service, error) {
+	return NewServiceWithPeriodic(pool, workers, nil)
+}
+
+// NewServiceWithPeriodic creates a River client with optional periodic jobs (e.g. daily backups).
+func NewServiceWithPeriodic(pool *pgxpool.Pool, workers *river.Workers, periodicJobs []*river.PeriodicJob) (*Service, error) {
 	cfg := &river.Config{
-		Queues: map[string]river.QueueConfig{
+		Workers:      workers,
+		PeriodicJobs: periodicJobs,
+	}
+	if workers != nil {
+		cfg.Queues = map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: 5},
-		},
-		Workers: workers,
+		}
 	}
 	client, err := river.NewClient(riverpgxv5.New(pool), cfg)
 	if err != nil {
@@ -170,16 +234,26 @@ func (s *Service) RetryJob(ctx context.Context, actor *auth.Actor, jobRecordID s
 	if err != nil {
 		return nil, shared.NotFound("Job tidak ditemukan.")
 	}
-	res, err := s.client.InsertTx(ctx, tx, InvariantCheckArgs{JobRecordID: jobRecordID}, &river.InsertOpts{MaxAttempts: 3})
-	if err != nil {
-		return nil, shared.Internal("Gagal mengantrekan ulang job.", err)
+	var resID int64
+	if queue == QueueBackupRun {
+		res, err := s.client.InsertTx(ctx, tx, BackupArgs{JobRecordID: jobRecordID}, &river.InsertOpts{MaxAttempts: 3})
+		if err != nil {
+			return nil, shared.Internal("Gagal mengantrekan ulang job backup.", err)
+		}
+		resID = res.Job.ID
+	} else {
+		res, err := s.client.InsertTx(ctx, tx, InvariantCheckArgs{JobRecordID: jobRecordID}, &river.InsertOpts{MaxAttempts: 3})
+		if err != nil {
+			return nil, shared.Internal("Gagal mengantrekan ulang job.", err)
+		}
+		resID = res.Job.ID
 	}
 	var j JobRecord
 	err = tx.QueryRow(ctx, `
 		UPDATE job_record SET status = 'queued', river_job_id = $2, last_error = NULL, updated_at = now()
 		WHERE id = $1
 		RETURNING id, queue, river_job_id, payload, status, attempts, max_attempts, last_error, created_by, created_at, updated_at
-	`, jobRecordID, res.Job.ID).Scan(
+	`, jobRecordID, resID).Scan(
 		&j.ID, &j.Queue, &j.RiverJobID, &j.Payload, &j.Status, &j.Attempts, &j.MaxAttempts, &j.LastError, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt,
 	)
 	if err != nil {

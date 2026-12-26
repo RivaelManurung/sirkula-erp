@@ -40,6 +40,7 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	}
 
 	r := gin.New()
+	_ = r.SetTrustedProxies(nil)
 	r.Use(gin.Recovery())
 	r.Use(s.requestIDMiddleware())
 	r.Use(s.securityHeadersMiddleware())
@@ -73,6 +74,8 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 
 	// Roles & Users (ADM-02, ADM-03)
 	prot.GET("/roles", s.handleListRoles)
+	prot.POST("/roles", s.handleCreateRole)
+	prot.PUT("/roles/:id", s.handleUpdateRole)
 	prot.GET("/roles/resources", s.handleListRoleResources)
 	prot.GET("/users", s.handleListUsers)
 	prot.POST("/users", s.handleCreateUser)
@@ -337,7 +340,7 @@ func (s *Server) handleCreateBranch(c *gin.Context) {
 }
 
 func (s *Server) handleUpdateBranch(c *gin.Context) {
-	var body system.BranchInput
+	var body system.UpdateBranchInput
 	if err := c.ShouldBindJSON(&body); err != nil {
 		writeErr(c, shared.BadRequest("Format JSON cabang tidak valid."))
 		return
@@ -376,6 +379,34 @@ func (s *Server) handleListRoles(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": data})
+}
+
+func (s *Server) handleCreateRole(c *gin.Context) {
+	var body system.RoleInput
+	if err := c.ShouldBindJSON(&body); err != nil {
+		writeErr(c, shared.BadRequest("Format JSON peran tidak valid."))
+		return
+	}
+	data, warnings, err := s.sysSvc.CreateRole(c.Request.Context(), currentActor(c), body, auditMeta(c))
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"data": data, "warnings": warnings})
+}
+
+func (s *Server) handleUpdateRole(c *gin.Context) {
+	var body system.RoleInput
+	if err := c.ShouldBindJSON(&body); err != nil {
+		writeErr(c, shared.BadRequest("Format JSON peran tidak valid."))
+		return
+	}
+	data, warnings, err := s.sysSvc.UpdateRole(c.Request.Context(), currentActor(c), c.Param("id"), body, auditMeta(c))
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": data, "warnings": warnings})
 }
 
 func (s *Server) handleListRoleResources(c *gin.Context) {
@@ -419,12 +450,12 @@ func (s *Server) handleUpdateUserAccess(c *gin.Context) {
 		writeErr(c, shared.BadRequest("Format JSON akses pengguna tidak valid."))
 		return
 	}
-	warnings, err := s.sysSvc.UpdateUserAccess(c.Request.Context(), currentActor(c), c.Param("id"), body, auditMeta(c))
+	data, warnings, err := s.sysSvc.UpdateUserAccess(c.Request.Context(), currentActor(c), c.Param("id"), body, auditMeta(c))
 	if err != nil {
 		writeErr(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "warnings": warnings})
+	c.JSON(http.StatusOK, gin.H{"data": data, "warnings": warnings})
 }
 
 func (s *Server) handleRevokeUserSessions(c *gin.Context) {
@@ -453,7 +484,7 @@ func (s *Server) handleUnlockUser(c *gin.Context) {
 }
 
 func (s *Server) handleListNumbering(c *gin.Context) {
-	data, err := s.sysSvc.ListNumbering(c.Request.Context(), currentActor(c))
+	data, err := s.sysSvc.ListNumbering(c.Request.Context(), currentActor(c), c.Query("branchId"))
 	if err != nil {
 		writeErr(c, err)
 		return
@@ -691,7 +722,7 @@ func (s *Server) handleListAudit(c *gin.Context) {
 }
 
 func (s *Server) handleExportAudit(c *gin.Context) {
-	csvBytes, err := s.sysSvc.ExportAuditCSV(c.Request.Context(), currentActor(c), system.AuditFilter{
+	csvBytes, count, err := s.sysSvc.ExportAuditCSV(c.Request.Context(), currentActor(c), system.AuditFilter{
 		Entity:   c.Query("entity"),
 		EntityID: c.Query("entityId"),
 		Action:   c.Query("action"),
@@ -702,6 +733,7 @@ func (s *Server) handleExportAudit(c *gin.Context) {
 		writeErr(c, err)
 		return
 	}
+	c.Header("X-Export-Count", strconv.Itoa(count))
 	c.Header("Content-Disposition", `attachment; filename="audit-log.csv"`)
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", csvBytes)
 }

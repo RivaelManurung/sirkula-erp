@@ -23,6 +23,8 @@ type Config struct {
 	GotenbergURL        string
 	BackupPassphrase    string
 	BackupDir           string
+	BackupOffsiteDir    string
+	BackupAutoEnabled   bool
 	SeedAdminName       string
 	SeedAdminEmail      string
 	SeedAdminPassword   string
@@ -86,6 +88,15 @@ func Load() (*Config, error) {
 		}
 	}
 
+	backupAutoEnabled := false
+	if raw := strings.TrimSpace(os.Getenv("BACKUP_AUTO_ENABLED")); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("BACKUP_AUTO_ENABLED tidak valid: %w", err)
+		}
+		backupAutoEnabled = v
+	}
+
 	cfg := &Config{
 		Env:                 env,
 		APIAddr:             getEnv("API_ADDR", "127.0.0.1:4600"),
@@ -98,6 +109,8 @@ func Load() (*Config, error) {
 		GotenbergURL:        strings.TrimSpace(os.Getenv("GOTENBERG_URL")),
 		BackupPassphrase:    strings.TrimSpace(os.Getenv("BACKUP_PASSPHRASE")),
 		BackupDir:           getEnv("BACKUP_DIR", "./backups"),
+		BackupOffsiteDir:    strings.TrimSpace(os.Getenv("BACKUP_OFFSITE_DIR")),
+		BackupAutoEnabled:   backupAutoEnabled,
 		SeedAdminName:       getEnv("SEED_ADMIN_NAME", "Admin Sirkula"),
 		SeedAdminEmail:      strings.TrimSpace(os.Getenv("SEED_ADMIN_EMAIL")),
 		SeedAdminPassword:   os.Getenv("SEED_ADMIN_PASSWORD"),
