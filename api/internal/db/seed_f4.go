@@ -23,40 +23,52 @@ func SeedF4(ctx context.Context, connStr string) error {
 
 	// Default app_config for stamp duty (TAX-10) & tax calendar note (TAX-09).
 	configs := []struct {
-		key       string
-		valueJSON string
-		source    string
-		verified  bool
-		note      string
+		id         string
+		category   string
+		key        string
+		label      string
+		valueJSON  string
+		legalBasis string
+		verified   bool
+		note       string
 	}{
 		{
-			key:       "tax.stamp_duty",
-			valueJSON: `{"thresholdAmount":"5000000.00","dutyAmount":"10000.00"}`,
-			source:    "UU 10/2020 (Lampiran A)",
-			verified:  false,
-			note:      "Ambang bea meterai > Rp5.000.000; tarif Rp10.000. Belum diverifikasi konsultan pajak.",
+			id:         "cfg-tax-stamp-duty",
+			category:   "tax",
+			key:        "tax.stamp_duty",
+			label:      "Ambang & tarif bea meterai",
+			valueJSON:  `{"thresholdAmount":"5000000.00","dutyAmount":"10000.00"}`,
+			legalBasis: "UU 10/2020 (Lampiran A)",
+			verified:   false,
+			note:       "Ambang bea meterai > Rp5.000.000; tarif Rp10.000. Belum diverifikasi konsultan pajak.",
 		},
 		{
-			key:       "tax.calendar_due_days",
-			valueJSON: `{"pphDepositDay":15,"pphReportDay":20,"efakturUploadDay":20,"ppnReportEndOfNextMonth":true}`,
-			source:    "PMK 81/2024 & PER-11/PJ/2025 (Lampiran A V-24)",
-			verified:  false,
-			note:      "Jatuh tempo pajak bulanan belum diverifikasi ulang (V-24).",
+			id:         "cfg-tax-calendar-due-days",
+			category:   "tax",
+			key:        "tax.calendar_due_days",
+			label:      "Jatuh tempo pajak bulanan",
+			valueJSON:  `{"pphDepositDay":15,"pphReportDay":20,"efakturUploadDay":20,"ppnReportEndOfNextMonth":true}`,
+			legalBasis: "PMK 81/2024 & PER-11/PJ/2025 (Lampiran A V-24)",
+			verified:   false,
+			note:       "Jatuh tempo pajak bulanan belum diverifikasi ulang (V-24).",
 		},
 		{
-			key:       "tax.coretax_template",
-			valueJSON: `{"version":"draft-unverified","decimalSeparator":".","decimals":2}`,
-			source:    "Lampiran A V-07",
-			verified:  false,
-			note:      "Skema XML Coretax resmi belum diambil/diverifikasi (V-07).",
+			id:         "cfg-tax-coretax-template",
+			category:   "tax",
+			key:        "tax.coretax_template",
+			label:      "Template XML Coretax",
+			valueJSON:  `{"version":"draft-unverified","decimalSeparator":".","decimals":2}`,
+			legalBasis: "Lampiran A V-07",
+			verified:   false,
+			note:       "Skema XML Coretax resmi belum diambil/diverifikasi (V-07).",
 		},
 	}
 	for _, c := range configs {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO app_config (key, effective_from, value_json, source, verified, note)
-			VALUES ($1, DATE '2025-01-01', $2::jsonb, $3, $4, $5)
-			ON CONFLICT (key, effective_from) DO NOTHING
-		`, c.key, c.valueJSON, c.source, c.verified, c.note); err != nil {
+			INSERT INTO app_config (id, category, key, label, value, effective_from, legal_basis, verified, note)
+			VALUES ($1, $2, $3, $4, $5::jsonb, DATE '2025-01-01', $6, $7, $8)
+			ON CONFLICT (category, key, effective_from) DO NOTHING
+		`, c.id, c.category, c.key, c.label, c.valueJSON, c.legalBasis, c.verified, c.note); err != nil {
 			return fmt.Errorf("seed app_config %s: %w", c.key, err)
 		}
 	}
