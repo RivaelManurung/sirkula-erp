@@ -281,11 +281,9 @@ func TestF0EndToEndAndSecurity(t *testing.T) {
 	}
 	for i := 0; i < auth.MaxFailedLoginAttempts; i++ {
 		r := doJSON(t, env.router, "POST", "/api/auth/login", map[string]string{"email": lockEmail, "password": "Salah!"}, nil, nil)
-		if i < auth.MaxFailedLoginAttempts-1 && r.Code != http.StatusUnauthorized {
+		// REV-A6: wrong password always returns 401 so lockout status is not leaked without valid password.
+		if r.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d expected 401, got %d", i+1, r.Code)
-		}
-		if i == auth.MaxFailedLoginAttempts-1 && r.Code != http.StatusTooManyRequests {
-			t.Fatalf("attempt %d expected 429, got %d", i+1, r.Code)
 		}
 	}
 	// Correct password on /api/auth/login MUST return 429
