@@ -5,19 +5,84 @@ import { ShieldAlert } from "lucide-react";
 import { has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { AuditScreen, BranchesScreen, CompanyScreen, NumberingScreen, UsersScreen } from "@/features/admin";
+import { AppSettingsScreen, EffectiveAccessScreen, ImportsScreen, UserDefaultsScreen } from "@/features/admin/f1-admin";
 import { DocumentsScreen } from "@/features/documents";
 import { PeriodsScreen, SystemScreen } from "@/features/system";
+import {
+  AccountMappingsScreen,
+  AccountsScreen,
+  DimensionsScreen,
+  FiscalYearsScreen,
+  ItemCategoriesScreen,
+  ItemsScreen,
+  PartiesScreen,
+  PartyGroupsScreen,
+  PaymentTermsScreen,
+  TaxCodesScreen,
+  TerritoriesScreen,
+  UomsScreen,
+  WarehousesScreen,
+} from "@/features/masters";
+import {
+  BatchSerialScreen,
+  StockAdjustmentsScreen,
+  StockBalancesScreen,
+  StockCardScreen,
+  StockCountsScreen,
+  StockOpeningsScreen,
+  StockTransfersScreen,
+  StockValuationReportScreen,
+} from "@/features/inventory";
+import {
+  FinanceOpeningsScreen,
+  GeneralLedgerReportScreen,
+  JournalsScreen,
+  JournalTemplatesScreen,
+  OpenItemsScreen,
+  TrialBalanceReportScreen,
+} from "@/features/accounting";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
 
 const content = {
   "/dokumen": DocumentsScreen,
+  "/persediaan/barang": ItemsScreen,
+  "/persediaan/stok": StockBalancesScreen,
+  "/persediaan/batch-seri": BatchSerialScreen,
+  "/persediaan/saldo-awal": StockOpeningsScreen,
+  "/persediaan/penyesuaian": StockAdjustmentsScreen,
+  "/persediaan/transfer": StockTransfersScreen,
+  "/persediaan/opname": StockCountsScreen,
+  "/persediaan/gudang": WarehousesScreen,
+  "/persediaan/kartu-stok": StockCardScreen,
+  "/persediaan/laporan-stok": StockValuationReportScreen,
+  "/persediaan/satuan": UomsScreen,
+  "/persediaan/kategori": ItemCategoriesScreen,
+  "/kontak/daftar": PartiesScreen,
+  "/kontak/termin": PaymentTermsScreen,
+  "/kontak/grup": PartyGroupsScreen,
+  "/kontak/wilayah": TerritoriesScreen,
+  "/keuangan/jurnal": JournalsScreen,
+  "/keuangan/template-jurnal": JournalTemplatesScreen,
+  "/keuangan/saldo-awal": FinanceOpeningsScreen,
+  "/keuangan/open-item": OpenItemsScreen,
+  "/keuangan/akun": AccountsScreen,
   "/keuangan/periode": PeriodsScreen,
+  "/keuangan/tahun-buku": FiscalYearsScreen,
+  "/keuangan/buku-besar": GeneralLedgerReportScreen,
+  "/keuangan/neraca-saldo": TrialBalanceReportScreen,
+  "/keuangan/dimensi": DimensionsScreen,
+  "/keuangan/pemetaan-akun": AccountMappingsScreen,
+  "/pajak/kode": TaxCodesScreen,
   "/pengaturan/perusahaan": CompanyScreen,
   "/pengaturan/cabang": BranchesScreen,
   "/pengaturan/pengguna": UsersScreen,
+  "/pengaturan/hak-efektif": EffectiveAccessScreen,
+  "/pengaturan/default-saya": UserDefaultsScreen,
   "/pengaturan/penomoran": NumberingScreen,
+  "/pengaturan/impor": ImportsScreen,
+  "/pengaturan/sistem-aplikasi": AppSettingsScreen,
   "/pengaturan/audit": AuditScreen,
   "/pengaturan/sistem": SystemScreen,
 };

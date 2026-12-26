@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GET, POST } from "../app/api/[...path]/route.ts";
-import { formatDecimal, parseIdrAmount } from "../lib/decimal.ts";
+import {
+  addDecimal,
+  calculateDocumentTotals,
+  calculateLineAmounts,
+  compareDecimal,
+  formatDecimal,
+  mulDecimal,
+  parseIdrAmount,
+  parseIdrQty,
+  parseSignedIdrAmount,
+  percentOfDecimal,
+  subDecimal,
+  sumDecimals,
+} from "../lib/decimal.ts";
 
 test("format angka IDR menjaga presisi dan jumlah angka desimal", () => {
   assert.equal(formatDecimal("150000.00"), "150.000,00");
@@ -101,4 +114,50 @@ test("proxy menjaga status akses dan header ekspor serta memberi galat bila upst
   const unavailable = await GET(request);
   assert.equal(unavailable.status, 502);
   assert.equal((await unavailable.json()).error.code, "INTERNAL_ERROR");
+});
+
+test("aritmetika desimal eksak berbasis BigInt tanpa float untuk uang dan qty", () => {
+  assert.equal(parseSignedIdrAmount("-150.000,50"), "-150000.50");
+  assert.equal(parseSignedIdrAmount("-0,00"), "0.00");
+  assert.equal(parseSignedIdrAmount("25.000"), "25000.00");
+  assert.equal(parseSignedIdrAmount("1e5"), null);
+
+  assert.equal(parseIdrQty("12"), "12");
+  assert.equal(parseIdrQty("1.250,25"), "1250.25");
+  assert.equal(parseIdrQty("0,1234"), "0.1234");
+  assert.equal(parseIdrQty("0,12345", 4), null);
+  assert.equal(parseIdrQty("1,5", 0), null);
+
+  // Presisi melampaui Number.MAX_SAFE_INTEGER
+  assert.equal(addDecimal("9007199254740993.01", "0.02"), "9007199254740993.03");
+  assert.equal(subDecimal("100.00", "33.33"), "66.67");
+  assert.equal(mulDecimal("3", "33333.335"), "100000.01");
+  assert.equal(percentOfDecimal("150000.00", "11"), "16500.00");
+  assert.equal(sumDecimals(["0.10", "0.20", "0.30"]), "0.60");
+  assert.equal(compareDecimal("10.01", "10.009"), 1);
+  assert.equal(compareDecimal("10.00", "10"), 0);
+  assert.equal(compareDecimal("-1.50", "0"), -1);
+
+  const line = calculateLineAmounts({ qty: "20", price: "75000.00", discountPercent: "10" });
+  assert.deepEqual(line, { gross: "1500000.00", discount: "150000.00", net: "1350000.00" });
+
+  // Pajak belum termasuk harga (PPN 11%)
+  const excl = calculateDocumentTotals([{ ...line, taxRate: "11", taxInclusive: false }]);
+  assert.deepEqual(excl, {
+    subtotal: "1500000.00",
+    discount: "150000.00",
+    dpp: "1350000.00",
+    tax: "148500.00",
+    total: "1498500.00",
+  });
+
+  // Pajak termasuk harga (PPN 11%)
+  const incl = calculateDocumentTotals([{ gross: "111000.00", discount: "0.00", net: "111000.00", taxRate: "11", taxInclusive: true }]);
+  assert.deepEqual(incl, {
+    subtotal: "111000.00",
+    discount: "0.00",
+    dpp: "100000.00",
+    tax: "11000.00",
+    total: "111000.00",
+  });
 });

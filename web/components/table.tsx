@@ -1,7 +1,15 @@
-import { ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+"use client";
 
-export type Column<T> = { key: string; label: string; numeric?: boolean; render: (row: T) => ReactNode };
+import { useEffect, useRef, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
+
+export type Column<T> = {
+  key: string;
+  label: string;
+  numeric?: boolean;
+  sortable?: boolean;
+  render: (row: T) => ReactNode;
+};
 
 export function EmptyState({ icon: Icon, title, description, action }: {
   icon: LucideIcon; title: string; description?: string; action?: ReactNode;
@@ -14,19 +22,170 @@ export function EmptyState({ icon: Icon, title, description, action }: {
   </div></section>;
 }
 
-export function DataTable<T extends { id: string }>({ columns, rows, title, compact, offset, total, pageSize, onPage }: {
-  columns: Column<T>[]; rows: T[]; title: string; compact?: boolean; offset?: number; total?: number; pageSize?: number; onPage?: (offset: number) => void;
+export function DataTable<T extends { id: string }>({
+  columns,
+  rows,
+  title,
+  compact,
+  offset,
+  total,
+  pageSize,
+  pageSizes = [20, 50, 100],
+  onPage,
+  onPageSizeChange,
+  sortKey,
+  sortDir,
+  onSortChange,
+  selectable = false,
+  selectedIds,
+  onSelectionChange,
+  bulkActions,
+}: {
+  columns: Column<T>[];
+  rows: T[];
+  title: string;
+  compact?: boolean;
+  offset?: number;
+  total?: number;
+  pageSize?: number;
+  pageSizes?: number[];
+  onPage?: (offset: number) => void;
+  onPageSizeChange?: (size: number) => void;
+  sortKey?: string;
+  sortDir?: "asc" | "desc" | "";
+  onSortChange?: (key: string, dir: "asc" | "desc") => void;
+  selectable?: boolean;
+  selectedIds?: string[];
+  onSelectionChange?: (ids: string[]) => void;
+  bulkActions?: ReactNode;
 }) {
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const selected = new Set(selectedIds ?? []);
+  const allSelected = selectable && rows.length > 0 && rows.every((row) => selected.has(row.id));
+  const someSelected = selectable && rows.some((row) => selected.has(row.id)) && !allSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected;
+  }, [someSelected]);
+
+  function toggleAll() {
+    if (!onSelectionChange) return;
+    if (allSelected) {
+      const pageIds = new Set(rows.map((row) => row.id));
+      onSelectionChange((selectedIds ?? []).filter((id) => !pageIds.has(id)));
+    } else {
+      const next = new Set(selectedIds ?? []);
+      for (const row of rows) next.add(row.id);
+      onSelectionChange(Array.from(next));
+    }
+  }
+
+  function toggleRow(id: string) {
+    if (!onSelectionChange) return;
+    const next = new Set(selectedIds ?? []);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onSelectionChange(Array.from(next));
+  }
+
+  function handleSort(columnKey: string) {
+    if (!onSortChange) return;
+    const nextDir: "asc" | "desc" = sortKey === columnKey && sortDir === "asc" ? "desc" : "asc";
+    onSortChange(columnKey, nextDir);
+  }
+
   return <>
+    {selectable && selected.size > 0 && (
+      <div className="bulk-bar" role="region" aria-label="Aksi massal">
+        <span><strong>{selected.size}</strong> dipilih</span>
+        <div className="inline-actions">
+          {bulkActions}
+          <button type="button" className="button" onClick={() => onSelectionChange?.([])}>Batal pilih</button>
+        </div>
+      </div>
+    )}
     <div className={compact ? "table-region compact" : "table-region"} tabIndex={0} role="region" aria-label={title}>
       <table aria-label={title}>
-        <thead><tr>{columns.map((column) => <th scope="col" key={column.key} className={column.numeric ? "numeric" : undefined}>{column.label}</th>)}</tr></thead>
-        <tbody>{rows.map((row) => <tr key={row.id}>{columns.map((column) => <td key={column.key} className={column.numeric ? "numeric" : undefined}>{column.render(row)}</td>)}</tr>)}</tbody>
+        <thead>
+          <tr>
+            {selectable && (
+              <th scope="col" className="col-check">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  aria-label="Pilih semua baris di halaman ini"
+                  checked={allSelected}
+                  onChange={toggleAll}
+                />
+              </th>
+            )}
+            {columns.map((column) => {
+              const isSorted = sortKey === column.key && (sortDir === "asc" || sortDir === "desc");
+              const ariaSort = column.sortable && onSortChange
+                ? (isSorted ? (sortDir === "asc" ? "ascending" : "descending") : "none")
+                : undefined;
+              return (
+                <th
+                  scope="col"
+                  key={column.key}
+                  className={column.numeric ? "numeric" : undefined}
+                  aria-sort={ariaSort}
+                >
+                  {column.sortable && onSortChange ? (
+                    <button
+                      type="button"
+                      className={`sort-header ${column.numeric ? "numeric" : ""}`}
+                      onClick={() => handleSort(column.key)}
+                    >
+                      <span>{column.label}</span>
+                      {isSorted ? (sortDir === "asc" ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />) : <ArrowUpDown aria-hidden="true" className="sort-idle" />}
+                    </button>
+                  ) : column.label}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className={selectable && selected.has(row.id) ? "row-selected" : undefined}>
+              {selectable && (
+                <td className="col-check">
+                  <input
+                    type="checkbox"
+                    aria-label={`Pilih baris ${row.id}`}
+                    checked={selected.has(row.id)}
+                    onChange={() => toggleRow(row.id)}
+                  />
+                </td>
+              )}
+              {columns.map((column) => (
+                <td key={column.key} className={column.numeric ? "numeric" : undefined}>
+                  {column.render(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
       </table>
     </div>
     {offset !== undefined && total !== undefined && pageSize && onPage && (
       <nav className="pagination" aria-label="Halaman daftar">
         <span>{rows.length ? `${offset + 1}–${offset + rows.length} dari ${total}` : `0 dari ${total}`}</span>
+        {onPageSizeChange && (
+          <label className="page-size-picker">
+            <span className="sr-only">Baris per halaman</span>
+            <select
+              aria-label="Baris per halaman"
+              value={String(pageSize)}
+              onChange={(event) => onPageSizeChange(Number.parseInt(event.target.value, 10))}
+            >
+              {pageSizes.map((size) => (
+                <option key={size} value={String(size)}>{size} / hal</option>
+              ))}
+            </select>
+          </label>
+        )}
         <button className="button icon-button" aria-label="Halaman sebelumnya" disabled={offset === 0}
           onClick={() => onPage(Math.max(0, offset - pageSize))}><ChevronLeft /></button>
         <button className="button icon-button" aria-label="Halaman berikutnya" disabled={offset + pageSize >= total}

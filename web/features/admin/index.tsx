@@ -117,6 +117,11 @@ export function UsersScreen() {
         ...(canEdit && (row.lockedUntil || Number.isInteger(row.failedLoginAttempts) && row.failedLoginAttempts !== 0) ? [{ label: "Buka kunci", edit: () => ({
           title: "Buka kunci pengguna", label: "Buka kunci", path: `${path}/unlock`, fields: [reason()],
         }) }] : []),
+        ...(canEdit ? [{ label: "Reset sandi", edit: () => ({
+          title: `Reset sandi — ${str(row, "name")}`, label: "Reset sandi", path: `${path}/reset-password`,
+          description: "Seluruh sesi aktif pengguna ini akan dicabut setelah kata sandi direset.",
+          fields: [field("newPassword", "Kata sandi baru", { kind: "password", required: true }), reason(true)],
+        }) }] : []),
       ];
     },
   }} />;

@@ -1,0 +1,404 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { Download, KeyRound, ShieldCheck, Upload } from "lucide-react";
+import { api, has } from "@/lib/api";
+import { settings } from "@/lib/navigation";
+import { field, names, options, pairs, reason, withValues } from "@/lib/screen-fields";
+import { PageHeader } from "@/components/page-header";
+import { ResourceList, type Row } from "@/components/resource-list";
+import { useSession } from "@/components/session";
+import { DataTable, EmptyState, Status } from "@/components/table";
+import { DocumentForm } from "@/components/document-form";
+
+function findSetting(path: string) {
+  return settings.find((item) => item.path === path)!;
+}
+
+type EffectiveAccess = {
+  userId: string;
+  name: string;
+  email: string;
+  active: boolean;
+  roles: { id: string; code: string; name: string }[];
+  permissions: string[];
+  permissionMatrix: Record<string, string[]>;
+  branches: { id: string; code: string; name: string }[];
+  hasCostingAccess: boolean;
+  isOwnerScoped: boolean;
+  riskyPairs: { id: string; label: string }[];
+};
+
+export function EffectiveAccessScreen() {
+  const user = useSession();
+  const screen = findSetting("/pengaturan/hak-efektif");
+  const canViewAll = has(user, "admin_settings:view");
+  const [targetId, setTargetId] = useState("me");
+  const [users, setUsers] = useState<{ id: string; name: string; email: string }[]>([]);
+  const [access, setAccess] = useState<EffectiveAccess>();
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!canViewAll) return;
+    api<{ data: { id: string; name: string; email: string }[] | null }>("/users")
+      .then(({ data }) => setUsers(data ?? []))
+      .catch(() => {});
+  }, [canViewAll]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    api<{ data: EffectiveAccess }>(`/users/${encodeURIComponent(targetId)}/effective-access`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) {
+          setAccess(data);
+          setLoading(false);
+        }
+      })
+      .catch((err: Error) => {
+        if (!controller.signal.aborted) {
+          setError(err.message);
+          setAccess(undefined);
+          setLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [targetId]);
+
+  const matrixRows = access
+    ? Object.entries(access.permissionMatrix ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([resource, actions]) => ({
+        id: resource,
+        resource,
+        actions: actions.join(", "),
+      }))
+    : [];
+
+  return <>
+    <PageHeader title={screen.title} />
+    <div className="filters">
+      <label className="filter-field">
+        <select aria-label="Pilih pengguna" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+          <option value="me">Akun saya ({user.name})</option>
+          {canViewAll && users.filter((item) => item.id !== user.id).map((item) => (
+            <option key={item.id} value={item.id}>{item.name} ({item.email})</option>
+          ))}
+        </select>
+      </label>
+    </div>
+    {loading ? <EmptyState icon={ShieldCheck} title="Memuat hak efektif…" />
+      : error ? <EmptyState icon={ShieldCheck} title="Gagal memuat hak efektif" description={error} />
+      : access && (
+        <div className="panel" style={{ maxWidth: 960 }}>
+          <dl className="detail-grid">
+            <div><dt>Pengguna</dt><dd><strong>{access.name}</strong> ({access.email})</dd></div>
+            <div><dt>Status</dt><dd><Status tone={access.active ? "good" : "bad"}>{access.active ? "Aktif" : "Nonaktif"}</Status></dd></div>
+            <div><dt>Peran</dt><dd>{names(access.roles)}</dd></div>
+            <div><dt>Cabang</dt><dd>{names(access.branches)}</dd></div>
+            <div><dt>Akses harga pokok / margin</dt><dd>{access.hasCostingAccess ? "Ya (costing:view)" : "Tidak (kolom biaya disembunyikan)"}</dd></div>
+            <div><dt>Pembatasan milik sendiri</dt><dd>{access.isOwnerScoped ? "Ya (owner_id)" : "Tidak"}</dd></div>
+            {access.riskyPairs?.length > 0 && (
+              <div className="wide">
+                <dt>Peringatan pemisahan tugas (SoD)</dt>
+                <dd>{access.riskyPairs.map((item) => item.label).join(" · ")}</dd>
+              </div>
+            )}
+          </dl>
+          <div style={{ padding: "0 16px 16px" }}>
+            <DataTable
+              title="Matriks izin efektif"
+              rows={matrixRows}
+              columns={[
+                { key: "resource", label: "Resource", render: (row) => row.resource },
+                { key: "actions", label: "Aksi yang diizinkan", render: (row) => row.actions },
+              ]}
+            />
+          </div>
+        </div>
+      )}
+  </>;
+}
+
+export function UserDefaultsScreen() {
+  const user = useSession();
+  const screen = findSetting("/pengaturan/default-saya");
+  const [warehouses, setWarehouses] = useState<{ id: string; code: string; name: string }[]>([]);
+  const [defaults, setDefaults] = useState<{
+    defaultBranchId: string | null;
+    defaultWarehouseId: string | null;
+    resolvedBranchId: string | null;
+    resolvedWarehouseId: string | null;
+  }>();
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [passwordOpen, setPasswordOpen] = useState(false);
+
+  async function load() {
+    setError("");
+    try {
+      const [defRes, whRes] = await Promise.all([
+        api<{ data: typeof defaults }>("/user/defaults"),
+        has(user, ["inventory:view", "branches:view"])
+          ? api<{ data: { id: string; code: string; name: string }[] | null }>("/warehouses").then((r) => r.data ?? [])
+          : Promise.resolve([]),
+      ]);
+      setDefaults(defRes.data);
+      setWarehouses(whRes);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function saveDefaults(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNotice("");
+    setError("");
+    const fd = new FormData(event.currentTarget);
+    try {
+      const { data } = await api<{ data: typeof defaults }>("/user/defaults", {
+        method: "PUT",
+        body: JSON.stringify({
+          defaultBranchId: String(fd.get("defaultBranchId") ?? "").trim() || null,
+          defaultWarehouseId: String(fd.get("defaultWarehouseId") ?? "").trim() || null,
+        }),
+      });
+      setDefaults(data);
+      setNotice("Default pengguna tersimpan.");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  return <>
+    <PageHeader title={screen.title}>
+      <button type="button" className="button outline" onClick={() => setPasswordOpen(true)}>
+        <KeyRound /> Ganti kata sandi
+      </button>
+    </PageHeader>
+    {notice && <p className="notice" role="status">{notice}</p>}
+    {error && <p className="form-message" style={{ margin: "12px 16px" }} role="alert">{error}</p>}
+    <div className="panel" style={{ maxWidth: 640 }}>
+      <form onSubmit={saveDefaults} className="form-fields">
+        <label className="form-field wide">
+          <span>Cabang bawaan</span>
+          <select name="defaultBranchId" defaultValue={defaults?.defaultBranchId ?? ""} key={`b-${defaults?.defaultBranchId ?? ""}`}>
+            <option value="">Ikuti default perusahaan / pilihan sesi</option>
+            {user.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}
+          </select>
+        </label>
+        <label className="form-field wide">
+          <span>Gudang bawaan</span>
+          <select name="defaultWarehouseId" defaultValue={defaults?.defaultWarehouseId ?? ""} key={`w-${defaults?.defaultWarehouseId ?? ""}`}>
+            <option value="">Ikuti default cabang</option>
+            {warehouses.map((wh) => <option key={wh.id} value={wh.id}>{wh.code} — {wh.name}</option>)}
+          </select>
+        </label>
+        <div className="wide muted" style={{ fontSize: 12 }}>
+          Urutan resolusi: dokumen asal → pilihan sesi → default pengguna → default perusahaan/cabang.
+        </div>
+        <div className="wide inline-actions" style={{ justifyContent: "flex-end" }}>
+          <button type="submit" className="button primary">Simpan default</button>
+        </div>
+      </form>
+    </div>
+    {passwordOpen && (
+      <DocumentForm
+        title="Ganti kata sandi"
+        description="Setelah kata sandi diganti, sesi lain milik akun Anda akan dicabut."
+        submitLabel="Ganti kata sandi"
+        fields={[
+          field("currentPassword", "Kata sandi saat ini", { kind: "password", required: true }),
+          field("newPassword", "Kata sandi baru", { kind: "password", required: true }),
+        ]}
+        onClose={() => setPasswordOpen(false)}
+        onSave={async (values) => {
+          await api("/auth/change-password", { method: "POST", body: JSON.stringify(values) });
+          setPasswordOpen(false);
+          setNotice("Kata sandi berhasil diperbarui.");
+        }}
+      />
+    )}
+  </>;
+}
+
+export function AppSettingsScreen() {
+  const user = useSession();
+  const screen = findSetting("/pengaturan/sistem-aplikasi");
+  const canEdit = has(user, "admin_settings:create");
+  const columns = pairs({
+    timezone: "Zona waktu",
+    dateFormat: "Format tanggal",
+    numberFormat: "Format angka",
+    sessionTtlMinutes: "Masa sesi (menit)",
+  });
+  const settingFields = [
+    field("timezone", "Zona waktu", { required: true }),
+    field("dateFormat", "Format tanggal", { required: true }),
+    field("numberFormat", "Format angka", { required: true }),
+    field("sessionTtlMinutes", "Masa sesi (menit)", { kind: "integer", min: 15 }),
+    field("passwordMinLength", "Panjang minimal sandi", { kind: "integer", min: 8 }),
+    field("passwordRequireUpper", "Wajib huruf kapital", { kind: "check" }),
+    field("passwordRequireDigit", "Wajib angka", { kind: "check" }),
+    field("uploadMaxBytes", "Batas ukuran unggahan (byte)", { kind: "integer", min: 1024 }),
+    reason(true),
+  ];
+
+  return <ResourceList screen={screen} config={{
+    endpoint: "/settings",
+    item: "Pengaturan sistem",
+    single: true,
+    columns,
+    details: [
+      ...columns,
+      ...pairs({
+        passwordMinLength: "Panjang minimal sandi",
+        passwordRequireUpper: "Wajib huruf kapital",
+        passwordRequireDigit: "Wajib angka",
+        uploadMaxBytes: "Batas ukuran unggahan (byte)",
+        uploadAllowedMimeTypes: "Tipe file diizinkan",
+      }),
+    ],
+    actions: (row) => canEdit ? [{
+      label: "Ubah pengaturan",
+      edit: () => ({
+        title: "Ubah pengaturan sistem",
+        path: "/settings",
+        method: "PUT",
+        fields: withValues(settingFields, row),
+      }),
+    }] : [],
+  }} />;
+}
+
+const importKinds = [
+  { value: "accounts", label: "Bagan akun (COA)" },
+  { value: "items", label: "Barang & jasa" },
+  { value: "parties", label: "Kontak" },
+  { value: "stock_opening", label: "Saldo awal stok (draft)" },
+  { value: "finance_opening", label: "Saldo awal keuangan (draft)" },
+];
+
+type ImportPreview = {
+  batchId: string;
+  kind: string;
+  validCount: number;
+  errorCount: number;
+  duplicate?: boolean;
+  rows: { rowNumber: number; valid: boolean; error?: string }[];
+};
+
+export function ImportsScreen() {
+  const screen = findSetting("/pengaturan/impor");
+  const [kind, setKind] = useState("items");
+  const [preview, setPreview] = useState<ImportPreview>();
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function handlePreview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
+    const file = input?.files?.[0];
+    if (!file) { setError("Pilih file CSV atau Excel terlebih dahulu."); return; }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setPreview(undefined);
+    try {
+      const formData = new FormData();
+      formData.append("kind", kind);
+      formData.append("file", file);
+      const response = await fetch("/api/imports/preview", { method: "POST", body: formData });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error?.message ?? "Pratinjau impor gagal.");
+      setPreview(payload?.data ?? payload);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCommit() {
+    if (!preview) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await api(`/imports/${encodeURIComponent(preview.batchId)}/commit`, { method: "POST", body: JSON.stringify({}) });
+      setNotice("Impor selesai. Semua baris valid telah disimpan.");
+      setPreview(undefined);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <PageHeader title={screen.title}>
+      <a className="button outline" href={`/api/imports/templates/${encodeURIComponent(kind)}`} download>
+        <Download /> Unduh template CSV
+      </a>
+    </PageHeader>
+    {notice && <p className="notice" role="status">{notice}</p>}
+    {error && <p className="form-message" style={{ margin: "12px 16px" }} role="alert">{error}</p>}
+    <div className="panel" style={{ maxWidth: 880 }}>
+      <form onSubmit={handlePreview} className="form-fields">
+        <label className="form-field">
+          <span>Jenis data</span>
+          <select value={kind} onChange={(e) => { setKind(e.target.value); setPreview(undefined); }}>
+            {importKinds.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+          </select>
+        </label>
+        <label className="form-field">
+          <span>File CSV / Excel</span>
+          <input type="file" accept=".csv,.xlsx,.xls" />
+        </label>
+        <div className="wide inline-actions" style={{ justifyContent: "flex-end" }}>
+          <button type="submit" className="button primary" disabled={busy}>
+            <Upload /> {busy ? "Memvalidasi…" : "Pratinjau & validasi"}
+          </button>
+        </div>
+      </form>
+      {preview && (
+        <div style={{ padding: "0 16px 16px", borderTop: "1px solid var(--border)" }}>
+          <div className="inline-actions" style={{ justifyContent: "space-between", padding: "12px 0" }}>
+            <span>
+              <strong>{preview.validCount}</strong> valid · <strong>{preview.errorCount}</strong> galat
+              {preview.duplicate ? " · File ini sudah pernah diimpor" : ""}
+            </span>
+            <button type="button" className="button primary" disabled={busy || preview.errorCount > 0 || preview.validCount === 0}
+              onClick={handleCommit}>
+              Commit impor
+            </button>
+          </div>
+          {preview.rows?.length > 0 && (
+            <DataTable
+              title="Hasil validasi impor"
+              rows={preview.rows.map((r) => ({ id: String(r.rowNumber), ...r }))}
+              columns={[
+                { key: "rowNumber", label: "Baris", numeric: true, render: (r) => r.rowNumber },
+                { key: "valid", label: "Status", render: (r) => <Status tone={r.valid ? "good" : "bad"}>{r.valid ? "Valid" : "Galat"}</Status> },
+                { key: "error", label: "Keterangan", render: (r) => r.error || "—" },
+              ]}
+            />
+          )}
+        </div>
+      )}
+    </div>
+    <ResourceList screen={{ ...screen, title: "Riwayat impor", description: "Riwayat unggahan dan commit impor." }} config={{
+      endpoint: "/imports",
+      item: "Batch impor",
+      columns: [
+        ...pairs({ kind: "Jenis", fileName: "Nama file", status: "Status" }),
+        { key: "validCount", label: "Valid", numeric: true, render: (r: Row) => String(r.validCount ?? 0) },
+        { key: "errorCount", label: "Galat", numeric: true, render: (r: Row) => String(r.errorCount ?? 0) },
+      ],
+      filters: [{ key: "kind", label: "Semua jenis", options: options(importKinds.map((i) => ({ id: i.value, code: i.value, name: i.label }))) }],
+    }} />
+  </>;
+}
