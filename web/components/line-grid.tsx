@@ -4,7 +4,7 @@ import { useRef, type ClipboardEvent, type KeyboardEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import {
   calculateLineAmounts,
-  formatDecimal,
+  formatDecimal, groupTyping,
   isZeroDecimal,
   parseIdrAmount,
   parseIdrQty,
@@ -310,6 +310,7 @@ export function LineGrid({
                           placeholder="0"
                           value={line.qty ? formatDecimal(line.qty) : ""}
                           onChange={(e) => {
+                            groupTyping(e.target, e.nativeEvent);
                             const raw = e.target.value;
                             updateLine(index, { qty: raw === "" ? "" : (parseIdrQty(raw) ?? raw) });
                           }}
@@ -352,7 +353,8 @@ export function LineGrid({
                             placeholder="0,00"
                             value={line.price ? formatDecimal(line.price) : ""}
                             onChange={(e) => {
-                              const raw = e.target.value;
+                              groupTyping(e.target, e.nativeEvent);
+                            const raw = e.target.value;
                               updateLine(index, { price: raw === "" ? "" : (parseIdrAmount(raw) ?? raw) });
                             }}
                             onKeyDown={(e) => handleKeyDown(e, index, "price")}
@@ -376,7 +378,8 @@ export function LineGrid({
                             placeholder="0"
                             value={line.discountPercent ? formatDecimal(line.discountPercent) : ""}
                             onChange={(e) => {
-                              const raw = e.target.value;
+                              groupTyping(e.target, e.nativeEvent);
+                            const raw = e.target.value;
                               updateLine(index, { discountPercent: raw === "" ? "0" : (parseIdrQty(raw, 2) ?? raw) });
                             }}
                             onKeyDown={(e) => handleKeyDown(e, index, "discountPercent")}

@@ -19,8 +19,8 @@ function useRows(endpoints: string[]) {
   useEffect(() => {
     let live = true;
     for (const endpoint of key.split(" ").filter(Boolean)) {
-      api<{ data: Row[] | null }>(`${endpoint}${endpoint.includes("?") ? "&" : "?"}limit=200`)
-        .then(({ data: rows }) => live && setData((current) => ({ ...current, [endpoint]: rows ?? [] })))
+      api<{ data: Row[] | { rows?: Row[] } | null }>(`${endpoint}${endpoint.includes("?") ? "&" : "?"}limit=200`)
+        .then(({ data: found }) => live && setData((current) => ({ ...current, [endpoint]: Array.isArray(found) ? found : found?.rows ?? [] })))
         .catch(() => live && setData((current) => ({ ...current, [endpoint]: null })));
     }
     return () => { live = false; };

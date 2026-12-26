@@ -7,6 +7,13 @@ import { EmptyState, Status } from "@/components/table";
 import { api, ApiError } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 
+const tableNames: Record<string, string> = {
+  item: "Barang", party: "Kontak", journal_entry: "Jurnal", stock_ledger: "Mutasi stok",
+  purchase_order: "Pesanan pembelian", vendor_bill: "Tagihan pemasok", sales_order: "Pesanan penjualan",
+  sales_invoice: "Faktur penjualan", approval_request: "Permintaan persetujuan", app_notification: "Notifikasi",
+  doc_assignment: "Penugasan", doc_comment: "Komentar",
+};
+
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
 }
@@ -23,9 +30,10 @@ export function StagingStatusScreen({ path }: { path: string }) {
   }, []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const checklist = Array.isArray(data?.checklist) ? (data.checklist as string[]) : [];
-  const summary = data?.transactionCounts && typeof data.transactionCounts === "object"
-    ? Object.entries(data.transactionCounts as Record<string, unknown>)
+  const checklist = Array.isArray(data?.checklist) ? (data.checklist as { id: string; label: string; done: boolean }[]) : [];
+  const guidance = Array.isArray(data?.rebuildGuidance) ? (data.rebuildGuidance as string[]) : [];
+  const summary = data?.rowCounts && typeof data.rowCounts === "object"
+    ? Object.entries(data.rowCounts as Record<string, number>).map(([table, count]) => [tableNames[table] ?? table, count] as const)
     : [];
 
   return <>
@@ -52,16 +60,16 @@ export function StagingStatusScreen({ path }: { path: string }) {
           <section style={{ padding: 16, border: "1px solid var(--border)", borderRadius: 8 }}>
             <h2 style={{ marginBottom: 8 }}>Checklist uji sebelum pembaruan</h2>
             <ul style={{ marginLeft: 18 }}>
-              {checklist.map((item, idx) => <li key={idx}>{item}</li>)}
+              {checklist.map((item) => <li key={item.id}>{item.label} <Status tone={item.done ? "good" : "warn"}>{item.done ? "Selesai" : "Belum"}</Status></li>)}
             </ul>
           </section>
         )}
 
         <section style={{ padding: 16, border: "1px solid var(--border)", borderRadius: 8 }}>
           <h2 style={{ marginBottom: 8 }}>Panduan pembersihan data uji</h2>
-          <p className="muted">
-            {String(data.resetGuide ?? "Data uji tidak dihapus lewat tombol hapus di aplikasi. Bangun ulang database bersih, jalankan migrasi dan seed, lalu muat ulang master data dari file impor yang sudah diverifikasi.")}
-          </p>
+          <ul style={{ marginLeft: 18 }}>
+            {guidance.map((line) => <li key={line} className="muted">{line}</li>)}
+          </ul>
         </section>
       </div>
     )}

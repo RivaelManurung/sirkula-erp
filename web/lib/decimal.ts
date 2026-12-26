@@ -2,9 +2,31 @@
 export function formatDecimal(value: string): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) return value;
-  const [, sign, units, fraction] = match;
+  const [, sign, units, raw] = match;
+  // Nol di belakang dari kolom berpresisi 6 (qty, harga satuan) tidak perlu dibaca; uang 2 desimal tetap utuh.
+  const fraction = raw !== undefined && raw.length > 2 ? raw.replace(/0+$/, "") || undefined : raw;
   return sign + units.replace(/\B(?=(\d{3})+(?!\d))/g, ".") +
     (fraction === undefined ? "" : `,${fraction}`);
+}
+
+/**
+ * Memberi titik ribuan saat angka diketik, mengubah nilai input di tempat.
+ * Tombol titik dianggap koma desimal; tempelan tidak diubah karena titiknya bisa berarti desimal.
+ */
+export function groupTyping(input: HTMLInputElement, event: Event) {
+  const { data, inputType } = event as InputEvent;
+  if (inputType?.startsWith("insertFromPaste") || inputType === "insertFromDrop") return;
+  let text = input.value;
+  let caret = input.selectionStart ?? text.length;
+  if (data === "." && !text.includes(",")) text = `${text.slice(0, caret - 1)},${text.slice(caret)}`;
+  const match = /^(-?)([\d.]*)(,\d*)?$/.exec(text);
+  if (!match) return;
+  const [, sign, units, rest = ""] = match;
+  const kept = text.slice(0, caret).replace(/\./g, "").length;
+  const next = sign + units.replace(/\./g, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".") + rest;
+  for (caret = 0; caret < next.length && next.slice(0, caret).replace(/\./g, "").length < kept; caret++);
+  input.value = next;
+  input.setSelectionRange(caret, caret);
 }
 
 export const idrInputHint = "Contoh: 150.000,50. Gunakan koma untuk desimal.";

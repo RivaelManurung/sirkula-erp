@@ -32,9 +32,11 @@ import {
 
 test("format angka IDR menjaga presisi dan jumlah angka desimal", () => {
   assert.equal(formatDecimal("150000.00"), "150.000,00");
-  assert.equal(formatDecimal("-9007199254740993.5000"), "-9.007.199.254.740.993,5000");
+  assert.equal(formatDecimal("-9007199254740993.5000"), "-9.007.199.254.740.993,5");
   assert.equal(formatDecimal("0.01"), "0,01");
   assert.equal(formatDecimal("1234567"), "1.234.567");
+  assert.equal(formatDecimal("385000.000000"), "385.000");
+  assert.equal(formatDecimal("4.125000"), "4,125");
 });
 
 test("parseIdrAmount menerima format Indonesia secara ketat dan menolak bentuk ambigu", () => {
@@ -328,4 +330,51 @@ test("helper F5: kas sesi POS, checkout, subtotal baris, dan parser CSV harga pe
   assert.equal(parsed.items[0].sku, "BRG-001");
   assert.equal(parsed.items[0].unitPrice, "25000.50");
   assert.equal(parsed.items[1].leadTimeDays, 7);
+});
+
+test("helper F6: settlement marketplace, pelepasan aset, ambang UMKM, dan custom field", async () => {
+  const {
+    computeSettlementExpectedNet,
+    computeSettlementDiff,
+    computeDisposalGainLoss,
+    computeUmkmThresholdStatus,
+    computeBulkApprovalTotal,
+    isValidCustomFieldKey,
+    parseCustomFieldOptions,
+    sumF6Decimals,
+  } = await import("../lib/f6.ts");
+
+  assert.equal(sumF6Decimals(["9007199254740993.10", "0.90"]), "9007199254740994.00");
+
+  const settlementInput = {
+    grossAmount: "1000000.00",
+    feeAmount: "50000.00",
+    shippingAmount: "20000.00",
+    taxAmount: "11000.00",
+    pph22Amount: "5000.00",
+  };
+  assert.equal(computeSettlementExpectedNet(settlementInput), "914000.00");
+  assert.deepEqual(computeSettlementDiff({ ...settlementInput, netPayout: "914000.00" }), {
+    expectedNet: "914000.00",
+    variance: "0.00",
+    balanced: true,
+  });
+  assert.deepEqual(computeSettlementDiff({ ...settlementInput, netPayout: "910000.00" }), {
+    expectedNet: "914000.00",
+    variance: "-4000.00",
+    balanced: false,
+  });
+
+  assert.deepEqual(
+    computeDisposalGainLoss({ acquisitionCost: "10000000.00", accumulatedDep: "6000000.00", proceedsAmount: "5500000.00" }),
+    { bookValue: "4000000.00", gainLoss: "1500000.00" },
+  );
+  assert.deepEqual(computeUmkmThresholdStatus("3500000000.00"), { remaining: "1300000000.00", exceeded: false });
+  assert.deepEqual(computeUmkmThresholdStatus("5000000000.00"), { remaining: "0.00", exceeded: true });
+
+  assert.equal(computeBulkApprovalTotal([{ amount: "150000.25" }, { amount: "249999.75" }]), "400000.00");
+  assert.equal(isValidCustomFieldKey("no_bpom"), true);
+  assert.equal(isValidCustomFieldKey("No-BPOM"), false);
+  assert.equal(isValidCustomFieldKey("1abc"), false);
+  assert.deepEqual(parseCustomFieldOptions("A, B\nC, A"), ["A", "B", "C"]);
 });

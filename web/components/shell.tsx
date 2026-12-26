@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bell, ChevronDown, ChevronRight, LogOut, PanelLeft, Search, Settings2, Table2, UserRound } from "lucide-react";
+import { Bell, Building2, ChevronDown, ChevronRight, LogOut, PanelLeft, Search, Server, Settings2, ShieldCheck, Table2, UserRound } from "lucide-react";
 import { home, modules as allModules } from "@/lib/navigation";
 import { ThemePicker } from "./theme";
 import { Brand } from "./brand";
@@ -13,6 +13,9 @@ import { workspaceOf, workspacePath } from "@/lib/workspaces";
 
 // Dikelompokkan berdasarkan judul agar tidak bergantung pada alamat rute.
 const sidebarGroups = [
+  { title: "Organisasi", icon: Building2, items: ["Cabang", "Penomoran"] },
+  { title: "Akses", icon: ShieldCheck, items: ["Hak Efektif", "Default & Sandi", "Audit"] },
+  { title: "Sistem", icon: Server, items: ["Pengaturan Sistem", "Sistem", "Staging & Kesiapan"] },
   { title: "Laporan", icon: Table2, items: ["Kartu Stok", "Laporan Stok & Nilai", "Open Item", "Buku Besar", "Neraca Saldo", "Neraca", "Laba Rugi", "Arus Kas", "Umur Utang", "Laporan Pembelian", "Umur Piutang", "Rekening Pelanggan", "Laporan Penjualan", "Dikirim Belum Difaktur", "Telusur & Recall Batch"] },
   { title: "Pengaturan", icon: Settings2, items: ["Gudang", "Satuan", "Kategori Barang", "Bagan Akun", "Periode", "Tahun Buku", "Dimensi", "Pemetaan Akun", "Rekening Kas & Bank", "Jenis Potongan PPh", "Template Jurnal", "Template Syarat & Ketentuan", "Aturan Persetujuan", "Daftar Harga", "Pengaturan Penjualan", "Dana Kas Kecil", "Tutup Periode & Tahun"] },
 ];

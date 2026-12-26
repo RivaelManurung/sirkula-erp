@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
-import { formatDecimal, idrInputError, idrInputHint, parseIdrAmount } from "@/lib/decimal";
+import { formatDecimal, groupTyping, idrInputError, idrInputHint, parseIdrAmount } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
@@ -140,7 +140,7 @@ function DecimalField({ name, label, value, required, hint }: {
     <span>{label}{required && " *"}</span>
     <input name={name} inputMode="decimal" required={required} defaultValue={formatDecimal(value)}
       aria-describedby={noteId} aria-invalid={!!error}
-      onChange={(event) => validate(event.currentTarget)}
+      onChange={(event) => { groupTyping(event.currentTarget, event.nativeEvent); validate(event.currentTarget); }}
       onInvalid={(event) => setError(event.currentTarget.validationMessage)}
       onBlur={(event) => {
         const input = event.currentTarget;

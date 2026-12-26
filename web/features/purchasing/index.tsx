@@ -7,14 +7,14 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError } from "@/lib/api";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, sumDecimals } from "@/lib/decimal";
 import { statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
 
 type Rec = Record<string, unknown> & { id: string };
 
-const money = (key: string, label: string): Pair => ({ key, label, numeric: true, render: (r) => formatDecimal(str(r, key) || "0") });
+const money = (key: string, label: string): Pair => ({ key, label, numeric: true, render: (r) => formatDecimal(sumDecimals([str(r, key) || "0"])) });
 const docStatus = statusColumn("status", "Status", {
   draft: "Draft", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting", cancelled: "Dibatalkan",
 }, ["posted"], ["cancelled"], ["pending_approval", "approved"]);
@@ -366,12 +366,12 @@ function ReportTable({ title, endpoint, columns }: { title: string; endpoint: st
       .then((r) => { setData(r.data); setProblem(""); })
       .catch((e: unknown) => { setData([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat laporan."); });
   }, [endpoint]);
-  return <section style={{ marginBottom: 24 }}>
+  return <section className="report-section">
     <h2>{title}</h2>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {!data ? <p className="muted" role="status">Memuat…</p> : data.length === 0 ? <p className="muted">Tidak ada data.</p>
-      : <DataTable rows={data.map((r, i): Rec => ({ ...r, id: String(r.id ?? r.vendorId ?? r.docId ?? i) }))} title={title}
-        columns={columns.map((c) => ({ key: c.key, label: c.label, numeric: c.numeric, render: (r: Rec) => c.render ? c.render(r) : r[c.key] == null || r[c.key] === "" ? "—" : String(r[c.key]) }))} />}
+      : <DataTable rows={data.map((r, i): Rec => ({ ...r, id: String(i) }))} title={title}
+        columns={columns.map((c) => ({ key: c.key, label: c.label, numeric: c.numeric, sum: c.numeric && c.key !== "qty" && c.key !== "billCount", render: (r: Rec) => c.render ? c.render(r) : r[c.key] == null || r[c.key] === "" ? "—" : String(r[c.key]) }))} />}
   </section>;
 }
 

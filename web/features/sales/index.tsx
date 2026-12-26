@@ -596,12 +596,12 @@ export function ARAgingScreen({ path }: { path: string }) {
                 </Link>
               ),
             },
-            money("current", "Belum jatuh tempo"),
-            money("bucket1_30", "1–30 hari"),
-            money("bucket31_60", "31–60 hari"),
-            money("bucket61_90", "61–90 hari"),
-            money("bucketOver90", ">90 hari"),
-            money("total", "Total"),
+            { ...money("current", "Belum jatuh tempo"), sum: true },
+            { ...money("bucket1_30", "1–30 hari"), sum: true },
+            { ...money("bucket31_60", "31–60 hari"), sum: true },
+            { ...money("bucket61_90", "61–90 hari"), sum: true },
+            { ...money("bucketOver90", ">90 hari"), sum: true },
+            { ...money("total", "Total"), sum: true },
           ]}
         />
       </div>
@@ -722,11 +722,11 @@ export function SalesReportScreen({ path }: { path: string }) {
   const cols = [
     { key: "label", label: "Kelompok", render: (r: Rec) => str(r, "label") || str(r, "name") || str(r, "key") },
     money("qty", "Qty"),
-    money("salesTotal", "Penjualan bersih"),
+    { ...money("salesTotal", "Penjualan bersih"), sum: true },
     ...(canCost
       ? [
-          money("cogsTotal", "HPP bersih"),
-          money("margin", "Margin"),
+          { ...money("cogsTotal", "HPP bersih"), sum: true },
+          { ...money("margin", "Margin"), sum: true },
           { key: "marginPercent", label: "Margin %", numeric: true, render: (r: Rec) => str(r, "marginPercent") || "0" },
         ]
       : []),

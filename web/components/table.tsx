@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { Select } from "@/components/select";
+import { formatDecimal, sumDecimals } from "@/lib/decimal";
 
 export type Column<T> = {
   key: string;
   label: string;
   numeric?: boolean;
   sortable?: boolean;
+  /** Jumlahkan kolom ini di baris Total (hanya untuk tabel yang datanya sudah lengkap). */
+  sum?: boolean;
   render: (row: T) => ReactNode;
 };
 
@@ -65,6 +68,8 @@ export function DataTable<T extends { id: string }>({
   const [localOffset, setLocalOffset] = useState(0);
   const [localSize, setLocalSize] = useState(pageSizes[0]);
   const local = !onPage;
+  const allRows = rows;
+  const totals = local && allRows.length > 0 && columns.some((column) => column.sum);
   if (local) {
     total = rows.length;
     pageSize = localSize;
@@ -180,6 +185,17 @@ export function DataTable<T extends { id: string }>({
             </tr>
           ))}
         </tbody>
+        {totals && <tfoot>
+          <tr>
+            {selectable && <td />}
+            {columns.map((column, index) => (
+              <td key={column.key} className={column.numeric ? "numeric" : undefined}>
+                {column.sum ? formatDecimal(sumDecimals(allRows.map((row) => String((row as Record<string, unknown>)[column.key] ?? "0"))))
+                  : index === 0 ? "Total" : ""}
+              </td>
+            ))}
+          </tr>
+        </tfoot>}
       </table>
     </div>
     {offset !== undefined && total !== undefined && pageSize && onPage && (

@@ -1,5 +1,6 @@
 "use client";
 
+import { actionLabel } from "@/lib/action-label";
 import { DateInput } from "@/components/date-input";
 import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
@@ -11,7 +12,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
-import { formatDecimal, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
+import { formatDecimal, groupTyping, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
 import {
   isZeroDecimal,
   salesChainTypeToHref,
@@ -75,7 +76,8 @@ function DecimalInput({
       aria-invalid={bad || undefined}
       value={text}
       onChange={(e) => {
-        const t = e.target.value;
+        groupTyping(e.target, e.nativeEvent);
+      const t = e.target.value;
         setText(t);
         if (t.trim() === "") {
           setBad(false);
@@ -787,9 +789,9 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               title="Riwayat aktivitas"
               rows={history.map((h, i) => ({ ...h, id: String(h.id ?? i) }))}
               columns={[
-                { key: "at", label: "Waktu", render: (h) => String(h.at ?? "") },
+                { key: "at", label: "Waktu", render: (h) => String(h.at ?? "").replace("T", " ").slice(0, 19) },
                 { key: "actorEmail", label: "Pelaku", render: (h) => String(h.actorEmail ?? "") },
-                { key: "action", label: "Aksi", render: (h) => String(h.action ?? "") },
+                { key: "action", label: "Aksi", render: (h) => actionLabel(h.action) },
                 { key: "reason", label: "Alasan", render: (h) => String(h.reason ?? "") },
               ]}
             />

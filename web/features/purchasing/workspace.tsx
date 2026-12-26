@@ -1,5 +1,6 @@
 "use client";
 
+import { actionLabel } from "@/lib/action-label";
 import { DateInput } from "@/components/date-input";
 import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
@@ -11,7 +12,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
-import { formatDecimal, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
+import { formatDecimal, groupTyping, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
 import { chainTypeToHref, docSlugToChainType, isZeroDecimalString, remainingQtyString } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
@@ -42,6 +43,7 @@ function DecimalInput({ value, onChange, qty = false, label }: { value: string; 
   }, [value]);
   return <input aria-label={label} inputMode="decimal" aria-invalid={bad || undefined} value={text}
     onChange={(e) => {
+      groupTyping(e.target, e.nativeEvent);
       const t = e.target.value;
       setText(t);
       if (t.trim() === "") { setBad(false); onChange(""); return; }
@@ -437,9 +439,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         </> : doc && <>
           <dl className="detail-grid document-fields">
             {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? h[f.name]) : f.kind === "decimal" ? formatDecimal(h[f.name]) : h[f.name]}</dd></div>)}
-            <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? String(doc.branchId ?? doc.requesterBranchId ?? "—")}</dd></div>
-            <div><dt>Status</dt><dd>{statusLabel[String(doc.status)] ?? String(doc.status)}</dd></div>
-            {doc.vendorName !== undefined && doc.vendorName !== "" && <div><dt>Pemasok</dt><dd>{String(doc.vendorName)}</dd></div>}
+            {!fields.some((f) => f.name === "branchId" && h[f.name]) && <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? String(doc.branchId ?? doc.requesterBranchId ?? "—")}</dd></div>}
+            {doc.vendorName !== undefined && doc.vendorName !== "" && !fields.some((f) => f.label === "Pemasok" && h[f.name]) && <div><dt>Pemasok</dt><dd>{String(doc.vendorName)}</dd></div>}
             {doc.receiveStatus !== undefined && <div><dt>Status diterima</dt><dd>{statusLabel[String(doc.receiveStatus)] ?? String(doc.receiveStatus)}</dd></div>}
             {doc.billStatus !== undefined && <div><dt>Status ditagih</dt><dd>{statusLabel[String(doc.billStatus)] ?? String(doc.billStatus)}</dd></div>}
             {doc.paymentStatus !== undefined && <div><dt>Status pembayaran</dt><dd>{statusLabel[String(doc.paymentStatus)] ?? String(doc.paymentStatus)}</dd></div>}
@@ -495,7 +496,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             <h2>Riwayat aktivitas</h2>
             <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0", display: "grid", gap: 6, fontSize: 12 }}>
               {history.map((item, idx) => <li key={String(item.id ?? idx)}>
-                <strong>{String(item.action ?? "")}</strong>
+                <strong>{actionLabel(item.action)}</strong>
                 {" — "}<span className="muted">{String(item.actorEmail ?? "")} · {String(item.at ?? "").replace("T", " ").slice(0, 19)}</span>
                 {item.reason ? <span> · {String(item.reason)}</span> : null}
               </li>)}

@@ -28,8 +28,8 @@ export function TaxCalendarScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    api<{ data: Rec[] }>(`/tax/calendar?year=${encodeURIComponent(year)}`)
-      .then((r) => { setEvents((r.data ?? []).map((x, i) => ({ ...x, id: String(x.id ?? `${x.dueDate}-${i}`) }))); setProblem(""); })
+    api<{ data: { dueDates?: Rec[] } }>(`/tax/calendar?year=${encodeURIComponent(year)}`)
+      .then((r) => { setEvents((r.data?.dueDates ?? []).map((x, i) => ({ ...x, id: `${x.code}-${x.dueDate}-${i}` }))); setProblem(""); })
       .catch((e: unknown) => { setEvents([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat kalender pajak."); });
     api<{ data: Rec[] }>("/tax/holidays")
       .then((r) => setHolidays((r.data ?? []).map((x) => ({ ...x, id: String(x.id) }))))
@@ -70,9 +70,8 @@ export function TaxCalendarScreen({ path }: { path: string }) {
       {!events ? <EmptyState icon={CircleAlert} title="Memuat jadwal…" />
         : events.length === 0 ? <p className="muted">Tidak ada jadwal pajak untuk tahun ini.</p>
           : <DataTable rows={events} title="Kalender pajak" columns={[
-            { key: "period", label: "Masa", render: (r) => txt(r, "period") },
-            { key: "taxType", label: "Jenis pajak", render: (r) => txt(r, "taxType", txt(r, "label", txt(r, "name"))) },
-            { key: "obligation", label: "Kewajiban", render: (r) => txt(r, "obligation", txt(r, "kind")) },
+            { key: "label", label: "Kewajiban", render: (r) => txt(r, "label") },
+            { key: "originalDueDate", label: "Jadwal asli", render: (r) => txt(r, "originalDueDate") },
             { key: "dueDate", label: "Jatuh tempo", render: (r) => txt(r, "dueDate") },
             { key: "status", label: "Status", render: (r) => r.adjusted ? <Status tone="warn">Digeser hari kerja</Status> : <Status tone="good">Sesuai jadwal</Status> },
           ]} />}
