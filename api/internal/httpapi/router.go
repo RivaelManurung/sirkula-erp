@@ -18,6 +18,7 @@ import (
 	"sirkula/api/internal/jobs"
 	"sirkula/api/internal/master"
 	"sirkula/api/internal/platform"
+	"sirkula/api/internal/purchasing"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
 )
@@ -26,16 +27,17 @@ const ctxActorKey = "sirkula_actor"
 const ctxReqIDKey = "sirkula_request_id"
 
 type Server struct {
-	cfg      *config.Config
-	pool     *pgxpool.Pool
-	authSvc  *auth.Service
-	sysSvc   *system.Service
-	jobSvc   *jobs.Service
-	master   *master.Service
-	acct     *accounting.Service
-	inv      *inventory.Service
-	platform *platform.Service
-	imp      *imports.Service
+	cfg        *config.Config
+	pool       *pgxpool.Pool
+	authSvc    *auth.Service
+	sysSvc     *system.Service
+	jobSvc     *jobs.Service
+	master     *master.Service
+	acct       *accounting.Service
+	inv        *inventory.Service
+	platform   *platform.Service
+	imp        *imports.Service
+	purchasing *purchasing.Service
 }
 
 func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sysSvc *system.Service, jobSvc *jobs.Service) *gin.Engine {
@@ -44,16 +46,17 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	}
 	acctSvc := accounting.NewService(pool)
 	s := &Server{
-		cfg:      cfg,
-		pool:     pool,
-		authSvc:  authSvc,
-		sysSvc:   sysSvc,
-		jobSvc:   jobSvc,
-		master:   master.NewService(pool),
-		acct:     acctSvc,
-		inv:      inventory.NewService(pool, &acctJournalPoster{acct: acctSvc}),
-		platform: platform.NewService(pool, cfg.UploadDir),
-		imp:      imports.NewService(pool),
+		cfg:        cfg,
+		pool:       pool,
+		authSvc:    authSvc,
+		sysSvc:     sysSvc,
+		jobSvc:     jobSvc,
+		master:     master.NewService(pool),
+		acct:       acctSvc,
+		inv:        inventory.NewService(pool, &acctJournalPoster{acct: acctSvc}),
+		platform:   platform.NewService(pool, cfg.UploadDir),
+		imp:        imports.NewService(pool),
+		purchasing: purchasing.NewService(pool),
 	}
 
 	r := gin.New()
@@ -144,6 +147,9 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 
 	// Phase F1 routes
 	s.registerF1Routes(prot)
+
+	// Phase F2 routes
+	s.registerF2Routes(prot)
 
 	return r
 }
