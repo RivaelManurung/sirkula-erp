@@ -1,6 +1,7 @@
 "use client";
 
 import { actionLabel } from "@/lib/action-label";
+import { CustomFields, CustomFieldsView, useCustomFields } from "@/components/custom-fields";
 import { DateInput } from "@/components/date-input";
 import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
@@ -92,6 +93,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const [history, setHistory] = useState<Row[]>([]);
   const readyRef = useRef(false);
   const creating = !id;
+  const custom = useCustomFields(cfg.slug === "purchase-orders" ? "purchase_order" : undefined, id);
 
   useEffect(() => {
     loadOpts(user.branches).then(setOpts).catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Gagal memuat data master."));
@@ -220,10 +222,10 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     if (!opts) return;
     setProblem(""); setNotice(""); setSaving(true);
     try {
-      const body = buildPayload();
+      const body = { ...buildPayload(), ...(custom.payload && { custom: custom.payload }) };
       if (editing && id && doc) {
         const { data } = await api<{ data: Row }>(`${cfg.apiBase}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ ...body, version: doc.version }) });
-        setDoc(data); setEditing(false); setNotice("Dokumen tersimpan.");
+        setDoc(data); setEditing(false); custom.reload(); setNotice("Dokumen tersimpan.");
       } else {
         const { data } = await api<{ data: Row }>(`${cfg.apiBase}`, { method: "POST", body: JSON.stringify(body) });
         router.replace(`/pembelian/${cfg.route}/${encodeURIComponent(String(data.id))}`);
@@ -435,8 +437,10 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
               <button type="button" className="button" style={{ marginTop: 8 }} onClick={() => setCharges([...charges, emptyChargeRow()])}><Plus /> Tambah biaya</button>
             </div>
           </div>}
+          <CustomFields state={custom} />
           </DocTabs>
         </> : doc && <>
+          <CustomFieldsView state={custom} />
           <dl className="detail-grid document-fields">
             {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? h[f.name]) : f.kind === "decimal" ? formatDecimal(h[f.name]) : h[f.name]}</dd></div>)}
             {!fields.some((f) => f.name === "branchId" && h[f.name]) && <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? String(doc.branchId ?? doc.requesterBranchId ?? "—")}</dd></div>}

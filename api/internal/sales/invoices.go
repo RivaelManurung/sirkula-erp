@@ -1436,6 +1436,14 @@ func (s *Service) CancelSalesInvoice(ctx context.Context, actor *auth.Actor, id 
 		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena masih memiliki alokasi nota kredit aktif.")
 	}
 
+	var writtenOff bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM bad_debt_writeoff WHERE sales_invoice_id = $1 AND status = 'posted')`, id).Scan(&writtenOff); err != nil {
+		return nil, shared.Internal("Gagal memeriksa penghapusan piutang.", err)
+	}
+	if writtenOff {
+		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena piutangnya sudah dihapus. Batalkan penghapusan piutangnya dulu.")
+	}
+
 	var revJEID *string
 	if status == "posted" {
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, postingDate); err != nil {

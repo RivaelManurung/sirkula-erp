@@ -17,6 +17,7 @@ func f3PrintHTML(c *gin.Context, fn func() (string, error)) {
 		writeErr(c, err)
 		return
 	}
+	c.Header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(htmlOut))
 }
 

@@ -877,11 +877,12 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
 			return
 		}
-		roleIDs := make([]string, 0, len(actor.Roles))
-		for _, r := range actor.Roles {
-			roleIDs = append(roleIDs, r.ID)
+		// Satu jalur keputusan dengan /decide agar tahap, delegasi, dan status dokumen selalu konsisten.
+		if _, err := s.purchasing.DecideApproval(c.Request.Context(), actor, c.Param("id"), body.Decision, body.Reason, auditMeta(c)); err != nil {
+			writeErr(c, err)
+			return
 		}
-		data, err := col.DecideStep(c.Request.Context(), actor.ID, roleIDs, c.Param("id"), body.Decision, body.Reason)
+		data, err := col.GetRequestWithSteps(c.Request.Context(), c.Param("id"))
 		if err != nil {
 			writeErr(c, err)
 			return

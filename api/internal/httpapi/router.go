@@ -212,6 +212,10 @@ func (s *Server) securityHeadersMiddleware() gin.HandlerFunc {
 
 func (s *Server) requireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if raw, ok := bearerToken(c); ok {
+			s.authenticateToken(c, raw)
+			return
+		}
 		token, err := c.Cookie(auth.SessionCookieName)
 		if err != nil || strings.TrimSpace(token) == "" {
 			writeErr(c, shared.Unauthenticated("Silakan login terlebih dahulu."))
@@ -230,7 +234,7 @@ func (s *Server) requireAuth() gin.HandlerFunc {
 			return
 		}
 		c.Set(ctxActorKey, actor)
-		c.Next()
+		s.withCustomFields(c, actor)
 	}
 }
 

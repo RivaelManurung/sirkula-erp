@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"sirkula/api/internal/auth"
+	"sirkula/api/internal/f6workflow/printtpl"
 	"sirkula/api/internal/shared"
 )
 
@@ -24,6 +25,7 @@ type printLine struct {
 }
 
 type printDoc struct {
+	DocType     string
 	Title       string
 	Number      string
 	DocDate     string
@@ -54,6 +56,7 @@ func (s *Service) PrintPurchaseOrder(ctx context.Context, actor *auth.Actor, id 
 		Status: po.Status, Notes: deref(po.Notes), Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: [][2]string{{"Subtotal", po.Subtotal}, {"Diskon", po.DiscountTotal}, {"Pajak", po.TaxTotal}, {"Biaya", po.ChargesTotal}, {"Total", po.GrandTotal}}}
 	_ = s.bumpPrintCount(ctx, "purchase_order", id)
+	d.DocType = "purchase_order"
 	return s.renderPrintHTML(ctx, po.BranchID, d)
 }
 
@@ -72,6 +75,7 @@ func (s *Service) PrintGoodsReceipt(ctx context.Context, actor *auth.Actor, id s
 	d := printDoc{Title: "PENERIMAAN BARANG", Number: deref(g.Number), DocDate: g.DocDate, PostingDate: g.PostingDate, Party: g.VendorName,
 		Status: g.Status, Notes: deref(g.Notes), Lines: lines, SignLabel: "Diterima oleh"}
 	_ = s.bumpPrintCount(ctx, "goods_receipt", id)
+	d.DocType = "goods_receipt"
 	return s.renderPrintHTML(ctx, g.BranchID, d)
 }
 
@@ -91,6 +95,7 @@ func (s *Service) PrintVendorBill(ctx context.Context, actor *auth.Actor, id str
 		Status: b.Status, Notes: deref(b.Notes), Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: [][2]string{{"Subtotal", b.Subtotal}, {"Diskon", b.DiscountTotal}, {"Pajak", b.TaxTotal}, {"Biaya", b.ChargesTotal}, {"Total", b.GrandTotal}, {"Potongan PPh", b.WithholdingAmount}, {"Jumlah dibayar", b.AmountPayable}}}
 	_ = s.bumpPrintCount(ctx, "vendor_bill", id)
+	d.DocType = "vendor_bill"
 	return s.renderPrintHTML(ctx, b.BranchID, d)
 }
 
@@ -121,6 +126,7 @@ func (s *Service) PrintPayment(ctx context.Context, actor *auth.Actor, id string
 		Status: p.Status, Notes: deref(p.Notes), Lines: lines, SignLabel: "Dibayar oleh",
 		Totals: [][2]string{{"Jumlah", p.Amount}, {"Potongan PPh", p.PPhAmount}, {"Biaya bank", p.FeeAmount}, {"Dibayar dari kas/bank", p.BankAmount}}}
 	_ = s.bumpPrintCount(ctx, "payment", id)
+	d.DocType = "payment"
 	return s.renderPrintHTML(ctx, p.BranchID, d)
 }
 
@@ -141,6 +147,7 @@ func (s *Service) PrintPurchaseReturn(ctx context.Context, actor *auth.Actor, id
 	d := printDoc{Title: "RETUR PEMBELIAN", Number: deref(r.Number), DocDate: r.DocDate, PostingDate: r.PostingDate, Party: r.VendorName,
 		Status: r.Status, Notes: r.Reason, Lines: lines, SignLabel: "Disetujui oleh", Totals: [][2]string{{"Nilai retur", total}}}
 	_ = s.bumpPrintCount(ctx, "purchase_return", id)
+	d.DocType = "purchase_return"
 	return s.renderPrintHTML(ctx, r.BranchID, d)
 }
 
@@ -164,6 +171,7 @@ func (s *Service) PrintDebitNote(ctx context.Context, actor *auth.Actor, id stri
 		Status: d.Status, Notes: d.Reason, Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: [][2]string{{"Subtotal", d.Subtotal}, {"Pajak", d.TaxTotal}, {"Total", d.GrandTotal}}}
 	_ = s.bumpPrintCount(ctx, "debit_note", id)
+	pd.DocType = "debit_note"
 	return s.renderPrintHTML(ctx, d.BranchID, pd)
 }
 
@@ -201,14 +209,24 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	b.WriteString(watermark)
 	b.WriteString(`<div class="head"><div><h1>` + html.EscapeString(companyName) + `</h1><div>` + html.EscapeString(companyAddr) + `</div><div>Cabang: ` + html.EscapeString(branchName) + `</div></div>`)
 	b.WriteString(`<div><h1>` + html.EscapeString(d.Title) + `</h1><div>No: ` + html.EscapeString(orDash(d.Number)) + `</div><div>Status: ` + html.EscapeString(statusLabel) + `</div></div></div>`)
+	tpl := printtpl.Load(ctx, s.pool, d.DocType)
+	b.WriteString(tpl.Header())
 	b.WriteString(`<table class="meta"><tr><td>Tanggal dokumen</td><td>` + html.EscapeString(d.DocDate) + `</td><td>Tanggal posting</td><td>` + html.EscapeString(d.PostingDate) + `</td></tr>`)
 	b.WriteString(`<tr><td>Pihak</td><td>` + html.EscapeString(d.Party) + `</td><td colspan="2"></td></tr></table>`)
-	b.WriteString(`<table><thead><tr><th>No</th><th>Uraian</th><th class="num">Jumlah</th><th>Satuan</th><th class="num">Harga</th><th class="num">Total</th></tr></thead><tbody>`)
-	for _, l := range d.Lines {
-		fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td>%s</td><td class="num">%s</td><td class="num">%s</td></tr>`,
-			l.No, html.EscapeString(l.Description), html.EscapeString(l.Qty), html.EscapeString(l.Unit), html.EscapeString(l.Price), html.EscapeString(l.Total))
+	tplLines := make([]printtpl.Line, len(d.Lines))
+	for i, l := range d.Lines {
+		tplLines[i] = printtpl.Line(l)
 	}
-	b.WriteString(`</tbody></table>`)
+	if table := tpl.LineTable(false, tplLines); table != "" {
+		b.WriteString(table)
+	} else {
+		b.WriteString(`<table><thead><tr><th>No</th><th>Uraian</th><th class="num">Jumlah</th><th>Satuan</th><th class="num">Harga</th><th class="num">Total</th></tr></thead><tbody>`)
+		for _, l := range d.Lines {
+			fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td>%s</td><td class="num">%s</td><td class="num">%s</td></tr>`,
+				l.No, html.EscapeString(l.Description), html.EscapeString(l.Qty), html.EscapeString(l.Unit), html.EscapeString(l.Price), html.EscapeString(l.Total))
+		}
+		b.WriteString(`</tbody></table>`)
+	}
 	if len(d.Totals) > 0 {
 		b.WriteString(`<table class="tot">`)
 		for _, t := range d.Totals {
@@ -223,6 +241,7 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	if d.Notes != "" {
 		b.WriteString(`<div class="note">Catatan: ` + html.EscapeString(d.Notes) + `</div>`)
 	}
+	b.WriteString(tpl.Footer())
 	b.WriteString(`<div class="sign"><div>Dibuat oleh</div><div>` + html.EscapeString(d.SignLabel) + `</div></div>`)
 	b.WriteString(`<div class="note">Dicetak: ` + time.Now().UTC().Format("2006-01-02 15:04") + ` UTC</div>`)
 	b.WriteString(`</body></html>`)

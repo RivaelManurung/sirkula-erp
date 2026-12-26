@@ -103,15 +103,14 @@ func SeedF6(ctx context.Context, connStr string) error {
 		codes      []string
 	}
 	mappings := []mappingSeed{
-		{"transaction", "assets", "fixed_asset_clearing", []string{"1510", "1500", "2110", "2100"}},
-		{"transaction", "assets", "gain_loss_disposal", []string{"7900", "6900", "6100", "6000"}},
-		{"transaction", "fx", "fx_gain_loss", []string{"7800", "6900", "6100", "6000"}},
-		{"transaction", "marketplace", "fee_expense", []string{"6200", "6100", "6000"}},
-		{"transaction", "marketplace", "shipping_expense", []string{"6200", "6100", "6000"}},
-		{"transaction", "marketplace", "pph22_prepaid", []string{"1180", "1170", "1140", "1130"}},
-		{"transaction", "marketplace", "ar_clearing", []string{"1120", "1130", "1100"}},
-		{"transaction", "bad_debt", "expense", []string{"6900", "6100", "6000"}},
-		{"transaction", "bad_debt", "ar_account", []string{"1120", "1130", "1100"}},
+		{"transaction", "assets", "gain_loss_disposal", []string{"5-2600"}},
+		{"transaction", "fx", "fx_gain_loss", []string{"5-2700"}},
+		{"transaction", "marketplace", "fee_expense", []string{"5-2500"}},
+		{"transaction", "marketplace", "shipping_expense", []string{"5-2300"}},
+		{"transaction", "marketplace", "pph22_prepaid", []string{"1-1610"}},
+		{"transaction", "marketplace", "ar_clearing", []string{"1-1300"}},
+		{"transaction", "bad_debt", "expense", []string{"5-2800"}},
+		{"transaction", "bad_debt", "ar_account", []string{"1-1300"}},
 	}
 	for _, m := range mappings {
 		var accID string

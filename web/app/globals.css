@@ -355,3 +355,5 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .report-section :is(.table-region, .pagination) { margin-inline: 0; }
 .workspace > .page-header + .doc-body { padding-top: 12px; }
 .workspace > :is(form, div:not([class]), section:not([class])) .pagination { margin-inline: 0; }
+.workspace > .page-header + :is(.tabs, .filters) { margin-top: 8px; }
+.filters > .control { flex: 0 1 220px; }

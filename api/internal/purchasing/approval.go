@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"sirkula/api/internal/auth"
+	"sirkula/api/internal/f6workflow/delegation"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
 )
@@ -264,7 +265,14 @@ func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f Approv
 		}
 		out = append(out, ApprovalView{approvalInfo: a, CanDecide: a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID})
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, shared.Internal("Gagal membaca antrean persetujuan.", err)
+	}
+	rows.Close()
+	for i := range out {
+		s.markDelegated(ctx, actor, &out[i])
+	}
+	return out, total, nil
 }
 
 func (s *Service) GetApproval(ctx context.Context, actor *auth.Actor, id string) (*ApprovalView, error) {
@@ -284,13 +292,24 @@ func (s *Service) GetApproval(ctx context.Context, actor *auth.Actor, id string)
 	if !actor.HasBranch(a.BranchID) {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
-	return &ApprovalView{approvalInfo: *a, CanDecide: a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID}, nil
+	view := &ApprovalView{approvalInfo: *a, CanDecide: a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID}
+	s.markDelegated(ctx, actor, view)
+	return view, nil
+}
+
+// markDelegated menandai CanDecide bila wewenang datang dari delegasi (APR-05).
+func (s *Service) markDelegated(ctx context.Context, actor *auth.Actor, v *ApprovalView) {
+	if v.CanDecide || v.Status != "menunggu" || v.RequestedBy == actor.ID {
+		return
+	}
+	grant, err := delegation.Find(ctx, s.pool, actor.ID, v.RequiredRoleID, v.BranchID, v.RequestedBy)
+	v.CanDecide = err == nil && grant != nil
 }
 
 func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, decision, reason string, meta system.AuditMeta) (*ApprovalView, error) {
 	if err := auth.AuthorizeAny(actor, []string{
 		"purchase_orders:view", "invoices_payments:view", "contacts:view", "admin_settings:view",
-		"inventory:view", "accounting:view", "documents:view",
+		"inventory:view", "accounting:view", "documents:view", "sales_orders:view", "delivery_notes:view",
 	}, ""); err != nil {
 		return nil, err
 	}
@@ -324,11 +343,72 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 	if a.RequestedBy == actor.ID {
 		return nil, shared.Forbidden("Pembuat dokumen tidak boleh menyetujui atau memutuskan dokumennya sendiri.")
 	}
+	// APR-05: tanpa peran sendiri, boleh memakai delegasi aktif (bukan dari pembuat).
+	var grant *delegation.Grant
 	if !actorHasRole(actor, a.RequiredRoleID) {
-		return nil, shared.Forbidden("Hanya peran " + a.RequiredRole + " yang dapat memutuskan permintaan ini.")
+		if grant, err = delegation.Find(ctx, tx, actor.ID, a.RequiredRoleID, a.BranchID, a.RequestedBy); err != nil {
+			return nil, shared.Internal("Gagal memeriksa delegasi persetujuan.", err)
+		}
+		if grant == nil {
+			return nil, shared.Forbidden("Hanya peran " + a.RequiredRole + " yang dapat memutuskan permintaan ini.")
+		}
 	}
 
 	newStatus := map[string]string{"setujui": "disetujui", "tolak": "ditolak", "kembalikan": "dikembalikan"}[decision]
+	// Persetujuan bertingkat: tiap keputusan hanya menyelesaikan tahap yang sedang aktif.
+	var level int
+	var hasSteps bool
+	if err := tx.QueryRow(ctx, `SELECT r.current_level, EXISTS (SELECT 1 FROM approval_step s WHERE s.request_id = r.id) FROM approval_request r WHERE r.id = $1`, id).Scan(&level, &hasSteps); err != nil {
+		return nil, shared.Internal("Gagal membaca tahap persetujuan.", err)
+	}
+	if hasSteps {
+		if grant != nil {
+			// APR-05: penerima delegasi tidak boleh memutuskan dua tahap pada permintaan yang sama.
+			var decided bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM approval_step WHERE request_id = $1 AND decided_by = $2)`, id, actor.ID).Scan(&decided); err != nil {
+				return nil, shared.Internal("Gagal memeriksa tahap persetujuan.", err)
+			}
+			if decided {
+				return nil, shared.Forbidden("Anda sudah memutuskan tahap sebelumnya pada permintaan ini.")
+			}
+		}
+		tag, err := tx.Exec(ctx, `UPDATE approval_step SET status = $3, decided_by = $4, decided_at = now(), reason = $5 WHERE request_id = $1 AND level = $2 AND status = 'menunggu'`, id, level, newStatus, actor.ID, strPtr(reason))
+		if err != nil {
+			return nil, shared.Internal("Gagal memperbarui tahap persetujuan.", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil, shared.Conflict("Tahap persetujuan ini sudah diputuskan.")
+		}
+		if decision == "setujui" {
+			var nextLevel int
+			var nextRole string
+			var nextRule *string
+			err := tx.QueryRow(ctx, `SELECT level, role_id, rule_id FROM approval_step WHERE request_id = $1 AND level > $2 AND status = 'menunggu' ORDER BY level LIMIT 1`, id, level).Scan(&nextLevel, &nextRole, &nextRule)
+			if err == nil {
+				if _, err := tx.Exec(ctx, `UPDATE approval_request SET current_level = $2, required_role_id = $3, rule_id = $4, version = version + 1, updated_at = now() WHERE id = $1`, id, nextLevel, nextRole, nextRule); err != nil {
+					return nil, shared.Internal("Gagal memajukan level persetujuan.", err)
+				}
+				after, err := scanApproval(tx.QueryRow(ctx, `SELECT `+approvalCols+` FROM approval_request r LEFT JOIN role ro ON ro.id = r.required_role_id WHERE r.id = $1`, id))
+				if err != nil {
+					return nil, shared.Internal("Gagal membaca permintaan persetujuan.", err)
+				}
+				if err := writeDocAuditTx(ctx, tx, actor, "approval_request_setujui_tahap", "approval_request", id, a.BranchID, a, after, reason, meta); err != nil {
+					return nil, err
+				}
+				if grant != nil {
+					if err := writeDocAuditTx(ctx, tx, actor, "approval_delegated", "approval_request", id, a.BranchID, nil, map[string]any{"delegationId": grant.DelegationID, "delegatorId": grant.DelegatorID, "level": level}, reason, meta); err != nil {
+						return nil, err
+					}
+				}
+				if err := tx.Commit(ctx); err != nil {
+					return nil, shared.Internal("Gagal commit keputusan persetujuan.", err)
+				}
+				return &ApprovalView{approvalInfo: *after}, nil
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return nil, shared.Internal("Gagal mencari tahap berikutnya.", err)
+			}
+		}
+	}
 	var payload []byte
 	if err := tx.QueryRow(ctx, `SELECT payload FROM approval_request WHERE id = $1`, id).Scan(&payload); err != nil {
 		return nil, shared.Internal("Gagal membaca payload persetujuan.", err)
@@ -357,7 +437,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 		}
 		q := `UPDATE ` + table + ` SET status = $2, version = version + 1, updated_at = now()`
 		args := []any{a.DocID, docStatus}
-		if decision == "setujui" {
+		if decision == "setujui" && !docsWithoutApprover[a.DocType] {
 			q += `, approved_by = $3, approved_at = now()`
 			args = append(args, actor.ID)
 		}
@@ -376,6 +456,11 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 	after, _ := scanApproval(tx.QueryRow(ctx, `SELECT `+approvalCols+` FROM approval_request r LEFT JOIN role ro ON ro.id = r.required_role_id WHERE r.id = $1`, id))
 	if err := writeDocAuditTx(ctx, tx, actor, "approval_request_"+decision, "approval_request", id, a.BranchID, a, after, reason, meta); err != nil {
 		return nil, err
+	}
+	if grant != nil {
+		if err := writeDocAuditTx(ctx, tx, actor, "approval_delegated", "approval_request", id, a.BranchID, nil, map[string]any{"delegationId": grant.DelegationID, "delegatorId": grant.DelegatorID, "decision": decision}, reason, meta); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit keputusan persetujuan.", err)
@@ -641,22 +726,22 @@ func (s *Service) RequestDeactivatePartyBankAccount(ctx context.Context, actor *
 // --- Supplier settings (PUR-16, PUR-18) ---
 
 type SupplierSetting struct {
-	PartyID         string  `json:"partyId"`
-	RequirePo       bool    `json:"requirePo"`
-	RequireReceipt  bool    `json:"requireReceipt"`
-	MatchTolerance  string  `json:"matchTolerance"`
-	BlockType       string  `json:"blockType"`
-	BlockReason     *string `json:"blockReason"`
-	BlockUntil      *string `json:"blockUntil"`
+	PartyID        string  `json:"partyId"`
+	RequirePo      bool    `json:"requirePo"`
+	RequireReceipt bool    `json:"requireReceipt"`
+	MatchTolerance string  `json:"matchTolerance"`
+	BlockType      string  `json:"blockType"`
+	BlockReason    *string `json:"blockReason"`
+	BlockUntil     *string `json:"blockUntil"`
 }
 
 type SupplierSettingInput struct {
-	RequirePo      *bool   `json:"requirePo"`
-	RequireReceipt *bool   `json:"requireReceipt"`
-	MatchTolerance string  `json:"matchTolerance"`
-	BlockType      string  `json:"blockType"`
-	BlockReason    string  `json:"blockReason"`
-	BlockUntil     string  `json:"blockUntil"`
+	RequirePo      *bool  `json:"requirePo"`
+	RequireReceipt *bool  `json:"requireReceipt"`
+	MatchTolerance string `json:"matchTolerance"`
+	BlockType      string `json:"blockType"`
+	BlockReason    string `json:"blockReason"`
+	BlockUntil     string `json:"blockUntil"`
 }
 
 func loadSupplierSettingTx(ctx context.Context, tx pgx.Tx, partyID string) (*SupplierSetting, error) {

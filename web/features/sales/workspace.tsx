@@ -1,6 +1,7 @@
 "use client";
 
 import { actionLabel } from "@/lib/action-label";
+import { CustomFields, useCustomFields } from "@/components/custom-fields";
 import { DateInput } from "@/components/date-input";
 import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
@@ -171,6 +172,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const [deliveryLines, setDeliveryLines] = useState<SalesCtx["deliveryLines"]>([]);
   const readyRef = useRef(false);
   const creating = !id;
+  const custom = useCustomFields(cfg.slug === "sales-orders" ? "sales_order" : undefined, id);
 
   const ctx = useMemo<SalesCtx>(() => {
     const addresses = opts && header.customerId ? opts.addressesByParty[header.customerId] ?? [] : [];
@@ -316,6 +318,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           .filter((r) => Object.values(r).some((v) => String(v ?? "").trim() !== ""))
           .map((r) => cfg.lineToApi!(r, opts, header, ctx));
       }
+      if (custom.payload) body.custom = custom.payload;
       if (!creating && doc?.version !== undefined) {
         body.version = Number(doc.version);
       }
@@ -329,6 +332,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         router.replace(`/sales/${cfg.route}/${encodeURIComponent(String(res.data.id))}`);
       } else {
         setDoc(res.data);
+        custom.reload();
         setNotice("Draft tersimpan.");
       }
     } catch (e: unknown) {
@@ -589,6 +593,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           onChange={editing ? setHeader : () => undefined}
           decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}
         >
+        <CustomFields state={custom} disabled={!editing} />
         {cfg.columns.length > 0 && (
           <section style={{ marginTop: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>

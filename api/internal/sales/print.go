@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"sirkula/api/internal/auth"
+	"sirkula/api/internal/f6workflow/printtpl"
 	"sirkula/api/internal/purchasing"
 	"sirkula/api/internal/shared"
 )
@@ -25,6 +26,7 @@ type salesPrintLine struct {
 }
 
 type salesPrintDoc struct {
+	DocType     string
 	Title       string
 	Number      string
 	DocDate     string
@@ -74,23 +76,36 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	b.WriteString(watermark)
 	b.WriteString(`<div class="head"><div><h1>` + html.EscapeString(companyName) + `</h1><div>` + html.EscapeString(companyAddr) + `</div><div>Cabang: ` + html.EscapeString(branchName) + `</div></div>`)
 	b.WriteString(`<div><h1>` + html.EscapeString(d.Title) + `</h1><div>No: ` + html.EscapeString(dashIfEmpty(d.Number)) + `</div><div>Status: ` + html.EscapeString(statusLabel) + `</div></div></div>`)
+	tpl := printtpl.Load(ctx, s.pool, d.DocType)
+	b.WriteString(tpl.Header())
 	b.WriteString(`<table class="meta"><tr><td>Tanggal dokumen</td><td>` + html.EscapeString(d.DocDate) + `</td><td>Tanggal posting</td><td>` + html.EscapeString(dashIfEmpty(d.PostingDate)) + `</td></tr>`)
 	b.WriteString(`<tr><td>Pelanggan</td><td>` + html.EscapeString(d.Party) + `</td><td colspan="2"></td></tr></table>`)
 
+	tplLines := make([]printtpl.Line, len(d.Lines))
+	for i, l := range d.Lines {
+		tplLines[i] = printtpl.Line(l)
+	}
+	table := tpl.LineTable(d.HidePrices, tplLines)
 	if d.HidePrices {
-		b.WriteString(`<table><thead><tr><th>No</th><th>Uraian</th><th class="num">Jumlah</th><th>Satuan</th></tr></thead><tbody>`)
-		for _, l := range d.Lines {
-			fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td>%s</td></tr>`,
-				l.No, html.EscapeString(l.Description), html.EscapeString(l.Qty), html.EscapeString(l.Unit))
+		if table == "" {
+			b.WriteString(`<table><thead><tr><th>No</th><th>Uraian</th><th class="num">Jumlah</th><th>Satuan</th></tr></thead><tbody>`)
+			for _, l := range d.Lines {
+				fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td>%s</td></tr>`,
+					l.No, html.EscapeString(l.Description), html.EscapeString(l.Qty), html.EscapeString(l.Unit))
+			}
+			b.WriteString(`</tbody></table>`)
 		}
-		b.WriteString(`</tbody></table>`)
+		b.WriteString(table)
 	} else {
-		b.WriteString(`<table><thead><tr><th>No</th><th>Uraian</th><th class="num">Jumlah</th><th>Satuan</th><th class="num">Harga</th><th class="num">Total</th></tr></thead><tbody>`)
-		for _, l := range d.Lines {
-			fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td>%s</td><td class="num">%s</td><td class="num">%s</td></tr>`,
-				l.No, html.EscapeString(l.Description), html.EscapeString(l.Qty), html.EscapeString(l.Unit), html.EscapeString(l.Price), html.EscapeString(l.Total))
+		if table == "" {
+			b.WriteString(`<table><thead><tr><th>No</th><th>Uraian</th><th class="num">Jumlah</th><th>Satuan</th><th class="num">Harga</th><th class="num">Total</th></tr></thead><tbody>`)
+			for _, l := range d.Lines {
+				fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td>%s</td><td class="num">%s</td><td class="num">%s</td></tr>`,
+					l.No, html.EscapeString(l.Description), html.EscapeString(l.Qty), html.EscapeString(l.Unit), html.EscapeString(l.Price), html.EscapeString(l.Total))
+			}
+			b.WriteString(`</tbody></table>`)
 		}
-		b.WriteString(`</tbody></table>`)
+		b.WriteString(table)
 		if len(d.Totals) > 0 {
 			b.WriteString(`<table class="tot">`)
 			for _, t := range d.Totals {
@@ -104,6 +119,7 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	if strings.TrimSpace(d.Notes) != "" {
 		b.WriteString(`<div class="note">Catatan: ` + html.EscapeString(d.Notes) + `</div>`)
 	}
+	b.WriteString(tpl.Footer())
 	b.WriteString(`<div class="sign"><div>Dibuat oleh</div><div>` + html.EscapeString(d.SignLabel) + `</div></div>`)
 	b.WriteString(`<div class="note">Dicetak: ` + time.Now().UTC().Format("2006-01-02 15:04") + ` UTC</div>`)
 	b.WriteString(`</body></html>`)
@@ -148,7 +164,8 @@ func (s *Service) PrintQuotation(ctx context.Context, actor *auth.Actor, id stri
 	}
 	s.bumpSalesPrintCount(ctx, "quotation", id)
 	return s.renderSalesPrintHTML(ctx, branchID, salesPrintDoc{
-		Title: "PENAWARAN PENJUALAN", Number: docNum, DocDate: docDate, Party: party, Status: status, Notes: notes,
+		DocType: "quotation",
+		Title:   "PENAWARAN PENJUALAN", Number: docNum, DocDate: docDate, Party: party, Status: status, Notes: notes,
 		Lines: lines, SignLabel: "Hormat kami",
 		Totals: [][2]string{{"Subtotal", sub}, {"Diskon", disc}, {"Pajak", tax}, {"Total", grand}},
 	})
@@ -195,7 +212,7 @@ func (s *Service) printSalesOrderTitled(ctx context.Context, actor *auth.Actor, 
 	}
 	s.bumpSalesPrintCount(ctx, "sales_order", id)
 	return s.renderSalesPrintHTML(ctx, branchID, salesPrintDoc{
-		Title: title, Number: docNum, DocDate: docDate, PostingDate: postDate, Party: party, Status: status, Notes: notes,
+		DocType: "sales_order", Title: title, Number: docNum, DocDate: docDate, PostingDate: postDate, Party: party, Status: status, Notes: notes,
 		Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: [][2]string{{"Subtotal", sub}, {"Diskon", disc}, {"Pajak", tax}, {"Total", grand}},
 	})
@@ -233,7 +250,7 @@ func (s *Service) PrintDeliveryNote(ctx context.Context, actor *auth.Actor, id s
 	}
 	s.bumpSalesPrintCount(ctx, "delivery_note", id)
 	return s.renderSalesPrintHTML(ctx, branchID, salesPrintDoc{
-		Title: "SURAT JALAN", Number: docNum, DocDate: docDate, PostingDate: postDate,
+		DocType: "delivery_note", Title: "SURAT JALAN", Number: docNum, DocDate: docDate, PostingDate: postDate,
 		Party: party, Status: status, Notes: notes, HidePrices: true,
 		Lines: lines, SignLabel: "Diterima oleh",
 	})
@@ -250,7 +267,7 @@ func (s *Service) PrintSalesInvoice(ctx context.Context, actor *auth.Actor, id s
 	}
 	s.bumpSalesPrintCount(ctx, "sales_invoice", id)
 	return s.renderSalesPrintHTML(ctx, inv.BranchID, salesPrintDoc{
-		Title: "FAKTUR PENJUALAN", Number: ptrStr(inv.DocNumber), DocDate: inv.DocDate, PostingDate: inv.PostingDate,
+		DocType: "sales_invoice", Title: "FAKTUR PENJUALAN", Number: ptrStr(inv.DocNumber), DocDate: inv.DocDate, PostingDate: inv.PostingDate,
 		Party: inv.CustomerName, Status: inv.Status, Notes: ptrStr(inv.Notes), Lines: lines, SignLabel: "Hormat kami",
 		Totals: [][2]string{
 			{"Subtotal", inv.Subtotal},
@@ -281,7 +298,7 @@ func (s *Service) PrintCustomerReceipt(ctx context.Context, actor *auth.Actor, i
 	}
 	s.bumpSalesPrintCount(ctx, "customer_receipt", id)
 	return s.renderSalesPrintHTML(ctx, r.BranchID, salesPrintDoc{
-		Title: title, Number: ptrStr(r.DocNumber), DocDate: r.DocDate, PostingDate: r.PostingDate,
+		DocType: "customer_receipt", Title: title, Number: ptrStr(r.DocNumber), DocDate: r.DocDate, PostingDate: r.PostingDate,
 		Party: r.CustomerName, Status: r.Status, Notes: ptrStr(r.Notes), Lines: lines, SignLabel: "Diterima oleh",
 		Totals: [][2]string{{"Jumlah", r.Amount}, {"Potongan", r.DeductionTotal}, {"Diterima di kas/bank", r.BankAmount}},
 	})
@@ -298,7 +315,7 @@ func (s *Service) PrintSalesReturn(ctx context.Context, actor *auth.Actor, id st
 	}
 	s.bumpSalesPrintCount(ctx, "sales_return", id)
 	return s.renderSalesPrintHTML(ctx, r.BranchID, salesPrintDoc{
-		Title: "RETUR PENJUALAN", Number: ptrStr(r.DocNumber), DocDate: r.DocDate, PostingDate: r.PostingDate,
+		DocType: "sales_return", Title: "RETUR PENJUALAN", Number: ptrStr(r.DocNumber), DocDate: r.DocDate, PostingDate: r.PostingDate,
 		Party: r.CustomerName, Status: r.Status, Notes: r.Reason, HidePrices: true, Lines: lines, SignLabel: "Disetujui oleh",
 	})
 }
@@ -318,7 +335,7 @@ func (s *Service) PrintCreditNote(ctx context.Context, actor *auth.Actor, id str
 	}
 	s.bumpSalesPrintCount(ctx, "credit_note", id)
 	return s.renderSalesPrintHTML(ctx, c.BranchID, salesPrintDoc{
-		Title: title, Number: ptrStr(c.DocNumber), DocDate: c.DocDate, PostingDate: c.PostingDate,
+		DocType: "credit_note", Title: title, Number: ptrStr(c.DocNumber), DocDate: c.DocDate, PostingDate: c.PostingDate,
 		Party: c.CustomerName, Status: c.Status, Notes: c.Reason, Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: [][2]string{{"Subtotal", c.Subtotal}, {"Pajak", c.TaxTotal}, {"Total", c.GrandTotal}},
 	})

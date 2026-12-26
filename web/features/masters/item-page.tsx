@@ -10,6 +10,7 @@ import { choices, field, options } from "@/lib/screen-fields";
 import { FormFields, readFormValues, type Field } from "@/components/document-form";
 import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
+import { CustomFieldsInput, useHasCustomFields, withCustomValues } from "@/components/custom-fields";
 
 type Item = {
   id: string; sku: string; name: string; active: boolean; baseUomId: string;
@@ -26,6 +27,7 @@ export function ItemPage({ id }: { id: string }) {
   const router = useRouter();
   const user = useSession();
   const canEdit = has(user, "items:create");
+  const hasCustom = useHasCustomFields("item");
   const [item, setItem] = useState<Item>();
   const [lists, setLists] = useState<{ uoms: Named[]; categories: Named[] }>();
   const [stock, setStock] = useState<Stock[]>();
@@ -104,6 +106,9 @@ export function ItemPage({ id }: { id: string }) {
       days("minShelfLifeDays", "Sisa umur simpan minimum saat dikirim (hari)"),
     ] },
     { key: "pajak", label: "Pajak", fields: [text("taxCategory", "Kategori pajak")] },
+    ...(hasCustom ? [{ key: "tambahan", label: "Tambahan", fields: [
+      field("custom", "Isian tambahan", { render: () => <CustomFieldsInput entity="item" id={isNew ? undefined : id} disabled={!canEdit} /> }),
+    ] }] : []),
   ];
 
   async function run(action: () => Promise<unknown>, done: string) {
@@ -116,7 +121,7 @@ export function ItemPage({ id }: { id: string }) {
   async function save(form: HTMLFormElement) {
     setBusy(true); setError(""); setNotice("");
     try {
-      const values = readFormValues(form, tabs.flatMap((entry) => entry.fields));
+      const values = withCustomValues(readFormValues(form, tabs.flatMap((entry) => entry.fields)));
       if (isNew) {
         const body = Object.fromEntries(Object.entries(values).filter(([, entry]) => entry !== ""));
         const created = await api<{ data: Item }>("/items", { method: "POST", body: JSON.stringify(body) });

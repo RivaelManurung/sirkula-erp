@@ -1,4 +1,4 @@
-const requestHeaders = ["accept", "content-type", "cookie", "idempotency-key", "origin", "referer", "user-agent"];
+const requestHeaders = ["accept", "authorization", "content-type", "cookie", "idempotency-key", "origin", "referer", "user-agent"];
 const responseHeaders = [
   "content-disposition", "content-type", "location", "retry-after", "vary", "x-export-count", "x-request-id",
 ];

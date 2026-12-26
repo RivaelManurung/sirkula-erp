@@ -11,6 +11,7 @@ import { useSession } from "@/components/session";
 import { PageHeader } from "@/components/page-header";
 import { Status } from "@/components/table";
 import { DateInput } from "@/components/date-input";
+import { CustomFieldsInput, useCustomColumns, useHasCustomFields, withCustomValues } from "@/components/custom-fields";
 import { WarehouseTree } from "@/features/masters/warehouse-tree";
 
 function findScreen(path: string) {
@@ -397,6 +398,8 @@ export function ItemsScreen() {
   const canEdit = has(user, "items:create");
   const screen = findScreen("/persediaan/barang");
   const itemTypes = { stock: "Stok", service: "Jasa" };
+  const customColumns = useCustomColumns("item");
+  const hasCustomItem = useHasCustomFields("item");
   return <ResourceList screen={screen} config={{
     endpoint: "/items", item: "Barang", paged: true,
     detailHref: (row) => `/persediaan/barang/${row.id}`,
@@ -405,6 +408,7 @@ export function ItemsScreen() {
       { key: "itemType", label: "Tipe", render: (r: Row) => itemTypes[str(r, "itemType") as keyof typeof itemTypes] ?? str(r, "itemType") },
       { key: "tracking", label: "Pelacakan", render: (r: Row) => [r.hasBatch ? "Batch" : "", r.hasSerial ? "Seri" : "", r.hasExpiry ? "ED" : ""].filter(Boolean).join(", ") || "—" },
       statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"]),
+      ...customColumns,
     ],
     filters: [
       q("Cari SKU atau nama"),
@@ -430,7 +434,9 @@ export function ItemsScreen() {
           field("hasExpiry", "Lacak kedaluwarsa (wajib batch)", { kind: "check" }),
           field("hasSerial", "Lacak nomor seri (satuan bulat)", { kind: "check" }),
           field("active", "Aktif", { kind: "check", value: true }),
+          ...(hasCustomItem ? [field("custom", "Isian tambahan", { render: () => <CustomFieldsInput entity="item" /> })] : []),
         ],
+        mapValues: withCustomValues,
       };
     } : undefined,
   }} />;
@@ -482,6 +488,8 @@ export function PartiesScreen() {
   const canExport = has(user, "contacts:export");
   const screen = findScreen("/kontak/daftar");
   const kinds = { customer: "Pelanggan", supplier: "Pemasok", both: "Keduanya" };
+  const customColumns = useCustomColumns("party");
+  const hasCustomParty = useHasCustomFields("party");
   return <ResourceList screen={screen} config={{
     endpoint: "/parties", item: "Kontak", paged: true,
     detailEndpoint: (row) => idPath("/parties", row),
@@ -489,6 +497,7 @@ export function PartiesScreen() {
       ...pairs({ code: "Kode", name: "Nama", npwp: "NPWP" }),
       { key: "role", label: "Jenis", render: (r: Row) => [r.isCustomer ? "Pelanggan" : "", r.isSupplier ? "Pemasok" : ""].filter(Boolean).join(", ") || "—" },
       statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"]),
+      ...customColumns,
     ],
     details: pairs({ code: "Kode", name: "Nama", npwp: "NPWP", nik: "NIK", nitku: "NITKU", taxCategory: "Kategori pajak", creditLimit: "Limit kredit", addresses: "Alamat", contacts: "Narahubung" }),
     filters: [
@@ -513,19 +522,22 @@ export function PartiesScreen() {
         field("nitku", "NITKU"),
         field("taxCategory", "Kategori pajak"),
         field("creditLimit", "Limit kredit", { kind: "decimal", value: "0.00" }),
+        ...(hasCustomParty ? [field("custom", "Isian tambahan", { render: () => <CustomFieldsInput entity="party" /> })] : []),
       ],
+      mapValues: withCustomValues,
     }) : undefined,
     actions: (row) => canEdit ? [
       {
         label: "Ubah",
         edit: () => ({
           title: "Ubah kontak", path: idPath("/parties", row), method: "PUT",
-          fields: withValues([
+          fields: [...withValues([
             field("name", "Nama", { required: true }),
             field("npwp", "NPWP"),
             field("creditLimit", "Limit kredit", { kind: "decimal" }),
             field("active", "Aktif", { kind: "check" }),
-          ], row),
+          ], row), ...(hasCustomParty ? [field("custom", "Isian tambahan", { render: () => <CustomFieldsInput entity="party" id={row.id} /> })] : [])],
+          mapValues: withCustomValues,
         }),
       },
       ...(row.isCustomer ? [

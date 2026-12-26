@@ -111,6 +111,11 @@ import { CollectionsScreen, EmailSettingsScreen } from "@/features/collections-e
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
+import { ApiTokensScreen, CustomFieldsScreen, WebhooksScreen } from "@/features/platform-f6";
+import { AssetCategoriesScreen, FixedAssetsScreen } from "@/features/assets-f6";
+import { BadDebtWriteoffsScreen, BudgetsScreen, CashProjectionScreen, CurrenciesScreen, DeferredSchedulesScreen, PostDatedChequesScreen, RecurringJournalsScreen } from "@/features/finance-f6";
+import { DropShipsScreen, MarketplaceSettlementsScreen, Pph22MarketplaceScreen, UmkmTaxScreen, WarehouseBinsScreen } from "@/features/ops-f6";
+import { ApprovalDelegationsScreen, BulkApprovalsScreen, DocumentArchiveScreen, OverdueApprovalsScreen, PivotScreen, PrintTemplatesScreen } from "@/features/workflow-f6";
 
 const content = {
   "/dokumen": DocumentsScreen,
@@ -221,6 +226,29 @@ const content = {
   "/pengaturan/sistem-aplikasi": AppSettingsScreen,
   "/pengaturan/audit": AuditScreen,
   "/pengaturan/sistem": SystemScreen,
+  "/accounting/fixed-assets": () => <FixedAssetsScreen path="/accounting/fixed-assets" />,
+  "/accounting/asset-categories": () => <AssetCategoriesScreen path="/accounting/asset-categories" />,
+  "/sales/drop-ships": () => <DropShipsScreen path="/sales/drop-ships" />,
+  "/sales/marketplace-settlements": () => <MarketplaceSettlementsScreen path="/sales/marketplace-settlements" />,
+  "/tax/umkm": () => <UmkmTaxScreen path="/tax/umkm" />,
+  "/tax/pph22-marketplace": () => <Pph22MarketplaceScreen path="/tax/pph22-marketplace" />,
+  "/inventory/bins": () => <WarehouseBinsScreen path="/inventory/bins" />,
+  "/purchasing/approval-delegations": () => <ApprovalDelegationsScreen path="/purchasing/approval-delegations" />,
+  "/purchasing/bulk-approvals": () => <BulkApprovalsScreen path="/purchasing/bulk-approvals" />,
+  "/purchasing/overdue-approvals": () => <OverdueApprovalsScreen path="/purchasing/overdue-approvals" />,
+  "/settings/print-templates": () => <PrintTemplatesScreen path="/settings/print-templates" />,
+  "/settings/document-archive": () => <DocumentArchiveScreen path="/settings/document-archive" />,
+  "/finance/pivot": () => <PivotScreen path="/finance/pivot" />,
+  "/finance/recurring-journals": () => <RecurringJournalsScreen path="/finance/recurring-journals" />,
+  "/finance/deferred-schedules": () => <DeferredSchedulesScreen path="/finance/deferred-schedules" />,
+  "/finance/budgets": () => <BudgetsScreen path="/finance/budgets" />,
+  "/finance/bad-debt-writeoffs": () => <BadDebtWriteoffsScreen path="/finance/bad-debt-writeoffs" />,
+  "/finance/post-dated-cheques": () => <PostDatedChequesScreen path="/finance/post-dated-cheques" />,
+  "/finance/cash-projection": () => <CashProjectionScreen path="/finance/cash-projection" />,
+  "/finance/currencies": () => <CurrenciesScreen path="/finance/currencies" />,
+  "/settings/custom-fields": () => <CustomFieldsScreen path="/settings/custom-fields" />,
+  "/settings/api-tokens": () => <ApiTokensScreen path="/settings/api-tokens" />,
+  "/settings/webhooks": () => <WebhooksScreen path="/settings/webhooks" />,
   "/settings/staging": () => <StagingStatusScreen path="/settings/staging" />,
   "/settings/email": () => <EmailSettingsScreen path="/settings/email" />,
 };

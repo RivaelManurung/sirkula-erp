@@ -401,6 +401,10 @@ func PostJournalTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in PostJou
 		}
 	}
 
+	if err := enforceBudgetsTx(ctx, tx, in); err != nil {
+		return "", "", err
+	}
+
 	// 4. Allocate sequential document number inside tx.
 	defaultPrefix := strings.TrimSpace(in.DefaultPrefix)
 	if defaultPrefix == "" {

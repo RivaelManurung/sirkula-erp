@@ -493,6 +493,16 @@ var docTableByType = map[string]string{
 	"cash_transfer":    "cash_transfer",
 	"cash_transaction": "cash_transaction",
 	"transfer_request": "transfer_request",
+	"quotation":        "quotation",
+	"sales_order":      "sales_order",
+	"sales_invoice":    "sales_invoice",
+	"customer_receipt": "customer_receipt",
+	"stock_disposal":   "stock_disposal",
+}
+
+// Tabel penjualan dan pemusnahan tidak punya kolom approved_by/approved_at; penyetuju tercatat di approval_request.
+var docsWithoutApprover = map[string]bool{
+	"quotation": true, "sales_order": true, "sales_invoice": true, "customer_receipt": true, "stock_disposal": true,
 }
 
 func writeDocAuditTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, action, entity, entityID, branchID string, before, after any, reason string, meta system.AuditMeta) error {
