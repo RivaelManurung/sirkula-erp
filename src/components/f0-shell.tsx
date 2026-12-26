@@ -1,20 +1,31 @@
 "use client"
 
 import {
+  ArrowLeftRight,
+  BookOpen,
+  Boxes,
   Building2,
   CalendarClock,
   ChevronRight,
+  ClipboardList,
   FileCheck2,
+  FileSpreadsheet,
   GitBranch,
   History,
   Layers3,
   LayoutGrid,
   LogOut,
   Menu,
+  Package,
+  Percent,
+  Scale,
   ServerCog,
   ShieldCheck,
   Hash,
   Search,
+  Settings2,
+  Users,
+  Warehouse,
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
@@ -33,10 +44,28 @@ export interface ShellUser {
 
 const navGroups = [
   {
-    title: "Fondasi (F0)",
+    title: "Utama",
     items: [
       { href: "/", label: "Beranda", icon: LayoutGrid },
-      { href: "/dokumen", label: "Siklus Dokumen", icon: FileCheck2 },
+      { href: "/kontak", label: "Kontak", icon: Users },
+    ],
+  },
+  {
+    title: "Persediaan (F1)",
+    items: [
+      { href: "/persediaan/barang", label: "Barang & Jasa", icon: Package },
+      { href: "/persediaan/gudang", label: "Gudang", icon: Warehouse },
+      { href: "/persediaan/stok", label: "Saldo & Kartu Stok", icon: Boxes },
+      { href: "/persediaan/dokumen", label: "Saldo Awal / Opname", icon: ClipboardList },
+      { href: "/persediaan/transfer", label: "Transfer Stok", icon: ArrowLeftRight },
+    ],
+  },
+  {
+    title: "Keuangan (F1)",
+    items: [
+      { href: "/keuangan/akun", label: "Bagan Akun (COA)", icon: BookOpen },
+      { href: "/keuangan/jurnal", label: "Jurnal Umum", icon: FileCheck2 },
+      { href: "/keuangan/neraca-saldo", label: "Neraca Saldo", icon: Scale },
       { href: "/keuangan/periode", label: "Periode Akuntansi", icon: CalendarClock },
     ],
   },
@@ -47,6 +76,9 @@ const navGroups = [
       { href: "/pengaturan/cabang", label: "Cabang", icon: GitBranch },
       { href: "/pengaturan/pengguna", label: "Pengguna & Peran", icon: ShieldCheck },
       { href: "/pengaturan/penomoran", label: "Penomoran", icon: Hash },
+      { href: "/pengaturan/pajak", label: "Pajak", icon: Percent },
+      { href: "/pengaturan/pemetaan-akun", label: "Pemetaan Akun", icon: Settings2 },
+      { href: "/pengaturan/impor", label: "Impor Saldo Awal", icon: FileSpreadsheet },
       { href: "/pengaturan/audit", label: "Audit Log", icon: History },
       { href: "/pengaturan/sistem", label: "Sistem & Backup", icon: ServerCog },
     ],
