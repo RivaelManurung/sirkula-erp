@@ -16,6 +16,11 @@ import (
 	"sirkula/api/internal/f4collab"
 	"sirkula/api/internal/f4ops"
 	"sirkula/api/internal/f4tax"
+	"sirkula/api/internal/f5catalog"
+	"sirkula/api/internal/f5comm"
+	"sirkula/api/internal/f5fulfill"
+	"sirkula/api/internal/f5pos"
+	"sirkula/api/internal/f5proc"
 	"sirkula/api/internal/imports"
 	"sirkula/api/internal/inventory"
 	"sirkula/api/internal/jobs"
@@ -46,6 +51,11 @@ type Server struct {
 	f4ops      *f4ops.Service
 	f4tax      *f4tax.Service
 	f4collab   *f4collab.Service
+	f5proc     *f5proc.Service
+	f5catalog  *f5catalog.Service
+	f5fulfill  *f5fulfill.Service
+	f5pos      *f5pos.Service
+	f5comm     *f5comm.Service
 }
 
 func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sysSvc *system.Service, jobSvc *jobs.Service) *gin.Engine {
@@ -69,6 +79,11 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 		f4ops:      f4ops.NewService(pool),
 		f4tax:      f4tax.NewService(pool),
 		f4collab:   f4collab.NewService(pool),
+		f5proc:     f5proc.NewService(pool),
+		f5catalog:  f5catalog.NewService(pool),
+		f5fulfill:  f5fulfill.NewService(pool),
+		f5pos:      f5pos.NewService(pool),
+		f5comm:     f5comm.NewService(pool),
 	}
 
 	r := gin.New()
@@ -164,6 +179,7 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	s.registerF2Routes(prot)
 	s.registerF3Routes(prot)
 	s.registerF4Routes(prot)
+	s.registerF5Routes(prot)
 
 	return r
 }
