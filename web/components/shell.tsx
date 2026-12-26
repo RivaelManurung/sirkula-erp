@@ -3,12 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bell, ChevronDown, LogOut, PanelLeft, Search, UserRound } from "lucide-react";
+import { Bell, ChevronDown, ChevronRight, LogOut, PanelLeft, Search, Settings2, Table2, UserRound } from "lucide-react";
 import { home, modules as allModules } from "@/lib/navigation";
 import { ThemePicker } from "./theme";
 import { Brand } from "./brand";
 import { useSession } from "./session";
 import { api, has } from "@/lib/api";
+
+// Dikelompokkan berdasarkan judul agar tidak bergantung pada alamat rute.
+const sidebarGroups = [
+  { title: "Laporan", icon: Table2, items: ["Kartu Stok", "Laporan Stok & Nilai", "Open Item", "Buku Besar", "Neraca Saldo", "Umur Utang", "Laporan Pembelian"] },
+  { title: "Pengaturan", icon: Settings2, items: ["Gudang", "Satuan", "Kategori Barang", "Bagan Akun", "Periode", "Tahun Buku", "Dimensi", "Pemetaan Akun", "Rekening Kas & Bank", "Jenis Potongan PPh", "Template Jurnal", "Template Syarat & Ketentuan", "Aturan Persetujuan"] },
+];
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -27,6 +33,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const results = modules.flatMap((module) => module.screens)
     .filter((screen) => screen.title.toLocaleLowerCase("id").includes(search.toLocaleLowerCase("id")));
+
+  const sidebarScreens = active.screens.includes(home) ? active.screens : [home, ...active.screens];
+  const sidebarLink = ({ path: href, title, icon: Icon }: (typeof sidebarScreens)[number]) => (
+    <Link className="sidebar-link" key={href} href={href} aria-current={currentScreen(href) ? "page" : undefined}><Icon />{title}</Link>
+  );
 
   function openPalette() {
     setSearch("");
@@ -96,9 +107,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </nav>
         </details>
         <nav className="sidebar-nav" aria-label={active.title}>
-          {(active.screens.includes(home) ? active.screens : [home, ...active.screens]).map(({ path: href, title, icon: Icon }) => (
-            <Link className="sidebar-link" key={href} href={href} aria-current={currentScreen(href) ? "page" : undefined}><Icon />{title}</Link>
-          ))}
+          {sidebarScreens.filter((screen) => !sidebarGroups.some((group) => group.items.includes(screen.title))).map(sidebarLink)}
+          {sidebarGroups.map(({ title, icon: Icon, items }) => {
+            const screens = sidebarScreens.filter((screen) => items.includes(screen.title));
+            if (!screens.length) return null;
+            return (
+              <details className="sidebar-group" key={`${active.title}-${title}`} open={screens.some((screen) => currentScreen(screen.path)) || undefined}>
+                <summary className="sidebar-link"><span><Icon />{title}</span><ChevronRight /></summary>
+                <div>{screens.map(sidebarLink)}</div>
+              </details>
+            );
+          })}
         </nav>
         <div className="sidebar-footer">Sirkula ERP</div>
       </aside>
