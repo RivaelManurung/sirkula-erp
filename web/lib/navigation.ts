@@ -178,7 +178,7 @@ export const settings: Screen[] = [
   { path: "/settings/effective-permissions", title: "Hak Efektif", description: "Ringkasan izin efektif pengguna per cabang.", feature: "ADM-22", icon: UserCheck },
   { path: "/settings/my-defaults", title: "Default & Sandi", description: "Cabang/gudang bawaan dan ganti kata sandi.", feature: "ADM-20, 23", icon: SlidersHorizontal },
   { path: "/settings/numbering", title: "Penomoran", description: "Atur pola nomor resmi dokumen.", feature: "ADM-06, 25", icon: Hash, permissions: ["admin_settings:view"] },
-  { path: "/settings/import", title: "Impor Data", description: "Unggah, validasi, pratinjau, dan commit CSV/Excel.", feature: "ADM-11", icon: Upload, permissions: ["admin_settings:view"] },
+  { path: "/settings/import", title: "Impor Data", description: "Unggah, validasi, pratinjau, dan commit CSV.", feature: "ADM-11", icon: Upload, permissions: ["admin_settings:view"] },
   { path: "/settings/application", title: "Pengaturan Sistem", description: "Zona waktu, format, sesi, aturan sandi, dan batas unggahan.", feature: "ADM-24", icon: Settings2, permissions: ["admin_settings:view"] },
   { path: "/settings/audit", title: "Audit", description: "Telusuri aktivitas dan perubahan data.", feature: "ADM-04", icon: ClipboardList, permissions: ["audit_log:view"] },
   { path: "/settings/system", title: "Sistem", description: "Pantau layanan, pekerjaan latar belakang, dan cadangan.", feature: "ADM-09–10, 13", icon: ShieldCheck, permissions: ["admin_settings:view", "audit_log:view"] },

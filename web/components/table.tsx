@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, X, type LucideIcon } from "lucide-react";
 import { Select } from "@/components/select";
 import { formatDecimal, sumDecimals } from "@/lib/decimal";
 
@@ -13,7 +13,18 @@ export type Column<T> = {
   /** Jumlahkan kolom ini di baris Total (hanya untuk tabel yang datanya sudah lengkap). */
   sum?: boolean;
   render: (row: T) => ReactNode;
+  /** Hanya tampil di halaman rincian, tidak di tabel. */
+  detailOnly?: boolean;
 };
+
+/** Nama baris untuk judul rincian; ID database tidak pernah dipakai. */
+function rowName(row: object) {
+  const data = row as Record<string, unknown>;
+  for (const key of ["name", "number", "docNo", "code", "accountName", "itemName"]) {
+    if (typeof data[key] === "string" && data[key]) return data[key] as string;
+  }
+  return "Rincian";
+}
 
 export function EmptyState({ icon: Icon, title, description, action }: {
   icon: LucideIcon; title: string; description?: string; action?: ReactNode;
@@ -125,17 +136,26 @@ export function DataTable<T extends { id: string }>({
     onSortChange(columnKey, nextDir);
   }
 
-  if (opened) return <section aria-label={`Rincian ${title}`}>
-    <div className="row-detail-bar">
-      <button type="button" className="button outline" onClick={() => setOpenedId(undefined)}><ChevronLeft /> Kembali</button>
-      <strong>{title}</strong>
-    </div>
-    <dl className="detail-grid detail-page">
-      {columns.map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{column.render(opened)}</dd></div>)}
-    </dl>
-  </section>;
+  // Rincian tampil sebagai dialog; tombol aksi ada di bagian bawahnya.
+  const isAction = (column: Column<T>) => column.label === "Aksi";
+  const shownColumns = columns.filter((column) => !column.detailOnly);
 
   return <>
+    {opened && <dialog className="dialog row-dialog" aria-label={`Rincian ${title}`}
+      ref={(element) => { if (element && !element.open) element.showModal(); }}
+      onClose={() => setOpenedId(undefined)}
+      onClick={(event) => { if (event.target === event.currentTarget) setOpenedId(undefined); }}>
+      <header className="form-header">
+        <h2>{rowName(opened)}</h2>
+        <button type="button" className="button icon-button" aria-label="Tutup" onClick={() => setOpenedId(undefined)}><X /></button>
+      </header>
+      <dl className="detail-grid">
+        {columns.filter((column) => !isAction(column)).map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{column.render(opened)}</dd></div>)}
+      </dl>
+      {columns.some(isAction) && <footer className="form-footer" onClick={() => setOpenedId(undefined)}>
+        {columns.filter(isAction).map((column) => <span key={column.key} className="inline-actions">{column.render(opened)}</span>)}
+      </footer>}
+    </dialog>}
     {selectable && selected.size > 0 && (
       <div className="bulk-bar" role="region" aria-label="Aksi massal">
         <span><strong>{selected.size}</strong> dipilih</span>
@@ -160,7 +180,7 @@ export function DataTable<T extends { id: string }>({
                 />
               </th>
             )}
-            {columns.map((column) => {
+            {shownColumns.map((column) => {
               const isSorted = sortKey === column.key && (sortDir === "asc" || sortDir === "desc");
               const ariaSort = column.sortable && onSortChange
                 ? (isSorted ? (sortDir === "asc" ? "ascending" : "descending") : "none")
@@ -202,7 +222,7 @@ export function DataTable<T extends { id: string }>({
                   />
                 </td>
               )}
-              {columns.map((column) => (
+              {shownColumns.map((column) => (
                 <td key={column.key} className={column.numeric ? "numeric" : undefined}>
                   {column.render(row)}
                 </td>
@@ -213,7 +233,7 @@ export function DataTable<T extends { id: string }>({
         {totals && <tfoot>
           <tr>
             {selectable && <td />}
-            {columns.map((column, index) => (
+            {shownColumns.map((column, index) => (
               <td key={column.key} className={column.numeric ? "numeric" : undefined}>
                 {column.sum ? formatDecimal(sumDecimals(allRows.map((row) => String((row as Record<string, unknown>)[column.key] ?? "0"))))
                   : index === 0 ? "Total" : ""}

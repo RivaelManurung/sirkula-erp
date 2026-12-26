@@ -63,6 +63,8 @@ const moved: [string, string][] = [
 
 const config: NextConfig = {
   agentRules: false,
+  // Lencana pengembang Next menutupi tombol di pojok kanan atas.
+  devIndicators: false,
   experimental: { agentUpgrade: false },
   output: "standalone",
   redirects: async () => moved.map(([source, destination]) => ({ source: `${source}/:path*`, destination: `${destination}/:path*`, permanent: false })),

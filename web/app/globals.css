@@ -380,4 +380,4 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .dialog.page .form-fields { max-width: 1100px; }
 
 tbody tr.clickable { cursor: pointer; }
-.row-detail-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.row-dialog .form-footer:empty, .row-dialog .form-footer:not(:has(button, a)) { display: none; }
