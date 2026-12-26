@@ -1,6 +1,7 @@
 "use client";
 
 import { Select } from "@/components/select";
+import { MonthInput } from "@/components/month-input";
 import { useEffect, useState } from "react";
 import { CircleAlert, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -60,10 +61,11 @@ export function PPNSummaryScreen({ path }: { path: string }) {
     setProblem(""); setNotice("");
     try {
       const parsed = JSON.parse(importText);
-      const items = Array.isArray(parsed) ? parsed : (parsed.items ?? []);
+      const rows = Array.isArray(parsed) ? parsed : (parsed.rows ?? []);
+      if (!rows.length) throw new Error("Tidak ada baris untuk diimpor.");
       await api("/tax/input-vat-matches/import", {
         method: "POST",
-        body: JSON.stringify({ period, items }),
+        body: JSON.stringify({ period, rows }),
       });
       setNotice("Data PPN masukan Coretax berhasil dicocokkan.");
       setImporting(false);
@@ -78,7 +80,7 @@ export function PPNSummaryScreen({ path }: { path: string }) {
   const canPost = has(user, ["tax:post", "accounting:post"]);
   const canCancel = has(user, ["tax:cancel", "accounting:cancel"]);
   const canCreate = has(user, ["tax:create"]);
-  const locked = summary?.lockStatus === "locked" || summary?.periodStatus === "locked" || summary?.locked === true;
+  const locked = summary?.lockStatus === "locked";
 
   return <>
     <PageHeader title={screen.title}>
@@ -89,7 +91,7 @@ export function PPNSummaryScreen({ path }: { path: string }) {
       </span>
     </PageHeader>
     <div className="form-fields" style={{ maxWidth: 480, marginBottom: 16 }}>
-      <label className="form-field"><span>Masa pajak (YYYY-MM)</span><input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
+      <label className="form-field"><span>Masa pajak</span><MonthInput value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
       <label className="form-field"><span>Status pencocokan masukan</span>
         <Select value={matchFilter} onChange={(e) => setMatchFilter(e.target.value)}>
           <option value="">Semua status</option>
@@ -104,7 +106,7 @@ export function PPNSummaryScreen({ path }: { path: string }) {
         <label className="form-field">
           <span>Data JSON PPN Masukan dari Coretax</span>
           <textarea rows={5} value={importText} onChange={(e) => setImportText(e.target.value)}
-            placeholder='[{"taxInvoiceNo":"010.000-26.00000001","vendorNpwp":"01.234.567.8-901.000","taxAmount":"110000.00"}]' />
+            placeholder='[{"invoiceNumber":"010.000-26.00000001","vendorNpwp":"01.234.567.8-901.000","invoiceDate":"2026-12-01","dpp":"1000000.00","vat":"110000.00"}]' />
         </label>
         <div className="inline-actions" style={{ marginTop: 8 }}>
           <button type="submit" className="button primary">Cocokkan</button>
@@ -118,7 +120,7 @@ export function PPNSummaryScreen({ path }: { path: string }) {
         <div><span className="muted">Status masa</span><div><Status tone={locked ? "good" : "warn"}>{locked ? "Terkunci" : "Terbuka"}</Status></div></div>
         <div><span className="muted">PPN Keluaran</span><div><strong className="num">{formatDecimal(String(summary.outputVat ?? "0"))}</strong></div></div>
         <div><span className="muted">PPN Masukan</span><div><strong className="num">{formatDecimal(String(summary.inputVat ?? "0"))}</strong></div></div>
-        <div><span className="muted">Kurang / (Lebih) bayar</span><div><strong className="num">{formatDecimal(String(summary.netVat ?? summary.balance ?? "0"))}</strong></div></div>
+        <div><span className="muted">Kurang / (Lebih) bayar</span><div><strong className="num">{formatDecimal(String(summary.netVat ?? "0"))}</strong></div></div>
       </div>
     )}
 
@@ -126,12 +128,14 @@ export function PPNSummaryScreen({ path }: { path: string }) {
       <h2>Pencocokan PPN masukan</h2>
       {matches.length === 0 ? <p className="muted">Belum ada data pencocokan PPN masukan pada masa ini.</p>
         : <DataTable rows={matches} title="Pencocokan PPN masukan" columns={[
-          { key: "taxInvoiceNo", label: "No. faktur masukan", render: (r) => String(r.taxInvoiceNo ?? r.vendorBillNo ?? "—") },
-          { key: "vendorName", label: "Pemasok", render: (r) => String(r.vendorName ?? r.vendorNpwp ?? "—") },
-          { key: "erpAmount", label: "PPN ERP", numeric: true, render: (r) => formatDecimal(String(r.erpAmount ?? "0")) },
-          { key: "coretaxAmount", label: "PPN Coretax", numeric: true, render: (r) => formatDecimal(String(r.coretaxAmount ?? "0")) },
-          { key: "status", label: "Status", render: (r) => {
-            const st = inputVatMatchStatusLabels[String(r.status ?? "")] ?? { label: String(r.status ?? "—") };
+          { key: "invoiceNumber", label: "No. faktur masukan", render: (r) => String(r.invoiceNumber || "—") },
+          { key: "vendorNpwp", label: "NPWP pemasok", render: (r) => String(r.vendorNpwp || "—") },
+          { key: "erpDpp", label: "DPP ERP", numeric: true, render: (r) => formatDecimal(String(r.erpDpp || "0")) },
+          { key: "erpVat", label: "PPN ERP", numeric: true, render: (r) => formatDecimal(String(r.erpVat || "0")) },
+          { key: "coretaxDpp", label: "DPP Coretax", numeric: true, render: (r) => formatDecimal(String(r.coretaxDpp || "0")) },
+          { key: "coretaxVat", label: "PPN Coretax", numeric: true, render: (r) => formatDecimal(String(r.coretaxVat || "0")) },
+          { key: "matchStatus", label: "Status", render: (r) => {
+            const st = inputVatMatchStatusLabels[String(r.matchStatus ?? "")] ?? { label: "—" };
             return <Status tone={st.tone}>{st.label}</Status>;
           } },
         ]} />}

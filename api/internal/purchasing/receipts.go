@@ -18,70 +18,70 @@ import (
 )
 
 type GRLine struct {
-	ID                   string                    `json:"id"`
-	LineNo               int                       `json:"lineNo"`
-	POLineID             *string                   `json:"poLineId"`
-	ItemID               string                    `json:"itemId"`
-	ItemSku              string                    `json:"itemSku,omitempty"`
-	ItemName             string                    `json:"itemName,omitempty"`
-	HasBatch             bool                      `json:"hasBatch,omitempty"`
-	HasSerial            bool                      `json:"hasSerial,omitempty"`
-	Description          *string                   `json:"description"`
-	UOMID                string                    `json:"uomId"`
-	UOMName              string                    `json:"uomName,omitempty"`
-	ConversionFactor     string                    `json:"conversionFactor"`
-	QtyReceived          string                    `json:"qtyReceived"`
-	QtyRejected          string                    `json:"qtyRejected"`
-	BaseQty              string                    `json:"baseQty"`
-	UnitCost             string                    `json:"unitCost"`
-	LineValue            string                    `json:"lineValue"`
-	QtyBilled            string                    `json:"qtyBilled"`
-	QtyReturned          string                    `json:"qtyReturned"`
-	QtyInspectedRejected string                    `json:"qtyInspectedRejected"`
-	InspectionStatus     string                    `json:"inspectionStatus"`
-	StockWarehouseID     *string                   `json:"stockWarehouseId"`
-	TaxCodeID            *string                   `json:"taxCodeId"`
-	TaxRatePercent       string                    `json:"taxRatePercent"`
-	DPPNumerator         int                       `json:"dppNumerator"`
-	DPPDenominator       int                       `json:"dppDenominator"`
-	TaxTreatment         *string                   `json:"taxTreatment"`
-	TaxBase              string                    `json:"taxBase"`
-	TaxAmount            string                    `json:"taxAmount"`
-	PriceInclusive       bool                      `json:"priceInclusive"`
-	Notes                *string                   `json:"notes"`
+	ID                   string                      `json:"id"`
+	LineNo               int                         `json:"lineNo"`
+	POLineID             *string                     `json:"poLineId"`
+	ItemID               string                      `json:"itemId"`
+	ItemSku              string                      `json:"itemSku,omitempty"`
+	ItemName             string                      `json:"itemName,omitempty"`
+	HasBatch             bool                        `json:"hasBatch,omitempty"`
+	HasSerial            bool                        `json:"hasSerial,omitempty"`
+	Description          *string                     `json:"description"`
+	UOMID                string                      `json:"uomId"`
+	UOMName              string                      `json:"uomName,omitempty"`
+	ConversionFactor     string                      `json:"conversionFactor"`
+	QtyReceived          string                      `json:"qtyReceived"`
+	QtyRejected          string                      `json:"qtyRejected"`
+	BaseQty              string                      `json:"baseQty"`
+	UnitCost             string                      `json:"unitCost"`
+	LineValue            string                      `json:"lineValue"`
+	QtyBilled            string                      `json:"qtyBilled"`
+	QtyReturned          string                      `json:"qtyReturned"`
+	QtyInspectedRejected string                      `json:"qtyInspectedRejected"`
+	InspectionStatus     string                      `json:"inspectionStatus"`
+	StockWarehouseID     *string                     `json:"stockWarehouseId"`
+	TaxCodeID            *string                     `json:"taxCodeId"`
+	TaxRatePercent       string                      `json:"taxRatePercent"`
+	DPPNumerator         int                         `json:"dppNumerator"`
+	DPPDenominator       int                         `json:"dppDenominator"`
+	TaxTreatment         *string                     `json:"taxTreatment"`
+	TaxBase              string                      `json:"taxBase"`
+	TaxAmount            string                      `json:"taxAmount"`
+	PriceInclusive       bool                        `json:"priceInclusive"`
+	Notes                *string                     `json:"notes"`
 	Allocations          []inventory.StockAllocation `json:"allocations,omitempty"`
 }
 
 type GoodsReceipt struct {
-	ID                     string        `json:"id"`
-	Number                 *string       `json:"number"`
-	BranchID               string        `json:"branchId"`
-	DocDate                string        `json:"docDate"`
-	PostingDate            string        `json:"postingDate"`
-	VendorID               string        `json:"vendorId"`
-	VendorName             string        `json:"vendorName,omitempty"`
-	POID                   *string       `json:"poId"`
-	PONumber               *string       `json:"poNumber,omitempty"`
-	WarehouseID            string        `json:"warehouseId"`
-	WarehouseName          string        `json:"warehouseName,omitempty"`
-	InspectionWarehouseID  *string       `json:"inspectionWarehouseId"`
-	InspectionRequired     bool          `json:"inspectionRequired"`
-	Status                 string        `json:"status"`
-	Version                int           `json:"version"`
-	Notes                  *string       `json:"notes"`
-	CancelReason           *string       `json:"cancelReason"`
-	PeriodID               *string       `json:"periodId"`
-	PrintCount             int           `json:"printCount"`
-	CreatedBy              string        `json:"createdBy"`
-	ApprovedBy             *string       `json:"approvedBy"`
-	PostedBy               *string       `json:"postedBy"`
-	PostedAt               *string       `json:"postedAt"`
-	CancelledAt            *string       `json:"cancelledAt"`
-	CreatedAt              string        `json:"createdAt"`
-	UpdatedAt              string        `json:"updatedAt"`
-	BillStatus             string        `json:"billStatus,omitempty"`
-	Lines                  []GRLine      `json:"lines,omitempty"`
-	Approval               *approvalInfo `json:"approval,omitempty"`
+	ID                    string        `json:"id"`
+	Number                *string       `json:"number"`
+	BranchID              string        `json:"branchId"`
+	DocDate               string        `json:"docDate"`
+	PostingDate           string        `json:"postingDate"`
+	VendorID              string        `json:"vendorId"`
+	VendorName            string        `json:"vendorName,omitempty"`
+	POID                  *string       `json:"poId"`
+	PONumber              *string       `json:"poNumber,omitempty"`
+	WarehouseID           string        `json:"warehouseId"`
+	WarehouseName         string        `json:"warehouseName,omitempty"`
+	InspectionWarehouseID *string       `json:"inspectionWarehouseId"`
+	InspectionRequired    bool          `json:"inspectionRequired"`
+	Status                string        `json:"status"`
+	Version               int           `json:"version"`
+	Notes                 *string       `json:"notes"`
+	CancelReason          *string       `json:"cancelReason"`
+	PeriodID              *string       `json:"periodId"`
+	PrintCount            int           `json:"printCount"`
+	CreatedBy             string        `json:"createdBy"`
+	ApprovedBy            *string       `json:"approvedBy"`
+	PostedBy              *string       `json:"postedBy"`
+	PostedAt              *string       `json:"postedAt"`
+	CancelledAt           *string       `json:"cancelledAt"`
+	CreatedAt             string        `json:"createdAt"`
+	UpdatedAt             string        `json:"updatedAt"`
+	BillStatus            string        `json:"billStatus,omitempty"`
+	Lines                 []GRLine      `json:"lines,omitempty"`
+	Approval              *approvalInfo `json:"approval,omitempty"`
 }
 
 type GRLineInput struct {
@@ -717,6 +717,9 @@ func (s *Service) PostGoodsReceipt(ctx context.Context, actor *auth.Actor, id st
 	if g.Status != "draft" && g.Status != "approved" {
 		return nil, shared.Conflict("Penerimaan tidak dapat diposting pada status saat ini.")
 	}
+	if err := requireApprovalTx(ctx, tx, "goods_receipt", g.BranchID, g.Status, decimal.Zero); err != nil {
+		return nil, err
+	}
 	if deref(g.POID) != "" {
 		var poStatus string
 		var shortClosed bool
@@ -1136,7 +1139,7 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 	return out, nil
 }
 
-func (l *GRLine) BaseQtyDec() decimal.Decimal  { return mustDec(l.BaseQty) }
+func (l *GRLine) BaseQtyDec() decimal.Decimal   { return mustDec(l.BaseQty) }
 func (l *GRLine) LineValueDec() decimal.Decimal { return mustDec(l.LineValue) }
 
 func (s *Service) CancelGoodsReceipt(ctx context.Context, actor *auth.Actor, id string, version int, reason string, meta system.AuditMeta) (*GoodsReceipt, error) {
@@ -1241,6 +1244,16 @@ func (s *Service) CancelGoodsReceipt(ctx context.Context, actor *auth.Actor, id 
 		}
 		if err := reverseBySourceTx(ctx, tx, actor, "goods_receipt", g.ID, today, "Pembatalan penerimaan "+deref(g.Number), meta); err != nil {
 			return nil, err
+		}
+		// Jurnal tolak inspeksi ikut dibalik: nilai yang ditolak sudah dikeluarkan sekali di sana.
+		inspections, err := originalEntriesTx(ctx, tx, `source_type = 'goods_receipt_inspect' AND source_id = $1`, g.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, j := range inspections {
+			if _, err := reverseEntryTx(ctx, tx, actor, j.id, j.sourceType, j.sourceID, reversePurpose(j.purpose), today, "Pembatalan inspeksi "+deref(g.Number), meta); err != nil {
+				return nil, err
+			}
 		}
 		if deref(g.POID) != "" {
 			for _, l := range g.Lines {

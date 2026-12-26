@@ -12,6 +12,18 @@ import { formatDecimal } from "@/lib/decimal";
 
 type Rec = Record<string, unknown> & { id: string };
 
+// API mengirim tiap bagian laporan sebagai larik tersendiri; gabungkan menjadi baris tabel berlabel bagian.
+function sectionRows(data: Record<string, unknown> | null, sections: [string, string][]): Rec[] {
+  return sections.flatMap(([key, section]) => ((data?.[key] ?? []) as Record<string, unknown>[])
+    .map((line, index) => ({ ...line, section, id: `${key}-${line.accountId ?? index}` })));
+}
+
+function Totals({ items }: { items: [string, unknown][] }) {
+  return <dl className="detail-grid" style={{ marginBottom: 12 }}>
+    {items.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="num"><strong>{formatDecimal(String(value ?? "0"))}</strong></dd></div>)}
+  </dl>;
+}
+
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
 }
@@ -45,7 +57,8 @@ export function BalanceSheetScreen({ path }: { path: string }) {
   }, [asOf, compareAsOf, branchId]);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const rows: Rec[] = Array.isArray(data?.rows) ? (data.rows as Rec[]).map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) })) : [];
+  const rows = sectionRows(data, [["assets", "Aset"], ["liabilities", "Liabilitas"], ["equity", "Ekuitas"]]);
+  if (data?.currentYearNetIncome) rows.push({ id: "laba", section: "Ekuitas", accountName: "Laba tahun berjalan", amount: data.currentYearNetIncome });
 
   return <>
     <PageHeader title={screen.title}>
@@ -71,13 +84,15 @@ export function BalanceSheetScreen({ path }: { path: string }) {
     )}
     {!data ? <EmptyState icon={CircleAlert} title="Memuat neraca…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data neraca" />
-        : <DataTable rows={rows} title="Neraca" columns={[
-          { key: "code", label: "Kode", render: (r) => String(r.code ?? r.accountCode ?? "—") },
-          { key: "name", label: "Akun / kelompok", render: (r) => String(r.name ?? r.accountName ?? "—") },
-          { key: "rootType", label: "Kategori", render: (r) => String(r.rootType ?? "—") },
-          { key: "balance", label: "Saldo", numeric: true, render: (r) => formatDecimal(String(r.balance ?? "0")) },
-          ...(compareAsOf ? [{ key: "compareBalance", label: "Pembanding", numeric: true, render: (r: Rec) => formatDecimal(String(r.compareBalance ?? "0")) }] : []),
-        ]} />}
+        : <><Totals items={[["Total aset", data.totalAssets], ["Total liabilitas", data.totalLiabilities], ["Total ekuitas", data.totalEquity], ["Liabilitas + ekuitas", data.totalLiabilitiesAndEquity],
+          ...(compareAsOf ? [["Total aset pembanding", data.compareTotalAssets], ["Total liabilitas pembanding", data.compareTotalLiabilities], ["Total ekuitas pembanding", data.compareTotalEquity]] as [string, unknown][] : [])]} />
+        <DataTable rows={rows} title="Neraca" columns={[
+          { key: "section", label: "Kategori", render: (r) => String(r.section) },
+          { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
+          { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },
+          { key: "amount", label: "Saldo", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
+          ...(compareAsOf ? [{ key: "compareAmount", label: "Pembanding", numeric: true, render: (r: Rec) => r.compareAmount ? formatDecimal(String(r.compareAmount)) : "—" }] : []),
+        ]} /></>}
   </>;
 }
 
@@ -106,7 +121,7 @@ export function IncomeStatementScreen({ path }: { path: string }) {
   }, [from, to, compareFrom, compareTo, branchId]);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const rows: Rec[] = Array.isArray(data?.rows) ? (data.rows as Rec[]).map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) })) : [];
+  const rows = sectionRows(data, [["revenue", "Pendapatan"], ["expense", "Beban"]]);
 
   return <>
     <PageHeader title={screen.title}>
@@ -127,18 +142,17 @@ export function IncomeStatementScreen({ path }: { path: string }) {
         </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {data?.netIncome !== undefined && (
-      <p style={{ marginBottom: 12 }}>Laba bersih: <strong className="num">{formatDecimal(String(data.netIncome ?? "0"))}</strong></p>
-    )}
     {!data ? <EmptyState icon={CircleAlert} title="Memuat laba rugi…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data laba rugi" />
-        : <DataTable rows={rows} title="Laba rugi" columns={[
-          { key: "code", label: "Kode", render: (r) => String(r.code ?? r.accountCode ?? "—") },
-          { key: "name", label: "Akun", render: (r) => String(r.name ?? r.accountName ?? "—") },
-          { key: "rootType", label: "Kategori", render: (r) => r.rootType === "revenue" ? "Pendapatan" : r.rootType === "expense" ? "Beban" : String(r.rootType ?? "—") },
-          { key: "amount", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.amount ?? r.balance ?? "0")) },
-          ...(compareFrom || compareTo ? [{ key: "compareAmount", label: "Pembanding", numeric: true, render: (r: Rec) => formatDecimal(String(r.compareAmount ?? r.compareBalance ?? "0")) }] : []),
-        ]} />}
+        : <><Totals items={[["Total pendapatan", data.totalRevenue], ["Total beban", data.totalExpense], ["Laba bersih", data.netIncome],
+          ...(compareFrom && compareTo ? [["Pendapatan pembanding", data.compareTotalRevenue], ["Beban pembanding", data.compareTotalExpense], ["Laba bersih pembanding", data.compareNetIncome]] as [string, unknown][] : [])]} />
+        <DataTable rows={rows} title="Laba rugi" columns={[
+          { key: "section", label: "Kategori", render: (r) => String(r.section) },
+          { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
+          { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },
+          { key: "amount", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
+          ...(compareFrom && compareTo ? [{ key: "compareAmount", label: "Pembanding", numeric: true, render: (r: Rec) => r.compareAmount ? formatDecimal(String(r.compareAmount)) : "—" }] : []),
+        ]} /></>}
   </>;
 }
 
@@ -163,7 +177,7 @@ export function CashFlowScreen({ path }: { path: string }) {
   }, [from, to, branchId]);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const rows: Rec[] = Array.isArray(data?.rows) ? (data.rows as Rec[]).map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) })) : [];
+  const rows = sectionRows(data, [["operating", "Operasi"], ["investing", "Investasi"], ["financing", "Pendanaan"], ["unclassified", "Belum dikategorikan"]]);
 
   return <>
     <PageHeader title={screen.title}>
@@ -197,8 +211,9 @@ export function CashFlowScreen({ path }: { path: string }) {
     {!data ? <EmptyState icon={CircleAlert} title="Memuat arus kas…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data arus kas" />
         : <DataTable rows={rows} title="Arus kas" columns={[
-          { key: "category", label: "Aktivitas", render: (r) => r.category === "operating" ? "Operasi" : r.category === "investing" ? "Investasi" : r.category === "financing" ? "Pendanaan" : String(r.category ?? "—") },
-          { key: "name", label: "Akun / uraian", render: (r) => String(r.name ?? r.accountName ?? "—") },
+          { key: "section", label: "Aktivitas", render: (r) => String(r.section) },
+          { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
+          { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },
           { key: "amount", label: "Arus kas", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
         ]} />}
   </>;

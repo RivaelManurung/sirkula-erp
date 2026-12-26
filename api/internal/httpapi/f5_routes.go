@@ -1433,7 +1433,7 @@ func (s *Server) registerF5Routes(prot *gin.RouterGroup) {
 	})
 	prot.POST("/email/send-document", func(c *gin.Context) {
 		actor := currentActor(c)
-		if !requireAnyPerm(c, actor, "documents:view", "invoices_payments:view", "sales_orders:view", "purchase_orders:view") {
+		if !requireAnyPerm(c, actor, "documents:view", "invoices_payments:view", "sales_orders:view", "purchase_orders:view", "deliveries:view") {
 			return
 		}
 		var in f5comm.SendDocumentEmailInput

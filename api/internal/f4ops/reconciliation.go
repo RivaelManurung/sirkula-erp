@@ -146,23 +146,23 @@ type UnmatchStatementLineInput struct {
 
 // BankReconciliationReport summarizes book vs bank statement balances and differences.
 type BankReconciliationReport struct {
-	StatementID       string              `json:"statementId"`
-	BankAccountID     string              `json:"bankAccountId"`
-	BankAccountName   string              `json:"bankAccountName"`
-	BranchID          string              `json:"branchId"`
-	PeriodStart       string              `json:"periodStart"`
-	PeriodEnd         string              `json:"periodEnd"`
-	Status            string              `json:"status"`
-	OpeningBalance    string              `json:"openingBalance"`
-	ClosingBalance    string              `json:"closingBalance"`
-	BookBalance       string              `json:"bookBalance"`
-	MatchedTotal      string              `json:"matchedTotal"`
-	UnmatchedLines    []BankStatementLine `json:"unmatchedLines"`
-	UnmatchedTotal    string              `json:"unmatchedTotal"`
-	Difference        string              `json:"difference"`
-	IsBalanced        bool                `json:"isBalanced"`
-	FinalizeReason    *string             `json:"finalizeReason"`
-	GeneratedAt       time.Time           `json:"generatedAt"`
+	StatementID     string              `json:"statementId"`
+	BankAccountID   string              `json:"bankAccountId"`
+	BankAccountName string              `json:"bankAccountName"`
+	BranchID        string              `json:"branchId"`
+	PeriodStart     string              `json:"periodStart"`
+	PeriodEnd       string              `json:"periodEnd"`
+	Status          string              `json:"status"`
+	OpeningBalance  string              `json:"openingBalance"`
+	ClosingBalance  string              `json:"closingBalance"`
+	BookBalance     string              `json:"bookBalance"`
+	MatchedTotal    string              `json:"matchedTotal"`
+	UnmatchedLines  []BankStatementLine `json:"unmatchedLines"`
+	UnmatchedTotal  string              `json:"unmatchedTotal"`
+	Difference      string              `json:"difference"`
+	IsBalanced      bool                `json:"isBalanced"`
+	FinalizeReason  *string             `json:"finalizeReason"`
+	GeneratedAt     time.Time           `json:"generatedAt"`
 }
 
 func computeContentHash(in BankStatementInput) string {

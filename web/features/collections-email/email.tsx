@@ -5,12 +5,16 @@ import { Mail, Send, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
-import { api, ApiError, has } from "@/lib/api";
+import { api, apiAll, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { emailOutboxStatusLabels } from "@/lib/f5";
+import { documentKinds, documentOptions } from "@/lib/document-options";
 
 type Rec = Record<string, unknown> & { id: string };
+
+// Jenis dokumen yang bisa dilampirkan API ke email.
+const sendable = ["sales_invoice", "sales_order", "quotation", "delivery_note", "purchase_order", "vendor_bill"];
 
 export function EmailSettingsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -26,7 +30,7 @@ export function EmailSettingsScreen({ path }: { path: string }) {
     useTls: true,
   });
   const [outbox, setOutbox] = useState<Rec[]>([]);
-  const [showSendDoc, setShowSendDoc] = useState(false);
+  const [sendOptions, setSendOptions] = useState<{ value: string; label: string }[] | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
@@ -47,7 +51,7 @@ export function EmailSettingsScreen({ path }: { path: string }) {
         });
       })
       .catch((e: unknown) => setProblem(e instanceof ApiError ? e.message : "Gagal memuat pengaturan email."));
-    api<{ data: Rec[] }>("/email/outbox")
+    apiAll<Rec>("/email/outbox")
       .then((r) => setOutbox(r.data ?? []))
       .catch(() => undefined);
   }, [revision]);
@@ -83,7 +87,7 @@ export function EmailSettingsScreen({ path }: { path: string }) {
 
   return <>
     <PageHeader title={screen.title}>
-      <button type="button" className="button" onClick={() => setShowSendDoc(true)}>
+      <button type="button" className="button" onClick={() => void documentOptions(sendable).then(setSendOptions)}>
         <Send size={14} /> Kirim Dokumen via Email
       </button>
     </PageHeader>
@@ -132,9 +136,9 @@ export function EmailSettingsScreen({ path }: { path: string }) {
       {outbox.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada email keluar" description="Riwayat pengiriman notifikasi dan dokumen via email tampil di sini." /> : (
         <DataTable rows={outbox} title="Riwayat email keluar" columns={[
           { key: "createdAt", label: "Waktu", render: (r) => String(r.createdAt ?? "—") },
-          { key: "to", label: "Tujuan", render: (r) => Array.isArray(r.to) ? r.to.join(", ") : String(r.to ?? "—") },
+          { key: "recipients", label: "Tujuan", render: (r) => Array.isArray(r.recipients) && r.recipients.length ? r.recipients.join(", ") : "—" },
           { key: "subject", label: "Subjek", render: (r) => String(r.subject ?? "—") },
-          { key: "entity", label: "Dokumen", render: (r) => String(r.entity ?? "—") },
+          { key: "entity", label: "Dokumen", render: (r) => documentKinds.find((kind) => kind.entity === r.entity)?.label ?? "—" },
           { key: "status", label: "Status", render: (r) => {
             const st = emailOutboxStatusLabels[String(r.status ?? "queued")] ?? { label: String(r.status ?? "queued") };
             return <Status tone={st.tone}>{st.label}</Status>;
@@ -143,42 +147,30 @@ export function EmailSettingsScreen({ path }: { path: string }) {
       )}
     </section>
 
-    {showSendDoc && (
+    {sendOptions && (
       <DocumentForm
         title="Kirim Dokumen via Email"
         submitLabel="Kirim"
         fields={[
-          {
-            name: "entity",
-            label: "Jenis dokumen",
-            kind: "select",
-            required: true,
-            value: "sales_invoice",
-            options: [
-              { value: "sales_invoice", label: "Faktur Penjualan" },
-              { value: "sales_order", label: "Pesanan Penjualan" },
-              { value: "quotation", label: "Penawaran" },
-              { value: "purchase_order", label: "Pesanan Pembelian" },
-            ],
-          },
-          { name: "entityId", label: "Referensi dokumen", required: true, value: "" },
+          { name: "document", label: "Dokumen", kind: "select", required: true, options: sendOptions },
           { name: "to", label: "Alamat email tujuan (pisah koma)", required: true, value: "" },
           { name: "subject", label: "Subjek", required: true, value: "Dokumen dari Sirkula ERP" },
           { name: "body", label: "Pesan", kind: "textarea", value: "Terlampir dokumen transaksi untuk ditinjau." },
         ]}
-        onClose={() => setShowSendDoc(false)}
+        onClose={() => setSendOptions(null)}
         onSave={async (v) => {
+          const [entity, entityId] = String(v.document).split(":");
           await api("/email/send-document", {
             method: "POST",
             body: JSON.stringify({
-              entity: v.entity,
-              entityId: v.entityId,
+              entity,
+              entityId,
               to: String(v.to ?? "").split(",").map((s) => s.trim()).filter(Boolean),
               subject: v.subject,
               body: v.body,
             }),
           });
-          setShowSendDoc(false);
+          setSendOptions(null);
           setNotice("Permintaan kirim dokumen dicatat di kotak keluar email.");
           setRevision((x) => x + 1);
         }}

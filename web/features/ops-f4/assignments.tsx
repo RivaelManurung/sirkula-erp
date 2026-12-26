@@ -10,6 +10,7 @@ import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { assignmentStatusLabels } from "@/lib/f4";
+import { documentKinds, documentOptions, type DocumentOption } from "@/lib/document-options";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { value: string; label: string };
@@ -29,15 +30,13 @@ export function AssignmentsScreen({ path }: { path: string }) {
   const [creating, setCreating] = useState(false);
   const [editTarget, setEditTarget] = useState<Rec | null>(null);
   const [users, setUsers] = useState<Option[]>([]);
-  const [branches, setBranches] = useState<Option[]>([]);
+  const [documents, setDocuments] = useState<DocumentOption[]>([]);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    api<{ data: { id: string; name: string }[] }>("/branches").then((r) => {
-      setBranches((r.data ?? []).map((b) => ({ value: b.id, label: b.name })));
-    }).catch(() => undefined);
+    void documentOptions().then(setDocuments);
     api<{ data: { id: string; name: string; email: string }[] }>("/users").then((r) => {
       setUsers((r.data ?? []).map((u) => ({ value: u.id, label: u.name || u.email })));
     }).catch(() => undefined);
@@ -74,9 +73,9 @@ export function AssignmentsScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat tugas…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada tugas" description="Dokumen yang ditugaskan ke Anda akan muncul di sini." />
         : <DataTable rows={rows} title="Daftar penugasan dokumen" columns={[
-          { key: "entity", label: "Jenis dokumen", render: (r) => txt(r, "entity") },
-          { key: "entityId", label: "ID dokumen", render: (r) => txt(r, "entityId") },
-          { key: "assigneeName", label: "Penerima", render: (r) => txt(r, "assigneeName", txt(r, "assigneeId")) },
+          { key: "entity", label: "Dokumen", render: (r) => documents.find((d) => d.value === `${r.entity}:${r.entityId}`)?.label
+            ?? documentKinds.find((kind) => kind.entity === r.entity)?.label ?? "Dokumen lain" },
+          { key: "assigneeName", label: "Penerima", render: (r) => txt(r, "assigneeName") },
           { key: "dueDate", label: "Tenggat", render: (r) => txt(r, "dueDate") },
           { key: "notes", label: "Catatan", render: (r) => txt(r, "notes") },
           { key: "status", label: "Status", render: (r) => {
@@ -93,16 +92,17 @@ export function AssignmentsScreen({ path }: { path: string }) {
         title="Tugaskan dokumen"
         submitLabel="Simpan"
         fields={[
-          { name: "entity", label: "Jenis dokumen (mis. sales_order)", required: true },
-          { name: "entityId", label: "ID dokumen", required: true },
-          { name: "branchId", label: "Cabang", kind: "select", options: branches, required: true },
+          { name: "document", label: "Dokumen", kind: "select", options: documents, required: true },
           { name: "assigneeId", label: "Ditugaskan kepada", kind: "select", options: users, required: true },
           { name: "dueDate", label: "Tenggat", kind: "date" },
           { name: "notes", label: "Catatan", kind: "textarea" },
         ]}
         onClose={() => setCreating(false)}
         onSave={async (v) => {
-          await api("/assignments", { method: "POST", body: JSON.stringify(v) });
+          const { document, ...values } = v;
+          const [entity, entityId] = String(document).split(":");
+          const branchId = documents.find((d) => d.value === document)?.branchId || user.branches[0]?.id;
+          await api("/assignments", { method: "POST", body: JSON.stringify({ ...values, entity, entityId, branchId }) });
           setCreating(false);
           setNotice("Tugas berhasil dibuat.");
           setRevision((x) => x + 1);

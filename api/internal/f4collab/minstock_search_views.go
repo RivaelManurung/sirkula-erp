@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
+	"sirkula/api/internal/auth"
+	"sirkula/api/internal/platform"
 	"sirkula/api/internal/shared"
 )
 
@@ -224,7 +226,11 @@ type RelatedEntriesResult struct {
 }
 
 // SearchRelatedEntries searches document numbers, batch numbers, and serial numbers within allowed branches.
-func (s *Service) SearchRelatedEntries(ctx context.Context, branchIDs []string, q string) (*RelatedEntriesResult, error) {
+func (s *Service) SearchRelatedEntries(ctx context.Context, actor *auth.Actor, q string) (*RelatedEntriesResult, error) {
+	if err := auth.Authorize(actor, "", ""); err != nil {
+		return nil, err
+	}
+	branchIDs := actor.BranchIDs
 	q = strings.TrimSpace(q)
 	res := &RelatedEntriesResult{
 		Query:       q,
@@ -240,22 +246,32 @@ func (s *Service) SearchRelatedEntries(ctx context.Context, branchIDs []string, 
 	// Search across document tables.
 	docQueries := []struct {
 		entity string
+		perm   string
+		owned  bool
 		query  string
 	}{
-		{"purchase_order", `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM purchase_order WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
-		{"goods_receipt", `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM goods_receipt WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
-		{"vendor_bill", `SELECT id, COALESCE(number, vendor_bill_no), branch_id, doc_date::text, status FROM vendor_bill WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR vendor_bill_no ILIKE $2 OR id = $3) LIMIT 20`},
-		{"sales_order", `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM sales_order WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
-		{"delivery_note", `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM delivery_note WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
-		{"sales_invoice", `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM sales_invoice WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
-		{"stock_transfer", `SELECT id, COALESCE(number, id), from_branch_id, posting_date::text, status FROM stock_transfer WHERE (from_branch_id = ANY($1::text[]) OR to_branch_id = ANY($1::text[])) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
-		{"expense_claim", `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM expense_claim WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
-		{"payment_batch", `SELECT id, COALESCE(number, id), branch_id, payment_date::text, status FROM payment_batch WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
+		{"purchase_order", "purchase_orders:view", false, `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM purchase_order WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
+		{"goods_receipt", "goods_receipts:view", false, `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM goods_receipt WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
+		{"vendor_bill", "invoices_payments:view", false, `SELECT id, COALESCE(number, vendor_bill_no), branch_id, doc_date::text, status FROM vendor_bill WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR vendor_bill_no ILIKE $2 OR id = $3) LIMIT 20`},
+		{"sales_order", "sales_orders:view", true, `SELECT id, COALESCE(doc_number, id), branch_id, doc_date::text, status FROM sales_order WHERE branch_id = ANY($1::text[]) AND (doc_number ILIKE $2 OR id = $3) LIMIT 20`},
+		{"delivery_note", "deliveries:view", true, `SELECT id, COALESCE(doc_number, id), branch_id, doc_date::text, status FROM delivery_note WHERE branch_id = ANY($1::text[]) AND (doc_number ILIKE $2 OR id = $3) LIMIT 20`},
+		{"sales_invoice", "invoices_payments:view", true, `SELECT id, COALESCE(doc_number, id), branch_id, doc_date::text, status FROM sales_invoice WHERE branch_id = ANY($1::text[]) AND (doc_number ILIKE $2 OR id = $3) LIMIT 20`},
+		{"stock_transfer", "inventory:view", false, `SELECT id, COALESCE(number, id), branch_id, posting_date::text, status FROM stock_transfer WHERE (branch_id = ANY($1::text[]) OR to_branch_id = ANY($1::text[])) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
+		{"expense_claim", "invoices_payments:view", false, `SELECT id, COALESCE(number, id), branch_id, doc_date::text, status FROM expense_claim WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
+		{"payment_batch", "invoices_payments:view", false, `SELECT id, COALESCE(number, id), branch_id, payment_date::text, status FROM payment_batch WHERE branch_id = ANY($1::text[]) AND (number ILIKE $2 OR id = $3) LIMIT 20`},
 	}
 
 	sourceIDs := map[string]bool{}
 	for _, dq := range docQueries {
-		rows, err := s.pool.Query(ctx, dq.query, branchIDs, pattern, q)
+		if !actor.HasPermission(dq.perm) {
+			continue
+		}
+		query, args := dq.query, []any{branchIDs, pattern, q}
+		if dq.owned && platform.IsOwnerScoped(actor) {
+			query = strings.Replace(query, " LIMIT 20", " AND owner_id = $4 LIMIT 20", 1)
+			args = append(args, actor.ID)
+		}
+		rows, err := s.pool.Query(ctx, query, args...)
 		if err != nil {
 			continue
 		}
@@ -276,15 +292,19 @@ func (s *Service) SearchRelatedEntries(ctx context.Context, branchIDs []string, 
 	for id := range sourceIDs {
 		idSlice = append(idSlice, id)
 	}
+	// Journals need accounting:view, payroll journals hr_payroll:view; every line
+	// of a shown journal must be in the actor's branches.
 	jRows, err := s.pool.Query(ctx, `
-		SELECT id, COALESCE(number, id), branch_id, posting_date::text,
-		       COALESCE(source_type, ''), COALESCE(source_id, ''), status, COALESCE(memo, '')
-		FROM journal_entry
-		WHERE branch_id = ANY($1::text[])
-		  AND (number ILIKE $2 OR id = $3 OR (cardinality($4::text[]) > 0 AND source_id = ANY($4::text[])))
-		ORDER BY posting_date DESC, id DESC
+		SELECT je.id, je.number, (SELECT min(l.branch_id) FROM journal_line l WHERE l.entry_id = je.id),
+		       je.posting_date::text, je.source_type, je.source_id, 'posted', COALESCE(je.memo, '')
+		FROM journal_entry je
+		WHERE EXISTS (SELECT 1 FROM journal_line l WHERE l.entry_id = je.id)
+		  AND NOT EXISTS (SELECT 1 FROM journal_line l WHERE l.entry_id = je.id AND NOT (l.branch_id = ANY($1::text[])))
+		  AND CASE WHEN je.source_type LIKE 'payroll%' THEN $5::boolean ELSE $6::boolean END
+		  AND (je.number ILIKE $2 OR je.id = $3 OR (cardinality($4::text[]) > 0 AND je.source_id = ANY($4::text[])))
+		ORDER BY je.posting_date DESC, je.id DESC
 		LIMIT 50
-	`, branchIDs, pattern, q, idSlice)
+	`, branchIDs, pattern, q, idSlice, actor.HasPermission("hr_payroll:view"), actor.HasPermission("accounting:view"))
 	if err == nil {
 		for jRows.Next() {
 			var j RelatedJournal
@@ -293,6 +313,10 @@ func (s *Service) SearchRelatedEntries(ctx context.Context, branchIDs []string, 
 			}
 		}
 		jRows.Close()
+	}
+
+	if !actor.HasPermission("inventory:view") {
+		return res, nil
 	}
 
 	// Search stock_ledger by source_id, batch_no, or serial_no.
@@ -556,14 +580,14 @@ type StagingChecklistItem struct {
 
 // StagingStatus reports environment info, latest backup, key row counts, and rebuild guidance (ADM-27).
 type StagingStatus struct {
-	Env              string                 `json:"env"`
-	IsStaging        bool                   `json:"isStaging"`
-	BackupCount      int                    `json:"backupCount"`
-	LatestBackup     *StagingBackupInfo     `json:"latestBackup"`
-	RowCounts        map[string]int64       `json:"rowCounts"`
-	Checklist        []StagingChecklistItem `json:"checklist"`
-	RebuildGuidance  []string               `json:"rebuildGuidance"`
-	AllowDirectWipe  bool                   `json:"allowDirectWipe"`
+	Env             string                 `json:"env"`
+	IsStaging       bool                   `json:"isStaging"`
+	BackupCount     int                    `json:"backupCount"`
+	LatestBackup    *StagingBackupInfo     `json:"latestBackup"`
+	RowCounts       map[string]int64       `json:"rowCounts"`
+	Checklist       []StagingChecklistItem `json:"checklist"`
+	RebuildGuidance []string               `json:"rebuildGuidance"`
+	AllowDirectWipe bool                   `json:"allowDirectWipe"`
 }
 
 // GetStagingStatus returns staging/environment status and rebuild-DB guidance (no delete button).

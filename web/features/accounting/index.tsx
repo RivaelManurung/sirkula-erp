@@ -1,18 +1,92 @@
 "use client";
 
 import { Download, Printer } from "lucide-react";
-import { api, has } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { api, apiAll, has } from "@/lib/api";
+import { formatDecimal, sumDecimals, isZeroDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { choices, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
 import { ResourceList, str, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
+import { DataTable } from "@/components/table";
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path)!;
 }
 
 const journalStatuses = { draft: "Draft", posted: "Terposting", reversed: "Dibalik", cancelled: "Dibatalkan" };
+const lineKinds: Record<string, string> = { receivable: "Piutang", payable: "Utang", advance: "Uang muka", gl: "Buku besar" };
+
+type Line = Record<string, string | number | null | undefined> & { id?: string };
+
+function LineTable({ lines, opening }: { lines: unknown; opening?: boolean }) {
+  if (!Array.isArray(lines) || !lines.length) return <>—</>;
+  const rows = (lines as Line[]).map((line, index) => ({ ...line, id: String(index) })) as (Line & { id: string })[];
+  const text = (value: Line[string]) => value ? String(value) : "—";
+  const money = (value: Line[string]) => formatDecimal(String(value || "0.00"));
+  return <DataTable title="Baris" rows={rows} columns={[
+    ...(opening ? [{ key: "kind", label: "Jenis", render: (l: Line) => lineKinds[String(l.kind)] ?? "—" }] : []),
+    { key: "accountCode", label: "Akun", render: (l: Line) => [l.accountCode, l.accountName].filter(Boolean).join(" — ") || "—" },
+    ...(opening ? [
+      { key: "partyName", label: "Kontak", render: (l: Line) => text(l.partyName) },
+      { key: "refNumber", label: "No. referensi", render: (l: Line) => text(l.refNumber) },
+      { key: "dueDate", label: "Jatuh tempo", render: (l: Line) => text(l.dueDate) },
+    ] : [{ key: "branchCode", label: "Cabang", render: (l: Line) => text(l.branchCode) }]),
+    { key: "debit", label: "Debit", numeric: true, render: (l: Line) => money(l.debit) },
+    { key: "credit", label: "Kredit", numeric: true, render: (l: Line) => money(l.credit) },
+    { key: "memo", label: "Keterangan", render: (l: Line) => text(l.memo) },
+  ]} />;
+}
+
+async function accountOptions() {
+  const { data } = await apiAll<Row>("/accounts?isGroup=false&active=true");
+  return data.map((item) => ({ value: item.id, label: `${str(item, "code")} — ${str(item, "name")}` }));
+}
+
+// Daftar jurnal tidak membawa baris, jadi total debit dihitung dari rincian tiap jurnal di halaman ini.
+function withTotals(rows: Row[]) {
+  return Promise.all(rows.map(async (row) => {
+    try {
+      const { data } = await api<{ data: { lines?: { debit: string }[] } }>(idPath("/journals", row));
+      return { ...row, totalDebit: sumDecimals((data.lines ?? []).map((line) => line.debit)) };
+    } catch {
+      return row;
+    }
+  }));
+}
+
+const targetSources: Record<string, string[]> = {
+  sales_invoice: ["/sales-invoices"],
+  vendor_bill: ["/vendor-bills"],
+  customer_receipt: ["/customer-receipts"],
+  credit_note: ["/credit-notes"],
+  advance: ["/customer-receipts", "/payments"],
+};
+
+// API mengirim entri buku pembantu; sisa tagihan adalah jumlah semua entri pada dokumen yang sama.
+async function outstandingItems(entries: Row[]) {
+  const groups = new Map<string, Row[]>();
+  for (const entry of entries) {
+    const key = [entry.kind, entry.targetType, entry.targetId, entry.partyId].join("|");
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  const paths = [...new Set(entries.flatMap((entry) => targetSources[str(entry, "targetType")] ?? []))];
+  const numbers = new Map<string, string>();
+  await Promise.all(paths.map(async (path) => {
+    try {
+      const { data } = await apiAll<Row>(path);
+      for (const doc of data) if (doc.number) numbers.set(doc.id, str(doc, "number"));
+    } catch {
+      // Tanpa hak baca dokumen, kolomnya menampilkan jenis dokumen saja.
+    }
+  }));
+  return [...groups].flatMap(([key, list]) => {
+    const outstandingAmount = sumDecimals(list.map((entry) => str(entry, "amount")));
+    if (isZeroDecimal(outstandingAmount)) return [];
+    const source = list.find((entry) => entry.dueDate) ?? list[list.length - 1];
+    const number = numbers.get(str(source, "targetId")) ?? (source.targetType === "finance_opening_line" ? "Saldo awal" : undefined);
+    return [{ ...source, id: key, docNumber: number, outstandingAmount }];
+  });
+}
 
 export function JournalsScreen() {
   const user = useSession();
@@ -27,18 +101,23 @@ export function JournalsScreen() {
     detailEndpoint: (r) => idPath("/journals", r),
     columns: [
       ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", memo: "Keterangan" }),
-      { key: "totalDebit", label: "Total debit", numeric: true, render: (r: Row) => formatDecimal(str(r, "totalDebit") || "0.00") },
+      { key: "totalDebit", label: "Total debit", numeric: true, render: (r: Row) => str(r, "totalDebit") ? formatDecimal(str(r, "totalDebit")) : "—" },
       statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["reversed", "cancelled"]),
     ],
-    details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", status: "Status", memo: "Keterangan", lines: "Baris jurnal" }),
+    enrich: withTotals,
+    details: [
+      ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting" }),
+      statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["reversed", "cancelled"]),
+      ...pairs({ memo: "Keterangan" }),
+      { key: "lines", label: "Baris jurnal", render: (r: Row) => <LineTable lines={r.lines} /> },
+    ],
     filters: [
       q("Cari nomor atau keterangan"),
       { key: "branchId", label: "Semua cabang", options: options(user.branches) },
       { key: "status", label: "Semua status", options: choices(journalStatuses) },
     ],
     create: canCreate ? async () => {
-      const { data } = await api<{ data: Row[] | null }>("/accounts?isGroup=false&active=true");
-      const accountOptions = (data ?? []).map((item) => ({ value: item.id, label: `${str(item, "code")} — ${str(item, "name")}` }));
+      const accounts = await accountOptions();
       return {
         title: "Buat draft jurnal umum",
         path: "/journals",
@@ -46,8 +125,8 @@ export function JournalsScreen() {
         fields: [
           field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
           field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-          field("debitAccountId", "Akun debit", { kind: "select", required: true, options: accountOptions }),
-          field("creditAccountId", "Akun kredit", { kind: "select", required: true, options: accountOptions }),
+          field("debitAccountId", "Akun debit", { kind: "select", required: true, options: accounts }),
+          field("creditAccountId", "Akun kredit", { kind: "select", required: true, options: accounts }),
           field("amount", "Nominal", { kind: "decimal", required: true }),
           field("memo", "Keterangan", { kind: "textarea" }),
         ],
@@ -70,7 +149,7 @@ export function JournalsScreen() {
         list.push({
           label: "Posting",
           edit: () => ({
-            title: `Posting jurnal ${str(row, "number") || row.id}`,
+            title: `Posting jurnal ${str(row, "number") || "draft"}`,
             description: "Jurnal akan masuk buku besar dan tidak bisa diubah langsung.",
             label: "Posting",
             path: `${idPath("/journals", row)}/post`,
@@ -82,7 +161,7 @@ export function JournalsScreen() {
         list.push({
           label: "Balik jurnal",
           edit: () => ({
-            title: `Balik jurnal ${str(row, "number") || row.id}`,
+            title: `Balik jurnal ${str(row, "number") || "draft"}`,
             description: "Jurnal pembalik akan dibuat dan diposting. Setiap jurnal hanya dapat dibalik sekali.",
             label: "Buat jurnal balik",
             path: `${idPath("/journals", row)}/reverse`,
@@ -106,16 +185,15 @@ export function JournalTemplatesScreen() {
     columns: pairs({ code: "Kode", name: "Nama", memo: "Keterangan" }),
     filters: [q("Cari kode atau nama")],
     create: canCreate ? async () => {
-      const { data } = await api<{ data: Row[] | null }>("/accounts?isGroup=false&active=true");
-      const accountOptions = (data ?? []).map((item) => ({ value: item.id, label: `${str(item, "code")} — ${str(item, "name")}` }));
+      const accounts = await accountOptions();
       return {
         title: "Tambah template jurnal",
         path: "/journal-templates",
         fields: [
           field("code", "Kode", { required: true }),
           field("name", "Nama", { required: true }),
-          field("debitAccountId", "Akun debit default", { kind: "select", required: true, options: accountOptions }),
-          field("creditAccountId", "Akun kredit default", { kind: "select", required: true, options: accountOptions }),
+          field("debitAccountId", "Akun debit default", { kind: "select", required: true, options: accounts }),
+          field("creditAccountId", "Akun kredit default", { kind: "select", required: true, options: accounts }),
           field("memo", "Keterangan", { kind: "textarea" }),
         ],
         mapValues: (v) => ({
@@ -131,14 +209,25 @@ export function JournalTemplatesScreen() {
     } : undefined,
     actions: (row) => canCreate ? [{
       label: "Buat draft dari template",
-      edit: () => ({
-        title: `Buat draft — ${str(row, "name")}`,
-        path: `${idPath("/journal-templates", row)}/create-draft`,
-        fields: [
-          field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
-          field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-        ],
-      }),
+      edit: () => {
+        // Urutan `amounts` mengikuti urutan baris template.
+        const lines = (row.lines ?? []) as { side: string; accountCode?: string; accountName?: string }[];
+        return {
+          title: `Buat draft — ${str(row, "name")}`,
+          path: `${idPath("/journal-templates", row)}/create-draft`,
+          description: "Isi nominal setiap baris. Total debit dan kredit harus sama saat jurnal diposting.",
+          fields: [
+            field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
+            field("postingDate", "Tanggal posting", { kind: "date", required: true }),
+            ...lines.map((line, index) => field(`amount${index}`, `${line.side === "debit" ? "Debit" : "Kredit"} — ${line.accountCode ?? ""} ${line.accountName ?? ""}`.trim(), { kind: "decimal", required: true })),
+          ],
+          mapValues: (v) => ({
+            branchId: v.branchId,
+            postingDate: v.postingDate,
+            amounts: lines.map((_, index) => v[`amount${index}`]),
+          }),
+        };
+      },
     }] : [],
   }} />;
 }
@@ -156,7 +245,12 @@ export function FinanceOpeningsScreen() {
       ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", notes: "Catatan" }),
       statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", status: "Status", notes: "Catatan", lines: "Baris saldo awal" }),
+    details: [
+      ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting" }),
+      statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["cancelled"]),
+      ...pairs({ notes: "Catatan" }),
+      { key: "lines", label: "Baris saldo awal", render: (r: Row) => <LineTable lines={r.lines} opening /> },
+    ],
     filters: [{ key: "branchId", label: "Semua cabang", options: options(user.branches) }],
     actions: (row) => {
       const status = str(row, "status");
@@ -166,7 +260,7 @@ export function FinanceOpeningsScreen() {
         list.push({
           label: "Posting",
           edit: () => ({
-            title: `Posting ${str(row, "number") || row.id}`,
+            title: `Posting ${str(row, "number") || "draft"}`,
             path: `${idPath("/finance-openings", row)}/post`,
             idempotent: true, versioned: true, extra: { version }, fields: [],
           }),
@@ -176,7 +270,7 @@ export function FinanceOpeningsScreen() {
         list.push({
           label: "Batalkan",
           edit: () => ({
-            title: `Batalkan ${str(row, "number") || row.id}`,
+            title: `Batalkan ${str(row, "number") || "draft"}`,
             path: `${idPath("/finance-openings", row)}/cancel`,
             idempotent: true, versioned: true, extra: { version }, fields: [reason(true)],
           }),
@@ -194,15 +288,16 @@ export function OpenItemsScreen() {
   return <ResourceList screen={screen} config={{
     endpoint: "/open-items",
     item: "Open item",
+    enrich: outstandingItems,
     columns: [
       ...pairs({ docNumber: "Dokumen", partyName: "Kontak", dueDate: "Jatuh tempo" }),
       { key: "kind", label: "Jenis", render: (r: Row) => kinds[str(r, "kind") as keyof typeof kinds] ?? str(r, "kind") },
-      { key: "outstandingAmount", label: "Sisa tagihan", numeric: true, render: (r: Row) => formatDecimal(str(r, "outstandingAmount") || "0.00") },
+      { key: "outstandingAmount", label: "Sisa", numeric: true, render: (r: Row) => formatDecimal(str(r, "outstandingAmount") || "0.00") },
     ],
     filters: [
-      { key: "kind", label: "Semua jenis", options: choices(kinds) },
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "asOfDate", label: "Per tanggal (YYYY-MM-DD)" },
+      { key: "kind", label: "Semua jenis", options: choices(kinds), server: true },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
+      { key: "asOfDate", label: "Per tanggal", server: true },
     ],
   }} />;
 }
@@ -227,9 +322,9 @@ export function GeneralLedgerReportScreen() {
       { key: "runningBalance", label: "Saldo", numeric: true, render: (r: Row) => r.runningBalance !== undefined ? formatDecimal(str(r, "runningBalance")) : "—" },
     ],
     filters: [
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "fromDate", label: "Dari tanggal" },
-      { key: "toDate", label: "Sampai tanggal" },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
+      { key: "fromDate", label: "Dari tanggal", server: true },
+      { key: "toDate", label: "Sampai tanggal", server: true },
     ],
     headerAction: (query) => <>
       <a className="button outline" href={`/api/reports/general-ledger/export${query.size ? `?${query}` : ""}`} download>
@@ -262,8 +357,8 @@ export function TrialBalanceReportScreen() {
       { key: "credit", label: "Kredit", numeric: true, render: (r: Row) => formatDecimal(str(r, "credit") || "0.00") },
     ],
     filters: [
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "asOfDate", label: "Per tanggal (YYYY-MM-DD)" },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
+      { key: "asOfDate", label: "Per tanggal", server: true },
     ],
     headerAction: (query) => <>
       <a className="button outline" href={`/api/reports/trial-balance/export${query.size ? `?${query}` : ""}`} download>

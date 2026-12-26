@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
+import { loadAll } from "../catalog-f5/options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
@@ -29,8 +30,8 @@ export function LandedCostsScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: Option[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/goods-receipts").then((r) => setReceipts(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/accounts").then((r) => setAccounts(r.data ?? [])).catch(() => undefined);
+    loadAll<Option>("/goods-receipts?status=posted").then(setReceipts).catch(() => undefined);
+    api<{ data: Option[] }>("/accounts?isGroup=false&active=true").then((r) => setAccounts(r.data ?? [])).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -78,7 +79,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
             columns={[
               { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
               { key: "postingDate", label: "Tanggal posting", render: (r) => String(r.postingDate ?? "—") },
-              { key: "branchName", label: "Cabang", render: (r) => String(r.branchName ?? "—") },
+              { key: "branchCode", label: "Cabang", render: (r) => branches.find((b) => b.id === r.branchId)?.name ?? String(r.branchCode ?? "—") },
               { key: "allocationMethod", label: "Metode alokasi", render: (r) => landedAllocationLabels[String(r.allocationMethod ?? "value")] ?? String(r.allocationMethod ?? "—") },
               { key: "totalCharges", label: "Total biaya", numeric: true, render: (r) => formatDecimal(String(r.totalCharges ?? "0")) },
               { key: "status", label: "Status", render: (r) => {
@@ -113,7 +114,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
             value: "value",
             options: Object.entries(landedAllocationLabels).map(([value, label]) => ({ value, label })),
           },
-          { name: "receiptId", label: "Penerimaan barang", kind: "select", required: true, value: receipts[0]?.id ?? "", options: receipts.map((gr) => ({ value: gr.id, label: String(gr.number ?? gr.code ?? gr.name ?? "GR") })) },
+          { name: "receiptId", label: "Penerimaan barang", kind: "select", required: true, value: receipts[0]?.id ?? "", options: receipts.map((gr) => ({ value: gr.id, label: String(gr.number || "Draft") })) },
           { name: "chargeDescription", label: "Keterangan biaya", required: true, value: "Ongkir / Bea masuk" },
           { name: "expenseAccountId", label: "Akun biaya landed", kind: "select", required: true, value: accounts[0]?.id ?? "", options: accounts.map((a) => ({ value: a.id, label: a.code ? `${a.code} — ${a.name}` : String(a.name ?? "") })) },
           { name: "chargeAmount", label: "Nominal biaya", kind: "decimal", required: true, value: "0.00" },

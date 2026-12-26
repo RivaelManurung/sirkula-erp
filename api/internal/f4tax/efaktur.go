@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +24,8 @@ type EFakturFilter struct {
 	Status     string
 	BranchID   string
 	CustomerID string
+	// AllowedBranchIDs always limits the rows to the caller's branches.
+	AllowedBranchIDs []string
 }
 
 // EFakturRow represents a posted sales invoice with its e-Faktur metadata (TAX-06).
@@ -65,6 +68,8 @@ type CoretaxExportInput struct {
 	Period     string   `json:"period"`
 	BranchID   string   `json:"branchId"`
 	InvoiceIDs []string `json:"invoiceIds"`
+	// AllowedBranchIDs is set by the server, never by the client.
+	AllowedBranchIDs []string `json:"-"`
 }
 
 // CoretaxExportResult holds the generated XML document and metadata.
@@ -92,9 +97,9 @@ var validEFakturTransitions = map[string]bool{
 
 // ListEFaktur lists posted sales invoices with e-Faktur columns (TAX-06).
 func (s *Service) ListEFaktur(ctx context.Context, filter EFakturFilter) ([]EFakturRow, error) {
-	where := []string{`si.status = 'posted'`}
-	args := []any{}
-	idx := 1
+	where := []string{`si.status = 'posted'`, `si.branch_id = ANY($1)`}
+	args := []any{filter.AllowedBranchIDs}
+	idx := 2
 
 	if strings.TrimSpace(filter.Period) != "" {
 		start, end, _, err := parsePeriod(filter.Period)
@@ -184,7 +189,7 @@ func (s *Service) ListEFaktur(ctx context.Context, filter EFakturFilter) ([]EFak
 // UpdateEFakturStatus transitions an invoice's e-Faktur status to disetujui_djp,
 // pengganti, or batal. Rejects with 422 PERIOD_LOCKED if the invoice's PPN period
 // is locked (TAX-13), and writes an append-only audit_log entry.
-func (s *Service) UpdateEFakturStatus(ctx context.Context, actorID, invoiceID string, input UpdateEFakturStatusInput) (*EFakturRow, error) {
+func (s *Service) UpdateEFakturStatus(ctx context.Context, actorID, invoiceID string, input UpdateEFakturStatusInput, allowedBranchIDs []string) (*EFakturRow, error) {
 	invID := strings.TrimSpace(invoiceID)
 	if invID == "" {
 		return nil, shared.BadRequest("invoiceId wajib diisi")
@@ -229,6 +234,9 @@ func (s *Service) UpdateEFakturStatus(ctx context.Context, actorID, invoiceID st
 	}
 	if err != nil {
 		return nil, shared.Internal("gagal membaca faktur penjualan", err)
+	}
+	if !slices.Contains(allowedBranchIDs, branchID) {
+		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang faktur ini.")
 	}
 	if status != "posted" {
 		return nil, shared.Conflict("status e-Faktur hanya dapat diubah untuk faktur penjualan terposting")
@@ -349,17 +357,17 @@ type coretaxTaxInvoiceBulk struct {
 }
 
 type coretaxTaxInvoice struct {
-	TaxInvoiceDate  string              `xml:"TaxInvoiceDate"`
-	TaxInvoiceOpt   string              `xml:"TaxInvoiceOpt"`
-	TrxCode         string              `xml:"TrxCode"`
-	AddInfo         string              `xml:"AddInfo,omitempty"`
-	RefDesc         string              `xml:"RefDesc"`
-	BuyerTIN        string              `xml:"BuyerTin"`
-	BuyerName       string              `xml:"BuyerName"`
-	BuyerIDOpt      string              `xml:"BuyerIdOpt"`
-	BuyerIDNumber   string              `xml:"BuyerDocumentNumber,omitempty"`
-	DPP             string              `xml:"DPP"`
-	VAT             string              `xml:"VAT"`
+	TaxInvoiceDate  string               `xml:"TaxInvoiceDate"`
+	TaxInvoiceOpt   string               `xml:"TaxInvoiceOpt"`
+	TrxCode         string               `xml:"TrxCode"`
+	AddInfo         string               `xml:"AddInfo,omitempty"`
+	RefDesc         string               `xml:"RefDesc"`
+	BuyerTIN        string               `xml:"BuyerTin"`
+	BuyerName       string               `xml:"BuyerName"`
+	BuyerIDOpt      string               `xml:"BuyerIdOpt"`
+	BuyerIDNumber   string               `xml:"BuyerDocumentNumber,omitempty"`
+	DPP             string               `xml:"DPP"`
+	VAT             string               `xml:"VAT"`
 	GoodServiceList []coretaxLineItemXML `xml:"ListOfGoodService>GoodService"`
 }
 
@@ -414,9 +422,9 @@ func (s *Service) ExportCoretaxXML(ctx context.Context, actorID string, input Co
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	where := []string{`si.status = 'posted'`}
-	args := []any{}
-	idx := 1
+	where := []string{`si.status = 'posted'`, `si.branch_id = ANY($1)`}
+	args := []any{input.AllowedBranchIDs}
+	idx := 2
 
 	if len(input.InvoiceIDs) > 0 {
 		cleanIDs := make([]string, 0, len(input.InvoiceIDs))

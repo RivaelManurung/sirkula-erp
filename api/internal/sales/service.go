@@ -424,7 +424,7 @@ func checkApprovalRequiredTx(ctx context.Context, tx pgx.Tx, docType, branchID s
 
 func createApprovalRequestTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, docType, docID, docNumber, branchID, ruleID, roleID string, amount decimal.Decimal, reason string, payload any) (string, error) {
 	id := shared.NewID("apr")
-	var payloadBytes []byte
+	payloadBytes := []byte("{}") // kolom NOT NULL
 	if payload != nil {
 		payloadBytes, _ = json.Marshal(payload)
 	}

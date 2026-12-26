@@ -10,9 +10,18 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { makeF5IdempotencyKey, rfqStatusLabels } from "@/lib/f5";
+import { itemOptions, loadAll, type ItemOption } from "../catalog-f5/options";
+import { quoteBody, rfqBody } from "./payload";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; name: string };
+type RfqLine = { id: string; itemName?: string; sku?: string; qty: string; uomCode?: string };
+type RfqDetail = { id: string; number?: string; version: number; lines?: RfqLine[]; vendors?: { vendorId: string; vendorName?: string }[] };
+type Price = { vendorId: string; vendorName: string; unitPrice: string; lineTotal: string; leadTimeDays: number; paymentTerms?: string; isLowest: boolean };
+type Comparison = {
+  lines?: { rfqLineId: string; itemName: string; qty: string; uomCode: string; vendorPrices?: Price[] }[];
+  vendorTotals?: { vendorId: string; vendorName: string; totalAmount: string; leadTimeDays: number; paymentTerms?: string; isLowest: boolean }[];
+};
 
 export function RfqsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -20,10 +29,11 @@ export function RfqsScreen({ path }: { path: string }) {
   const [rows, setRows] = useState<Rec[]>();
   const [branches, setBranches] = useState<Option[]>([]);
   const [vendors, setVendors] = useState<Option[]>([]);
-  const [items, setItems] = useState<Option[]>([]);
+  const [items, setItems] = useState<ItemOption[]>([]);
+  const [uoms, setUoms] = useState<Option[]>([]);
   const [showCreate, setShowCreate] = useState(false);
-  const [quoteTarget, setQuoteTarget] = useState<Rec | null>(null);
-  const [compareData, setCompareData] = useState<{ rfq: Rec; rows: Rec[] } | null>(null);
+  const [quoteTarget, setQuoteTarget] = useState<RfqDetail | null>(null);
+  const [compareData, setCompareData] = useState<{ rfq: Rec; comparison: Comparison } | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
@@ -31,8 +41,9 @@ export function RfqsScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: Option[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/parties?kind=supplier").then((r) => setVendors(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/items").then((r) => setItems(r.data ?? [])).catch(() => undefined);
+    loadAll<Option>("/parties?kind=supplier").then(setVendors).catch(() => undefined);
+    loadAll<ItemOption>("/items").then(setItems).catch(() => undefined);
+    api<{ data: Option[] }>("/uoms").then((r) => setUoms(r.data ?? [])).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -47,12 +58,22 @@ export function RfqsScreen({ path }: { path: string }) {
 
   async function openCompare(row: Rec) {
     try {
-      const res = await api<{ data: Rec[] }>(`/rfqs/${encodeURIComponent(row.id)}/compare`);
-      const list = Array.isArray(res.data) ? res.data : [];
-      setCompareData({ rfq: row, rows: list.map((x, idx) => ({ ...x, id: String(x.id ?? x.quoteId ?? idx) })) });
+      const res = await api<{ data: Comparison }>(`/rfqs/${encodeURIComponent(row.id)}/compare`);
+      setCompareData({ rfq: row, comparison: res.data ?? {} });
       setProblem("");
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memuat perbandingan RFQ.");
+    }
+  }
+
+  // Daftar RFQ tidak memuat baris dan pemasok; ambil detail sebelum mencatat penawaran.
+  async function openQuote(row: Rec) {
+    try {
+      const res = await api<{ data: RfqDetail }>(`/rfqs/${encodeURIComponent(row.id)}`);
+      setQuoteTarget(res.data);
+      setProblem("");
+    } catch (e: unknown) {
+      setProblem(e instanceof ApiError ? e.message : "Gagal memuat RFQ.");
     }
   }
 
@@ -63,6 +84,7 @@ export function RfqsScreen({ path }: { path: string }) {
         headers: { "Idempotency-Key": makeF5IdempotencyKey("rfq-send") },
         body: JSON.stringify({ version: Number(row.version ?? 1) }),
       });
+      setCompareData(null);
       setNotice("RFQ ditandai terkirim ke pemasok.");
       setRevision((x) => x + 1);
     } catch (e: unknown) {
@@ -70,16 +92,13 @@ export function RfqsScreen({ path }: { path: string }) {
     }
   }
 
-  async function awardQuote(rfq: Rec, quote: Rec) {
+  async function awardVendor(rfq: Rec, vendorId: string) {
     try {
+      const current = await api<{ data: RfqDetail }>(`/rfqs/${encodeURIComponent(rfq.id)}`);
       await api(`/rfqs/${encodeURIComponent(rfq.id)}/award`, {
         method: "POST",
         headers: { "Idempotency-Key": makeF5IdempotencyKey("rfq-award") },
-        body: JSON.stringify({
-          version: Number(rfq.version ?? 1),
-          quoteId: quote.quoteId ?? quote.id,
-          vendorId: quote.vendorId,
-        }),
+        body: JSON.stringify({ version: current.data.version, vendorId }),
       });
       setCompareData(null);
       setNotice("Penawaran dipilih dan draft pesanan pembelian telah dibuat.");
@@ -88,6 +107,14 @@ export function RfqsScreen({ path }: { path: string }) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memilih pemenang RFQ.");
     }
   }
+
+  const priceRows = (compareData?.comparison.lines ?? []).flatMap((line) => (line.vendorPrices ?? []).map((price) => ({
+    ...price, id: `${line.rfqLineId}-${price.vendorId}`, itemName: line.itemName, qty: line.qty, uomCode: line.uomCode,
+  })));
+  const totalRows = (compareData?.comparison.vendorTotals ?? []).map((total) => ({ ...total, id: total.vendorId }));
+  const quoteVendors = quoteTarget?.vendors?.length
+    ? quoteTarget.vendors.map((v) => ({ value: v.vendorId, label: v.vendorName || vendors.find((p) => p.id === v.vendorId)?.name || "Pemasok" }))
+    : vendors.map((p) => ({ value: p.id, label: p.name }));
 
   return <>
     <PageHeader title={screen.title}>
@@ -109,9 +136,8 @@ export function RfqsScreen({ path }: { path: string }) {
             columns={[
               { key: "number", label: "Nomor", render: (r) => String(r.number ?? r.docNo ?? "Draft") },
               { key: "docDate", label: "Tanggal", render: (r) => String(r.docDate ?? "—") },
-              { key: "branchName", label: "Cabang", render: (r) => String(r.branchName ?? "—") },
+              { key: "branchCode", label: "Cabang", render: (r) => branches.find((b) => b.id === r.branchId)?.name ?? String(r.branchCode ?? "—") },
               { key: "notes", label: "Catatan", render: (r) => String(r.notes ?? "—") },
-              { key: "quoteCount", label: "Penawaran", numeric: true, render: (r) => String(r.quoteCount ?? (Array.isArray(r.quotes) ? r.quotes.length : 0)) },
               { key: "status", label: "Status", render: (r) => {
                 const st = rfqStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
                 return <Status tone={st.tone}>{st.label}</Status>;
@@ -122,7 +148,7 @@ export function RfqsScreen({ path }: { path: string }) {
                     <button type="button" className="button" onClick={() => void sendRfq(r)}><Send size={13} /> Kirim</button>
                   )}
                   {canCreate && (r.status === "draft" || r.status === "sent") && (
-                    <button type="button" className="button" onClick={() => setQuoteTarget(r)}>+ Penawaran</button>
+                    <button type="button" className="button" onClick={() => void openQuote(r)}>+ Penawaran</button>
                   )}
                   <button type="button" className="button" onClick={() => void openCompare(r)}><Scale size={13} /> Bandingkan</button>
                   {canCancel && (r.status === "draft" || r.status === "sent") && (
@@ -139,25 +165,36 @@ export function RfqsScreen({ path }: { path: string }) {
           <h2 style={{ margin: 0, fontSize: 15 }}>Perbandingan Penawaran: {String(compareData.rfq.number ?? "RFQ")}</h2>
           <button type="button" className="button" onClick={() => setCompareData(null)}>Tutup</button>
         </div>
-        {compareData.rows.length === 0 ? (
+        {totalRows.length === 0 ? (
           <p className="muted">Belum ada penawaran masuk untuk dibandingkan.</p>
-        ) : (
+        ) : (<>
           <DataTable
-            rows={compareData.rows}
-            title="Perbandingan pemasok"
+            rows={priceRows}
+            title="Harga per baris"
+            columns={[
+              { key: "itemName", label: "Barang", render: (r) => String(r.itemName ?? "—") },
+              { key: "qty", label: "Qty", numeric: true, render: (r) => `${formatDecimal(String(r.qty))} ${String(r.uomCode ?? "")}` },
+              { key: "vendorName", label: "Pemasok", render: (r) => String(r.vendorName ?? "—") },
+              { key: "unitPrice", label: "Harga satuan", numeric: true, render: (r) => formatDecimal(String(r.unitPrice)) },
+              { key: "lineTotal", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.lineTotal)) },
+              { key: "isLowest", label: "Termurah", render: (r) => r.isLowest ? <Status tone="good">Termurah</Status> : "—" },
+            ]}
+          />
+          <DataTable
+            rows={totalRows}
+            title="Total per pemasok"
             columns={[
               { key: "vendorName", label: "Pemasok", render: (r) => String(r.vendorName ?? "—") },
-              { key: "itemName", label: "Barang", render: (r) => String(r.itemName ?? r.sku ?? "—") },
-              { key: "unitPrice", label: "Harga satuan", numeric: true, render: (r) => formatDecimal(String(r.unitPrice ?? "0")) },
+              { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(String(r.totalAmount)) },
               { key: "leadTimeDays", label: "Lead time (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
-              { key: "paymentTerms", label: "Syarat bayar", render: (r) => String(r.paymentTerms ?? "—") },
-              { key: "notes", label: "Catatan", render: (r) => String(r.notes ?? "—") },
-              { key: "id", label: "Pilih", render: (r) => canCreate && (compareData.rfq.status === "draft" || compareData.rfq.status === "sent") ? (
-                <button type="button" className="button primary" onClick={() => void awardQuote(compareData.rfq, r)}>Pilih & Buat PO</button>
+              { key: "paymentTerms", label: "Syarat bayar", render: (r) => String(r.paymentTerms || "—") },
+              { key: "id", label: "Pilih", render: (r) => canCreate && compareData.rfq.status === "sent" ? (
+                <button type="button" className="button primary" onClick={() => void awardVendor(compareData.rfq, String(r.vendorId))}>Pilih & Buat PO</button>
               ) : "—" },
             ]}
           />
-        )}
+          {compareData.rfq.status === "draft" && <p className="muted" style={{ fontSize: 12 }}>Kirim RFQ dulu sebelum memilih pemenang.</p>}
+        </>)}
       </section>
     )}
 
@@ -168,21 +205,17 @@ export function RfqsScreen({ path }: { path: string }) {
         fields={[
           { name: "branchId", label: "Cabang", kind: "select", required: true, value: branches[0]?.id ?? "", options: branches.map((b) => ({ value: b.id, label: b.name })) },
           { name: "docDate", label: "Tanggal", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
-          { name: "itemId", label: "Barang utama", kind: "select", required: true, value: items[0]?.id ?? "", options: items.map((i) => ({ value: i.id, label: i.code ? `${i.code} — ${i.name}` : i.name })) },
+          { name: "itemId", label: "Barang utama", kind: "select", required: true, value: items[0]?.id ?? "", options: itemOptions(items) },
+          { name: "uomId", label: "Satuan", kind: "select", value: "", options: [{ value: "", label: "Satuan dasar barang" }, ...uoms.map((u) => ({ value: u.id, label: u.code ? `${u.code} — ${u.name}` : u.name }))] },
           { name: "qty", label: "Qty diminta", kind: "decimal", required: true, value: "10.00" },
+          { name: "vendorIds", label: "Pemasok yang diundang", kind: "multi", value: [], options: vendors.map((p) => ({ value: p.id, label: p.name })) },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}
         onClose={() => setShowCreate(false)}
         onSave={async (v) => {
-          await api("/rfqs", {
-            method: "POST",
-            body: JSON.stringify({
-              branchId: v.branchId,
-              docDate: v.docDate,
-              notes: v.notes,
-              lines: [{ itemId: v.itemId, qty: v.qty }],
-            }),
-          });
+          const body = rfqBody(v, items);
+          if (!body.vendorIds.length) throw new Error("Pilih minimal satu pemasok.");
+          await api("/rfqs", { method: "POST", body: JSON.stringify(body) });
           setShowCreate(false);
           setNotice("RFQ berhasil dibuat.");
           setRevision((x) => x + 1);
@@ -192,30 +225,25 @@ export function RfqsScreen({ path }: { path: string }) {
 
     {quoteTarget && (
       <DocumentForm
-        title={`Tambah Penawaran Pemasok: ${String(quoteTarget.number ?? "RFQ")}`}
+        title={`Tambah Penawaran Pemasok: ${String(quoteTarget.number || "RFQ")}`}
         submitLabel="Simpan Penawaran"
         fields={[
-          { name: "vendorId", label: "Pemasok", kind: "select", required: true, value: vendors[0]?.id ?? "", options: vendors.map((p) => ({ value: p.id, label: p.name })) },
-          { name: "itemId", label: "Barang", kind: "select", required: true, value: items[0]?.id ?? "", options: items.map((i) => ({ value: i.id, label: i.code ? `${i.code} — ${i.name}` : i.name })) },
-          { name: "unitPrice", label: "Harga satuan", kind: "decimal", required: true, value: "0.00" },
+          { name: "vendorId", label: "Pemasok", kind: "select", required: true, value: quoteVendors[0]?.value ?? "", options: quoteVendors },
+          { name: "quoteDate", label: "Tanggal penawaran", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
+          ...(quoteTarget.lines ?? []).map((line) => ({
+            name: `price_${line.id}`, label: `Harga satuan ${line.itemName ?? line.sku ?? "barang"} (${formatDecimal(line.qty)} ${line.uomCode ?? ""})`, kind: "decimal" as const, value: "",
+          })),
           { name: "leadTimeDays", label: "Lead time (hari)", kind: "integer", required: true, value: "7" },
           { name: "paymentTerms", label: "Syarat pembayaran", value: "NET 30" },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}
         onClose={() => setQuoteTarget(null)}
         onSave={async (v) => {
-          await api(`/rfqs/${encodeURIComponent(quoteTarget.id)}/quotes`, {
-            method: "POST",
-            body: JSON.stringify({
-              vendorId: v.vendorId,
-              itemId: v.itemId,
-              unitPrice: v.unitPrice,
-              leadTimeDays: parseInt(String(v.leadTimeDays ?? "0"), 10),
-              paymentTerms: v.paymentTerms,
-              notes: v.notes,
-            }),
-          });
+          const body = quoteBody(v, quoteTarget.lines ?? []);
+          if (!body.lines.length) throw new Error("Isi harga minimal satu baris.");
+          await api(`/rfqs/${encodeURIComponent(quoteTarget.id)}/quotes`, { method: "POST", body: JSON.stringify(body) });
           setQuoteTarget(null);
+          setCompareData(null);
           setNotice("Penawaran pemasok berhasil dicatat.");
           setRevision((x) => x + 1);
         }}

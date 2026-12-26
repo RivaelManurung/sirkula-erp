@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { useSession } from "@/components/session";
-import { api, has } from "@/lib/api";
+import { api, apiAll, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { accountOptions, named, periodField, post, rateInput, text, useList, useOptions, type Row } from "./common";
@@ -19,7 +19,7 @@ export function CurrenciesScreen({ path }: { path: string }) {
   const revaluations = useList("/fx/revaluations");
   const branches = useOptions("/branches");
   const accounts = useOptions("/accounts");
-  const invoices = useOptions("/sales-invoices?status=posted&limit=200");
+  const invoices = useOptions("/sales-invoices?status=posted");
   const [form, setForm] = useState<"currency" | "rate" | "revalue" | "realized" | null>(null);
   const [notice, setNotice] = useState("");
 
@@ -124,10 +124,13 @@ export function CurrenciesScreen({ path }: { path: string }) {
       onClose={() => setForm(null)}
       onSave={async ({ invoiceId, ...values }) => {
         const invoice = open.find((i) => i.id === invoiceId);
-        const items = await api<{ data: Row[] }>(`/open-items?targetId=${encodeURIComponent(String(invoiceId))}`);
-        if (!invoice || !items.data.length) throw new Error("Piutang faktur ini tidak ditemukan.");
+        if (!invoice) throw new Error("Faktur tidak ditemukan.");
+        // API buku pembantu tidak bisa menyaring per dokumen, jadi akun piutang dicari di sini.
+        const { data } = await apiAll<Row>(`/open-items?kind=receivable&partyId=${encodeURIComponent(String(invoice.customerId))}`);
+        const item = data.find((entry) => entry.targetType === "sales_invoice" && entry.targetId === invoiceId);
+        if (!item) throw new Error("Piutang faktur ini tidak ditemukan.");
         await post("/fx/realized-diff", { ...values, originalRate: rateInput(values.originalRate), settlementRate: rateInput(values.settlementRate),
-          branchId: invoice.branchId, partyId: invoice.customerId, accountId: items.data[0].accountId,
+          branchId: invoice.branchId, partyId: invoice.customerId, accountId: item.accountId,
           targetType: "sales_invoice", targetId: invoiceId });
         done("Selisih kurs dicatat.");
       }} />}

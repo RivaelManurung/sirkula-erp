@@ -4,29 +4,31 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
+import { formatDecimal, isZeroDecimal } from "@/lib/decimal";
 
-type QueueItem = { key?: string; label?: string; count?: number; href?: string };
-
-const queueLinks: Record<string, string> = {
-  pending_approvals: "/pembelian/persetujuan",
-  approvals: "/pembelian/persetujuan",
-  pending_deliveries: "/sales/deliveries?status=draft",
-  deliveries: "/sales/deliveries",
-  open_orders: "/sales/orders?status=posted",
-  overdue_invoices: "/sales/invoices?status=posted",
-  sales_invoices: "/sales/invoices",
-};
+// Kunci mengikuti respons GET /dashboard/queues (camelCase). Kunci tak dikenal tidak ditampilkan.
+const queueTiles = [
+  { key: "pendingApprovals", label: "Menunggu persetujuan", href: "/pembelian/persetujuan" },
+  { key: "openSalesOrders", label: "Pesanan penjualan terbuka", href: "/sales/orders" },
+  { key: "deliveriesToday", label: "Pengiriman hari ini", href: "/sales/deliveries" },
+  { key: "unpaidInvoices", label: "Faktur belum lunas", href: "/sales/invoices" },
+  { key: "overdueInvoices", label: "Faktur lewat jatuh tempo", href: "/sales/ar-aging" },
+  { key: "heldBatches", label: "Batch ditahan", href: "/persediaan/batch-seri?qualityStatus=ditahan" },
+  { key: "lowStockItems", label: "Barang di bawah stok minimum", href: "/inventory/min-stock" },
+  { key: "pendingSalesReturns", label: "Retur penjualan belum diposting", href: "/sales/returns" },
+];
 
 export default function Home() {
-  const [queues, setQueues] = useState<QueueItem[]>();
+  const [queues, setQueues] = useState<Record<string, unknown>>();
 
   useEffect(() => {
-    api<{ data: QueueItem[] | Record<string, number> | null }>("/dashboard/queues")
-      .then(({ data }) => setQueues(Array.isArray(data) ? data : Object.entries(data ?? {})
-        .filter(([, count]) => typeof count === "number")
-        .map(([key, count]) => ({ key, label: key.replaceAll("_", " "), count }))))
-      .catch(() => setQueues([]));
+    api<{ data: Record<string, unknown> | null }>("/dashboard/queues")
+      .then(({ data }) => setQueues(data ?? {}))
+      .catch(() => setQueues({}));
   }, []);
+
+  const tiles = queueTiles.filter((tile) => typeof queues?.[tile.key] === "number");
+  const overdue = typeof queues?.overdueAmount === "string" && !isZeroDecimal(queues.overdueAmount) ? queues.overdueAmount : "";
 
   return (
     <>
@@ -34,13 +36,13 @@ export default function Home() {
       <div className="workspace-home">
         <section className="report-links">
           <h2>Antrean kerja</h2>
-          {queues && !queues.length && <p className="muted">Tidak ada antrean untuk peran Anda.</p>}
+          {queues && !tiles.length && <p className="muted">Tidak ada antrean untuk peran Anda.</p>}
         </section>
         <div className="stats">
-          {queues?.map((queue, index) => (
-            <Link key={queue.key ?? index} className="stat" href={queue.href || queueLinks[queue.key ?? ""] || "/"}>
-              <span className="muted">{queue.label || queue.key}</span>
-              <strong>{queue.count ?? 0}</strong>
+          {tiles.map((tile) => (
+            <Link key={tile.key} className="stat" href={tile.href}>
+              <span className="muted">{tile.label}{tile.key === "overdueInvoices" && overdue && ` · Rp ${formatDecimal(overdue)}`}</span>
+              <strong>{String(queues?.[tile.key])}</strong>
             </Link>
           ))}
         </div>

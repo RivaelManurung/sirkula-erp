@@ -557,9 +557,20 @@ func (s *Service) VoidSale(ctx context.Context, actor *auth.Actor, saleID string
 		return nil, shared.Conflict("Versi transaksi POS berubah, silakan muat ulang.")
 	}
 
-	var expectedCashStr string
-	if err := tx.QueryRow(ctx, `SELECT expected_cash::text FROM pos_session WHERE id = $1 FOR UPDATE`, sessionID).Scan(&expectedCashStr); err != nil {
+	var expectedCashStr, sessStatus string
+	if err := tx.QueryRow(ctx, `SELECT expected_cash::text, status FROM pos_session WHERE id = $1 FOR UPDATE`, sessionID).Scan(&expectedCashStr, &sessStatus); err != nil {
 		return nil, shared.Internal("Gagal mengunci sesi kasir.", err)
+	}
+	if sessStatus != "open" {
+		return nil, shared.Conflict("Transaksi dari sesi kasir yang sudah ditutup tidak dapat di-void. Gunakan retur.")
+	}
+	// Baris penjualan sudah terkunci, jadi retur tidak bisa masuk bersamaan.
+	var returned bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pos_sale WHERE original_sale_id = $1 AND kind = 'return' AND status = 'posted')`, saleID).Scan(&returned); err != nil {
+		return nil, shared.Internal("Gagal memeriksa retur.", err)
+	}
+	if returned {
+		return nil, shared.Conflict("Transaksi sudah memiliki retur; void returnya dulu.")
 	}
 
 	if _, err := s.requireOpenPeriodTx(ctx, tx, postingDate); err != nil {

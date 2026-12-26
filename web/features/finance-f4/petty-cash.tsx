@@ -8,10 +8,10 @@ import { ResourceList, type ListConfig, type Pair, str } from "@/components/reso
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
-import { api, ApiError, has } from "@/lib/api";
+import { api, apiAll, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, parseIdrAmount } from "@/lib/decimal";
 import { expenseKindLabels, makeIdempotencyKey } from "@/lib/f4";
 import { statusColumn } from "@/lib/screen-fields";
 
@@ -63,7 +63,7 @@ export function PettyCashFundsScreen({ path }: { path: string }) {
       { key: "branchName", label: "Cabang" },
       { key: "bankAccountName", label: "Rekening kas/bank" },
       money("imprestAmount", "Dana tetap"),
-      { key: "custodianName", label: "Pemegang dana" },
+      { key: "custodianName", label: "Pemegang dana", render: (r) => users.find((u) => u.value === r.custodianId)?.label ?? "—" },
       { key: "active", label: "Aktif", render: (r) => (r.active !== false ? "Ya" : "Tidak") },
     ],
     create: () => ({
@@ -129,7 +129,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
   const [countedAmount, setCountedAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<ClaimLine[]>([
-    { expenseAccountId: "", description: "", amount: "0.00", departmentId: "", projectId: "", taxCodeId: "" },
+    { expenseAccountId: "", description: "", amount: "", departmentId: "", projectId: "", taxCodeId: "" },
   ]);
 
   useEffect(() => {
@@ -155,7 +155,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
   useEffect(() => {
     const qs = new URLSearchParams();
     if (kindFilter) qs.set("kind", kindFilter);
-    api<{ data: Rec[] }>(`/expense-claims${qs.size ? `?${qs}` : ""}`)
+    apiAll<Rec>(`/expense-claims${qs.size ? `?${qs}` : ""}`)
       .then((r) => { setRows((r.data ?? []).map((x) => ({ ...x, id: String(x.id) }))); setProblem(""); })
       .catch((e: unknown) => { setRows([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat klaim beban."); });
   }, [revision, kindFilter]);
@@ -163,6 +163,11 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
   async function saveClaim(e: React.FormEvent) {
     e.preventDefault();
     setProblem(""); setNotice("");
+    const money = (value: string) => {
+      const parsed = parseIdrAmount(value);
+      if (parsed === null) throw new ApiError(400, "Nominal harus berupa angka, contoh 150.000,50.");
+      return parsed;
+    };
     try {
       const payload = {
         kind,
@@ -170,14 +175,14 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
         fundId: fundId || null,
         bankAccountId: bankAccountId || null,
         postingDate,
-        countedAmount: kind === "petty_cash_count" ? (countedAmount || "0.00") : null,
+        countedAmount: kind === "petty_cash_count" ? money(countedAmount || "0") : null,
         notes,
-        lines: kind === "petty_cash_count" ? [] : lines.filter((l) => l.expenseAccountId && l.amount),
+        lines: kind === "petty_cash_count" ? [] : lines.filter((l) => l.expenseAccountId && l.amount).map((l) => ({ ...l, amount: money(l.amount) })),
       };
       await api("/expense-claims", { method: "POST", body: JSON.stringify(payload) });
       setNotice("Draft klaim beban / kas kecil berhasil disimpan.");
       setCreating(false);
-      setLines([{ expenseAccountId: "", description: "", amount: "0.00", departmentId: "", projectId: "", taxCodeId: "" }]);
+      setLines([{ expenseAccountId: "", description: "", amount: "", departmentId: "", projectId: "", taxCodeId: "" }]);
       setNotes("");
       setRevision((v) => v + 1);
     } catch (err) {
@@ -242,7 +247,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
             </Select></label>
           {kind === "petty_cash_count" && (
             <label className="form-field"><span>Hasil hitung fisik *</span>
-              <input value={countedAmount} onChange={(e) => setCountedAmount(e.target.value)} placeholder="Contoh: 1500000.00" required /></label>
+              <input value={countedAmount} onChange={(e) => setCountedAmount(e.target.value)} placeholder="Contoh: 1.500.000,00" required /></label>
           )}
           <label className="form-field"><span>Catatan</span>
             <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Keterangan beban atau reimbursement" /></label>
@@ -252,7 +257,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
           <div style={{ marginTop: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
               <strong>Baris beban</strong>
-              <button type="button" className="button" onClick={() => setLines((prev) => [...prev, { expenseAccountId: "", description: "", amount: "0.00", departmentId: "", projectId: "", taxCodeId: "" }])}>
+              <button type="button" className="button" onClick={() => setLines((prev) => [...prev, { expenseAccountId: "", description: "", amount: "", departmentId: "", projectId: "", taxCodeId: "" }])}>
                 <Plus /> Tambah baris
               </button>
             </div>
@@ -266,7 +271,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
                 <label className="form-field"><span>Keterangan</span>
                   <input value={line.description} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)))} /></label>
                 <label className="form-field"><span>Nominal *</span>
-                  <input value={line.amount} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)))} placeholder="0.00" required /></label>
+                  <input value={line.amount} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)))} placeholder="0,00" required /></label>
                 <label className="form-field"><span>Kode pajak</span>
                   <Select value={line.taxCodeId} onChange={(e) => setLines((p) => p.map((x, i) => (i === idx ? { ...x, taxCodeId: e.target.value } : x)))}>
                     <option value="">Tanpa pajak</option>
@@ -299,8 +304,8 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
           { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Draft") },
           { key: "kind", label: "Jenis", render: (r) => expenseKindLabels[txt(r, "kind", "")] ?? txt(r, "kind") },
           { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
-          { key: "branchName", label: "Cabang", render: (r) => txt(r, "branchName") },
-          { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(str(r, "totalAmount") || str(r, "countedAmount") || "0") },
+          { key: "branchName", label: "Cabang", render: (r) => branches.find((b) => b.value === r.branchId)?.label ?? txt(r, "branchCode") },
+          { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(str(r, "kind") === "petty_cash_count" ? str(r, "countedAmount") || "0" : str(r, "grandTotal") || "0") },
           { key: "status", label: "Status", render: (r) => claimStatus.render ? claimStatus.render(r) : txt(r, "status") },
           { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
             {r.status === "draft" && canCreate && <button type="button" className="button" onClick={() => void runAction(r, "submit")}>Ajukan</button>}

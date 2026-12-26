@@ -18,6 +18,8 @@ import {
   posSaleStatusLabels,
   sumMoneyStrings,
 } from "@/lib/f5";
+import { trimDecimal } from "../sales/payload";
+import { returnableLines, returnBody, type ReturnLine } from "./payload";
 
 type Rec = Record<string, unknown> & { id: string };
 type CartLine = {
@@ -49,7 +51,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
   ]);
   const [sales, setSales] = useState<Rec[]>();
   const [voidTarget, setVoidTarget] = useState<Rec | null>(null);
-  const [returnTarget, setReturnTarget] = useState<Rec | null>(null);
+  const [returnTarget, setReturnTarget] = useState<{ sale: Rec; lines: ReturnLine[] } | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
@@ -100,7 +102,9 @@ export function PosTerminalScreen({ path }: { path: string }) {
       if (activeSession?.branchId) qs.set("branchId", String(activeSession.branchId));
       if (activeSession?.warehouseId) qs.set("warehouseId", String(activeSession.warehouseId));
       const res = await api<{ data: Rec[] }>(`/pos/catalog?${qs}`);
-      const list = res.data ?? [];
+      // Satu barang dengan beberapa barcode muncul berulang.
+      const list = [...new Map((res.data ?? []).map((item) => [String(item.itemId), item])).values()]
+        .map((item) => ({ ...item, id: String(item.itemId) }));
       setCatalog(list);
       if (list.length === 1) {
         addToCart(list[0]);
@@ -116,8 +120,6 @@ export function PosTerminalScreen({ path }: { path: string }) {
     setCart((prev) => {
       const existing = prev.find((c) => c.itemId === id);
       if (existing) {
-        const nextQty = (BigInt(Math.round(0)) + BigInt(1));
-        void nextQty;
         const m = /^(\d+)/.exec(existing.qty);
         const intPart = m ? BigInt(m[1]) + BigInt(1) : BigInt(1);
         return prev.map((c) => c.itemId === id ? { ...c, qty: `${intPart}.00` } : c);
@@ -128,10 +130,21 @@ export function PosTerminalScreen({ path }: { path: string }) {
         name: String(item.itemName ?? item.name ?? ""),
         uomId: item.uomId ? String(item.uomId) : undefined,
         qty: "1.00",
-        unitPrice: String(item.unitPrice ?? item.sellingPrice ?? item.price ?? "0.00"),
+        unitPrice: trimDecimal(String(item.defaultSalesPrice ?? "0.00")),
         discountAmount: "0.00",
       }];
     });
+  }
+
+  async function openReturn(sale: Rec) {
+    setProblem("");
+    try {
+      const res = await api<{ data: Rec }>(`/pos/sales/${encodeURIComponent(sale.id)}`);
+      const lines = returnableLines(Array.isArray(res.data.lines) ? (res.data.lines as Rec[]) : []);
+      setReturnTarget({ sale: res.data, lines });
+    } catch (e: unknown) {
+      setProblem(e instanceof ApiError ? e.message : "Gagal memuat baris struk.");
+    }
   }
 
   async function submitAndPostSale() {
@@ -210,7 +223,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
             {catalog.slice(0, 8).map((item) => (
               <button key={String(item.itemId ?? item.id)} type="button" className="button" onClick={() => addToCart(item)}>
-                {String(item.sku ?? "")} {String(item.itemName ?? item.name ?? "")} — {formatDecimal(String(item.unitPrice ?? item.sellingPrice ?? "0"))}
+                {String(item.sku ?? "")} {String(item.name ?? "")} — {formatDecimal(String(item.defaultSalesPrice ?? "0"))}
               </button>
             ))}
           </div>
@@ -330,12 +343,12 @@ export function PosTerminalScreen({ path }: { path: string }) {
                 <a className="button" href={`/api/pos/sales/${encodeURIComponent(r.id)}/receipt`} target="_blank" rel="noreferrer">
                   <Printer size={13} /> Struk
                 </a>
-                {canCreate && r.status === "posted" && (
-                  <button type="button" className="button" onClick={() => setReturnTarget(r)}>
+                {canCreate && r.status === "posted" && r.kind !== "return" && (
+                  <button type="button" className="button" onClick={() => void openReturn(r)}>
                     <RotateCcw size={13} /> Retur
                   </button>
                 )}
-                {canVoid && r.status === "posted" && (
+                {canVoid && r.status === "posted" && r.kind !== "return" && (
                   <button type="button" className="button" onClick={() => setVoidTarget(r)}>
                     <XCircle size={13} /> Void
                   </button>
@@ -347,15 +360,25 @@ export function PosTerminalScreen({ path }: { path: string }) {
 
     {returnTarget && (
       <DocumentForm
-        title={`Retur Struk POS: ${String(returnTarget.number ?? "")}`}
+        title={`Retur Struk POS: ${String(returnTarget.sale.number ?? "")}`}
+        description="Isi qty yang diretur. Dana dikembalikan tunai dari sesi kasir."
         submitLabel="Proses Retur"
-        fields={[{ name: "reason", label: "Alasan retur", kind: "textarea", required: true, value: "" }]}
+        fields={[
+          ...returnTarget.lines.map((line) => ({
+            name: `qty_${line.itemId}`, label: `${line.label} (terjual ${formatDecimal(line.sold)})`, kind: "decimal" as const, value: "",
+          })),
+          { name: "reason", label: "Alasan retur", kind: "textarea", required: true, value: "" },
+        ]}
         onClose={() => setReturnTarget(null)}
         onSave={async (v) => {
-          await api(`/pos/sales/${encodeURIComponent(returnTarget.id)}/return`, {
+          // Pakai sesi aktif cabang yang sama; tanpa itu API memakai sesi asal.
+          const sessionForReturn = activeSession?.branchId === returnTarget.sale.branchId ? sessionId : "";
+          const body = returnBody(v, returnTarget.lines, sessionForReturn);
+          if (!body.lines.length) throw new Error("Isi qty retur minimal satu barang.");
+          await api(`/pos/sales/${encodeURIComponent(returnTarget.sale.id)}/return`, {
             method: "POST",
             headers: { "Idempotency-Key": makeF5IdempotencyKey("pos-return") },
-            body: JSON.stringify({ version: Number(returnTarget.version ?? 1), reason: v.reason }),
+            body: JSON.stringify(body),
           });
           setReturnTarget(null);
           setNotice("Retur transaksi POS berhasil diproses.");

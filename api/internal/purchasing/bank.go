@@ -522,6 +522,9 @@ func (s *Service) PostCashTransfer(ctx context.Context, actor *auth.Actor, id st
 	if d.Status != "draft" && d.Status != "approved" {
 		return nil, shared.Conflict("Dokumen tidak dapat diposting pada status saat ini.")
 	}
+	if err := requireApprovalTx(ctx, tx, "cash_transfer", d.BranchID, d.Status, mustDec(d.Amount)); err != nil {
+		return nil, err
+	}
 	periodID, err := system.RequireOpenPeriodTx(ctx, tx, d.PostingDate)
 	if err != nil {
 		return nil, err
@@ -631,25 +634,25 @@ func (s *Service) CancelCashTransfer(ctx context.Context, actor *auth.Actor, id 
 // --- Cash transaction (FIN-05: terima / bayar) ---
 
 type CashTransaction struct {
-	ID             string  `json:"id"`
-	Number         *string `json:"number"`
-	BranchID       string  `json:"branchId"`
-	DocDate        string  `json:"docDate"`
-	PostingDate    string  `json:"postingDate"`
-	BankAccountID  string  `json:"bankAccountId"`
-	Direction      string  `json:"direction"`
-	Amount         string  `json:"amount"`
-	OffsetAccountID string `json:"offsetAccountId"`
-	PartyID        *string `json:"partyId"`
-	Description    string  `json:"description"`
-	Reference      *string `json:"reference"`
-	Status         string  `json:"status"`
-	Version        int     `json:"version"`
-	PeriodID       *string `json:"periodId"`
-	CancelReason   *string `json:"cancelReason"`
-	CreatedBy      string  `json:"createdBy"`
-	CreatedAt      string  `json:"createdAt"`
-	UpdatedAt      string  `json:"updatedAt"`
+	ID              string  `json:"id"`
+	Number          *string `json:"number"`
+	BranchID        string  `json:"branchId"`
+	DocDate         string  `json:"docDate"`
+	PostingDate     string  `json:"postingDate"`
+	BankAccountID   string  `json:"bankAccountId"`
+	Direction       string  `json:"direction"`
+	Amount          string  `json:"amount"`
+	OffsetAccountID string  `json:"offsetAccountId"`
+	PartyID         *string `json:"partyId"`
+	Description     string  `json:"description"`
+	Reference       *string `json:"reference"`
+	Status          string  `json:"status"`
+	Version         int     `json:"version"`
+	PeriodID        *string `json:"periodId"`
+	CancelReason    *string `json:"cancelReason"`
+	CreatedBy       string  `json:"createdBy"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
 }
 
 type CashTransactionInput struct {
@@ -908,6 +911,9 @@ func (s *Service) PostCashTransaction(ctx context.Context, actor *auth.Actor, id
 	if d.Status != "draft" && d.Status != "approved" {
 		return nil, shared.Conflict("Dokumen tidak dapat diposting pada status saat ini.")
 	}
+	if err := requireApprovalTx(ctx, tx, "cash_transaction", d.BranchID, d.Status, mustDec(d.Amount)); err != nil {
+		return nil, err
+	}
 	periodID, err := system.RequireOpenPeriodTx(ctx, tx, d.PostingDate)
 	if err != nil {
 		return nil, err
@@ -986,6 +992,18 @@ func (s *Service) CancelCashTransaction(ctx context.Context, actor *auth.Actor, 
 		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
 	}
 	if d.Status == "posted" {
+		// Kunci yang sama dengan posting payroll agar potongan kasbon tidak masuk di tengah pembatalan.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('f7payroll:ledger', 0))`); err != nil {
+			return nil, shared.Internal("Gagal mengunci buku payroll.", err)
+		}
+		var deducted bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(r.amount), 0) <> 0 FROM payroll_loan_repayment r
+			JOIN payroll_loan l ON l.id = r.loan_id WHERE l.cash_transaction_id = $1`, id).Scan(&deducted); err != nil {
+			return nil, shared.Internal("Gagal memeriksa potongan kasbon.", err)
+		}
+		if deducted {
+			return nil, shared.Conflict("Pencairan kasbon ini sudah dipotong payroll; balikkan payroll terkait terlebih dahulu.")
+		}
 		if err := reverseBySourceTx(ctx, tx, actor, "cash_transaction", d.ID, d.PostingDate, "Pembatalan transaksi kas/bank", meta); err != nil {
 			return nil, err
 		}

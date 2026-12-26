@@ -16,6 +16,19 @@ const txt = (r: Rec, k: string, fallback = "—") => {
   return v == null || v === "" ? fallback : String(v);
 };
 
+type Checklist = { allPassed?: boolean; items?: { code: string; label: string; passed: boolean; details?: string }[] };
+
+function ChecklistResult({ title, result }: { title: string; result: Checklist }) {
+  return <div style={{ marginTop: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
+    <strong>{title}</strong> <Status tone={result.allPassed ? "good" : "bad"}>{result.allPassed ? "Siap ditutup" : "Belum siap"}</Status>
+    <ul style={{ margin: "8px 0 0 18px" }}>
+      {(result.items ?? []).map((item) => <li key={item.code}>
+        <Status tone={item.passed ? "good" : "bad"}>{item.passed ? "Lulus" : "Periksa"}</Status> {item.label} {item.details ? `— ${item.details}` : ""}
+      </li>)}
+    </ul>
+  </div>;
+}
+
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
 }
@@ -25,8 +38,8 @@ export function ClosingScreen({ path }: { path: string }) {
   const user = useSession();
   const [periods, setPeriods] = useState<Rec[]>();
   const [years, setYears] = useState<Rec[]>();
-  const [periodChecklist, setPeriodChecklist] = useState<Record<string, unknown> | null>(null);
-  const [yearChecklist, setYearChecklist] = useState<Record<string, unknown> | null>(null);
+  const [periodChecklist, setPeriodChecklist] = useState<Checklist | null>(null);
+  const [yearChecklist, setYearChecklist] = useState<Checklist | null>(null);
   const [reopenYear, setReopenYear] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
@@ -44,8 +57,8 @@ export function ClosingScreen({ path }: { path: string }) {
   async function checkPeriod(id: string) {
     setProblem(""); setNotice("");
     try {
-      const r = await api<{ data: Record<string, unknown> }>(`/closing/period-checklist?periodId=${encodeURIComponent(id)}`);
-      setPeriodChecklist({ periodId: id, ...r.data });
+      const r = await api<{ data: Checklist }>(`/closing/period-checklist?periodId=${encodeURIComponent(id)}`);
+      setPeriodChecklist(r.data);
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa checklist periode.");
     }
@@ -66,8 +79,8 @@ export function ClosingScreen({ path }: { path: string }) {
   async function checkYear(id: string) {
     setProblem(""); setNotice("");
     try {
-      const r = await api<{ data: Record<string, unknown> }>(`/closing/year-checklist?fiscalYearId=${encodeURIComponent(id)}`);
-      setYearChecklist({ fiscalYearId: id, ...r.data });
+      const r = await api<{ data: Checklist }>(`/closing/year-checklist?fiscalYearId=${encodeURIComponent(id)}`);
+      setYearChecklist(r.data);
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa checklist tahun buku.");
     }
@@ -110,16 +123,7 @@ export function ClosingScreen({ path }: { path: string }) {
             </span> },
           ]} />}
 
-      {periodChecklist && (
-        <div style={{ marginTop: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
-          <strong>Hasil checklist periode</strong>
-          <ul style={{ margin: "8px 0 0 18px" }}>
-            {Array.isArray(periodChecklist.checks) ? (periodChecklist.checks as { label?: string; name?: string; ok?: boolean; detail?: string }[]).map((c, i) => (
-              <li key={i}><Status tone={c.ok ? "good" : "bad"}>{c.ok ? "Lulus" : "Periksa"}</Status> {c.label ?? c.name} {c.detail ? `— ${c.detail}` : ""}</li>
-            )) : <li><pre style={{ fontSize: 12 }}>{JSON.stringify(periodChecklist, null, 2)}</pre></li>}
-          </ul>
-        </div>
-      )}
+      {periodChecklist && <ChecklistResult title="Hasil checklist periode" result={periodChecklist} />}
     </section>
 
     <section style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
@@ -139,16 +143,7 @@ export function ClosingScreen({ path }: { path: string }) {
             </span> },
           ]} />}
 
-      {yearChecklist && (
-        <div style={{ marginTop: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
-          <strong>Hasil checklist tahun buku</strong>
-          <ul style={{ margin: "8px 0 0 18px" }}>
-            {Array.isArray(yearChecklist.checks) ? (yearChecklist.checks as { label?: string; name?: string; ok?: boolean; detail?: string }[]).map((c, i) => (
-              <li key={i}><Status tone={c.ok ? "good" : "bad"}>{c.ok ? "Lulus" : "Periksa"}</Status> {c.label ?? c.name} {c.detail ? `— ${c.detail}` : ""}</li>
-            )) : <li><pre style={{ fontSize: 12 }}>{JSON.stringify(yearChecklist, null, 2)}</pre></li>}
-          </ul>
-        </div>
-      )}
+      {yearChecklist && <ChecklistResult title="Hasil checklist tahun buku" result={yearChecklist} />}
     </section>
 
     {reopenYear && (

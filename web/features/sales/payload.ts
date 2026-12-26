@@ -1,0 +1,161 @@
+// Pemetaan murni layar penjualan. Tanpa impor agar dapat diuji langsung oleh node --test.
+
+type Row = Record<string, unknown>;
+
+const text = (value: unknown) => String(value ?? "");
+
+/** API menyimpan 4–6 desimal tetapi parser uangnya hanya menerima 2: buang nol di ekor. */
+export function trimDecimal(value: string): string {
+  const match = /^(-?\d+)\.(\d{3,})$/.exec(value);
+  if (!match) return value;
+  return `${match[1]}.${match[2].replace(/0+$/, "").padEnd(2, "0")}`;
+}
+
+export function scalarFields(source: Row): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value === null || value === undefined) out[key] = "";
+    else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") out[key] = trimDecimal(String(value));
+  }
+  return out;
+}
+
+function scaled(value: unknown, scale: number): bigint {
+  const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(text(value).trim());
+  if (!match) return BigInt(0);
+  const digits = BigInt(match[2] + (match[3] ?? "").slice(0, scale).padEnd(scale, "0"));
+  return match[1] ? -digits : digits;
+}
+
+function unscaled(value: bigint, scale: number): string {
+  const digits = value.toString().padStart(scale + 1, "0");
+  return trimDecimal(`${digits.slice(0, -scale)}.${digits.slice(-scale)}`);
+}
+
+/** Sisa qty (satuan baris) = (qty dasar - qty dasar terpakai) / faktor konversi. */
+export function remainingQty(line: Row, ...usedKeys: string[]): string {
+  let base = scaled(line.baseQty, 9);
+  for (const key of usedKeys) base -= scaled(line[key], 9);
+  const factor = scaled(line.conversionFactor || "1", 9);
+  if (base <= BigInt(0) || factor <= BigInt(0)) return "0";
+  return unscaled((base * BigInt(1_000_000)) / factor, 6);
+}
+
+/**
+ * Baris faktur dari surat jalan (SAL-07): tautan baris SJ dan SO dikirim ke API,
+ * harga/diskon/pajak diambil dari pesanan penjualan bila satuannya sama.
+ */
+export function invoiceRowsFromDelivery(delivery: Row, orderLines: Row[]): Record<string, string>[] {
+  const lines = Array.isArray(delivery.lines) ? (delivery.lines as Row[]) : [];
+  return lines.flatMap((line) => {
+    const qty = remainingQty(line, "qtyInvoicedBase", "qtyReturnedBase");
+    if (qty === "0") return [];
+    const order = orderLines.find((entry) => entry.id === line.salesOrderLineId);
+    const sameUom = !!order && order.uomId === line.uomId;
+    const percent = sameUom && scaled(order.discountPercent, 6) > BigInt(0) ? trimDecimal(text(order.discountPercent)) : "";
+    let discount = "";
+    const orderQty = sameUom ? scaled(order.qty, 6) : BigInt(0);
+    if (sameUom && !percent && orderQty > BigInt(0) && scaled(order.discountAmount, 2) > BigInt(0)) {
+      const prorated = (scaled(order.discountAmount, 2) * scaled(qty, 6) + orderQty / BigInt(2)) / orderQty;
+      discount = unscaled(prorated, 2);
+    }
+    return [{
+      deliveryNoteId: text(delivery.id),
+      deliveryNoteLineId: text(line.id),
+      salesOrderLineId: text(line.salesOrderLineId),
+      itemId: text(line.itemId),
+      warehouseId: text(line.warehouseId),
+      uomId: text(line.uomId),
+      qty,
+      unitPrice: sameUom ? trimDecimal(text(order.unitPrice)) : "",
+      discountPercent: percent,
+      discountAmount: discount,
+      taxCodeId: sameUom ? text(order.taxCodeId) : "",
+    }];
+  });
+}
+
+const editableDeductions = [
+  { type: "pph", amount: "pphAmount" },
+  { type: "bank_fee", amount: "bankFeeAmount" },
+  { type: "rounding", amount: "roundingAmount" },
+] as const;
+
+const list = (value: unknown): Row[] => (Array.isArray(value) ? (value as Row[]) : []);
+const activeAllocations = (doc: Row | undefined) => list(doc?.allocations).filter((entry) => entry.status !== "dilepas");
+
+/** Isi form pembayaran dari draft tersimpan agar simpan ulang tidak menghapus apa pun. */
+export function receiptFormFromDoc(doc: Row): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { type, amount } of editableDeductions) {
+    const found = list(doc.deductions).find((entry) => entry.type === type);
+    if (!found) continue;
+    out[amount] = trimDecimal(text(found.amount));
+    if (type === "pph") {
+      out.withholdingTypeId = text(found.withholdingTypeId);
+      out.slipNo = text(found.slipNo);
+      out.slipDate = text(found.slipDate);
+    } else {
+      out[type === "bank_fee" ? "bankFeeAccountId" : "roundingAccountId"] = text(found.accountId);
+    }
+  }
+  const first = activeAllocations(doc)[0];
+  if (first) {
+    out.invoiceId = text(first.invoiceId);
+    out.allocationAmount = trimDecimal(text(first.amount));
+  }
+  return out;
+}
+
+/** Gabungkan potongan dari form dengan potongan tersimpan yang tidak punya isian (dan catatannya). */
+export function mergeReceiptDeductions<T extends { type: string }>(fromForm: T[], doc: Row | undefined): Row[] {
+  const rest = [...list(doc?.deductions)];
+  const merged: Row[] = [];
+  for (const { type } of editableDeductions) {
+    const index = rest.findIndex((entry) => entry.type === type);
+    const previous = index >= 0 ? rest.splice(index, 1)[0] : undefined;
+    const next = fromForm.find((entry) => entry.type === type);
+    if (next) merged.push({ ...next, notes: text(previous?.notes) });
+  }
+  for (const entry of rest) {
+    merged.push({
+      type: entry.type, amount: trimDecimal(text(entry.amount)), withholdingTypeId: text(entry.withholdingTypeId),
+      accountId: text(entry.accountId), slipNo: text(entry.slipNo), slipDate: text(entry.slipDate), notes: text(entry.notes),
+    });
+  }
+  return merged;
+}
+
+export function receiptAllocations(header: Record<string, string>, doc: Row | undefined) {
+  if (header.kind === "advance") return [];
+  const out: { invoiceId: string; amount: string }[] = [];
+  const amount = header.allocationAmount || header.amount;
+  if (header.invoiceId && amount && !/^0(\.0+)?$/.test(amount)) out.push({ invoiceId: header.invoiceId, amount });
+  for (const entry of activeAllocations(doc).slice(1)) {
+    out.push({ invoiceId: text(entry.invoiceId), amount: trimDecimal(text(entry.amount)) });
+  }
+  return out;
+}
+
+export const statementSourceLabels: Record<string, string> = {
+  sales_invoice: "Faktur penjualan",
+  sales_invoice_cancel: "Pembatalan faktur",
+  customer_receipt: "Pembayaran",
+  customer_receipt_cancel: "Pembatalan pembayaran",
+  credit_note: "Nota kredit/debit",
+  credit_note_cancel: "Pembatalan nota",
+  credit_note_refund: "Refund nota kredit",
+  ar_ap_offset: "Kompensasi",
+  ar_ap_offset_cancel: "Pembatalan kompensasi",
+};
+
+export function statementRows(statement: Row) {
+  return [
+    { id: "opening", date: text(statement.from), docNumber: "", description: "Saldo awal", debit: "0", credit: "0", runningBalance: text(statement.openingBalance || "0") },
+    ...list(statement.lines).map((line, index) => ({
+      ...line,
+      id: String(index),
+      description: statementSourceLabels[text(line.sourceType)] ?? "Lainnya",
+    })),
+  ];
+}

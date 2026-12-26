@@ -6,12 +6,21 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
+import { loadAll } from "../catalog-f5/options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { makeF5IdempotencyKey, shipmentStatusLabels } from "@/lib/f5";
 
+const statusLabels = { ...shipmentStatusLabels, in_transit: { label: "Dalam perjalanan", tone: "warn" as const } };
+const eventOptions = [
+  { value: "in_transit", label: "Dalam perjalanan" },
+  { value: "at_hub", label: "Tiba di gudang transit" },
+  { value: "out_for_delivery", label: "Sedang diantar" },
+  { value: "delivery_failed", label: "Gagal diantar" },
+];
+
 type Rec = Record<string, unknown> & { id: string };
-type Option = { id: string; code?: string; name?: string; number?: string };
+type Option = { id: string; docNumber?: string; customerName?: string; branchId?: string };
 
 export function ShipmentsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -26,7 +35,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    api<{ data: Option[] }>("/delivery-notes").then((r) => setDeliveries(r.data ?? [])).catch(() => undefined);
+    loadAll<Option>("/delivery-notes?status=posted").then(setDeliveries).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -74,7 +83,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
           { key: "trackingNo", label: "No. resi", render: (r) => String(r.trackingNo ?? "—") },
           { key: "receiverName", label: "Penerima", render: (r) => String(r.receiverName ?? "—") },
           { key: "status", label: "Status", render: (r) => {
-            const st = shipmentStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
+            const st = statusLabels[String(r.status ?? "draft") as keyof typeof statusLabels] ?? { label: String(r.status ?? "draft") };
             return <Status tone={st.tone}>{st.label}</Status>;
           } },
           { key: "id", label: "Aksi", render: (r) => (
@@ -82,10 +91,10 @@ export function ShipmentsScreen({ path }: { path: string }) {
               {canPost && r.status === "draft" && (
                 <button type="button" className="button" onClick={() => void dispatchShipment(r)}><Truck size={13} /> Kirim</button>
               )}
-              {canCreate && r.status === "dispatched" && (
+              {canCreate && (r.status === "dispatched" || r.status === "in_transit") && (
                 <button type="button" className="button" onClick={() => setEventTarget(r)}>+ Lacak</button>
               )}
-              {canPost && r.status === "dispatched" && (
+              {canPost && (r.status === "dispatched" || r.status === "in_transit") && (
                 <button type="button" className="button primary" onClick={() => setDeliverTarget(r)}>Bukti terima</button>
               )}
             </div>
@@ -97,7 +106,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
         title="Catat Pengiriman & Ekspedisi"
         submitLabel="Simpan"
         fields={[
-          { name: "deliveryNoteId", label: "Surat jalan", kind: "select", required: true, value: deliveries[0]?.id ?? "", options: deliveries.map((d) => ({ value: d.id, label: String(d.number ?? d.code ?? d.name ?? "SJ") })) },
+          { name: "deliveryNoteId", label: "Surat jalan", kind: "select", required: true, value: deliveries[0]?.id ?? "", options: deliveries.map((d) => ({ value: d.id, label: [d.docNumber || "Draft", d.customerName].filter(Boolean).join(" — ") })) },
           { name: "courierName", label: "Nama ekspedisi", required: true, value: "Armada Sendiri" },
           { name: "driverName", label: "Nama sopir", value: "" },
           { name: "vehicleNo", label: "Nomor polisi kendaraan", value: "" },
@@ -105,7 +114,9 @@ export function ShipmentsScreen({ path }: { path: string }) {
         ]}
         onClose={() => setShowCreate(false)}
         onSave={async (v) => {
-          await api("/shipments", { method: "POST", body: JSON.stringify(v) });
+          const branchId = deliveries.find((d) => d.id === v.deliveryNoteId)?.branchId;
+          if (!branchId) throw new Error("Pilih surat jalan.");
+          await api("/shipments", { method: "POST", body: JSON.stringify({ ...v, branchId }) });
           setShowCreate(false);
           setNotice("Data pengiriman berhasil dicatat.");
           setRevision((x) => x + 1);
@@ -118,8 +129,9 @@ export function ShipmentsScreen({ path }: { path: string }) {
         title={`Tambah Riwayat Pelacakan: ${String(eventTarget.number ?? "")}`}
         submitLabel="Simpan"
         fields={[
+          { name: "status", label: "Status", kind: "select", required: true, value: "in_transit", options: eventOptions },
           { name: "location", label: "Lokasi", required: true, value: "" },
-          { name: "notes", label: "Keterangan status", required: true, value: "Dalam perjalanan menuju tujuan" },
+          { name: "notes", label: "Keterangan", required: true, value: "Dalam perjalanan menuju tujuan" },
         ]}
         onClose={() => setEventTarget(null)}
         onSave={async (v) => {

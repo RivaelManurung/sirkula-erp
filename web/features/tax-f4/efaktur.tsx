@@ -1,6 +1,7 @@
 "use client";
 
 import { Select } from "@/components/select";
+import { MonthInput } from "@/components/month-input";
 import { useEffect, useState } from "react";
 import { CircleAlert, Download, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -84,7 +85,7 @@ export function EFakturScreen({ path }: { path: string }) {
       <Status tone="warn">Skema XML belum diverifikasi (Lampiran A V-07)</Status> — periksa kembali file XML sebelum diimpor manual ke Coretax.
     </p>
     <div className="form-fields" style={{ maxWidth: 520, marginBottom: 16 }}>
-      <label className="form-field"><span>Masa pajak (YYYY-MM)</span><input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
+      <label className="form-field"><span>Masa pajak</span><MonthInput value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
       <label className="form-field"><span>Status e-Faktur</span>
         <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="">Semua status</option>
@@ -102,11 +103,11 @@ export function EFakturScreen({ path }: { path: string }) {
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           columns={[
-            { key: "invoiceNumber", label: "No. faktur", render: (r) => txt(r, "invoiceNumber", txt(r, "number", r.id)) },
+            { key: "docNumber", label: "No. faktur", render: (r) => txt(r, "docNumber") },
             { key: "customerName", label: "Pelanggan", render: (r) => txt(r, "customerName") },
             { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
-            { key: "dppAmount", label: "DPP", numeric: true, render: (r) => formatDecimal(String(r.dppAmount ?? r.subtotal ?? "0")) },
-            { key: "taxAmount", label: "PPN", numeric: true, render: (r) => formatDecimal(String(r.taxAmount ?? "0")) },
+            { key: "dpp", label: "DPP", numeric: true, render: (r) => formatDecimal(String(r.dpp ?? "0")) },
+            { key: "taxTotal", label: "PPN", numeric: true, render: (r) => formatDecimal(String(r.taxTotal ?? "0")) },
             { key: "efakturNumber", label: "NSFP / No. e-Faktur", render: (r) => txt(r, "efakturNumber") },
             { key: "efakturStatus", label: "Status", render: (r) => {
               const st = efakturStatusLabels[String(r.efakturStatus ?? "belum")] ?? { label: String(r.efakturStatus ?? "—") };

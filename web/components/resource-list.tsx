@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { CircleAlert, Ellipsis, List, Plus, RefreshCw, SearchX, X } from "lucide-react";
-import { api, ApiError } from "@/lib/api";
+import { api, apiAll, ApiError } from "@/lib/api";
 import type { Screen } from "@/lib/navigation";
 import { DocumentForm, type Field } from "./document-form";
 import { FilterBar, type Filter } from "./filter-bar";
@@ -30,7 +30,7 @@ export type Edit = {
   fullHref?: string;
   mapValues?: (values: Record<string, unknown>) => Record<string, unknown>;
 };
-type Action = { label: string; href: string; newTab?: boolean } | { label: string; edit: () => Edit | Promise<Edit> };
+export type Action = { label: string; href: string; newTab?: boolean } | { label: string; edit: () => Edit | Promise<Edit> };
 export type ListConfig = {
   endpoint: string;
   item: string;
@@ -43,6 +43,8 @@ export type ListConfig = {
   paged?: boolean;
   single?: boolean;
   read?: (result: unknown) => { rows: Row[]; total?: number };
+  /** Lengkapi atau gabungkan baris dengan data yang tidak dikirim endpoint daftar. */
+  enrich?: (rows: Row[]) => Promise<Row[]>;
   create?: () => Edit | Promise<Edit>;
   createHref?: string;
   createLabel?: string;
@@ -70,10 +72,11 @@ export function labelOf(row: Row) {
 }
 
 function readData(result: unknown, single?: boolean): { rows: Row[]; total?: number } {
-  const response = result as { data?: Row | Row[] | null; total?: number };
-  if (response.data == null && "data" in response) return { rows: [], total: response.total };
+  const response = result as { data?: Row | Row[] | null; total?: number; meta?: { total?: number } };
+  const total = response.total ?? response.meta?.total;
+  if (response.data == null && "data" in response) return { rows: [], total };
   if (single && response.data && !Array.isArray(response.data)) return { rows: [response.data] };
-  if (Array.isArray(response.data)) return { rows: response.data, total: response.total };
+  if (Array.isArray(response.data)) return { rows: response.data, total };
   throw new Error("Format data yang diterima tidak sesuai.");
 }
 
@@ -108,12 +111,17 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const [picked, setPicked] = useState<string[]>([]);
   const offset = /^\d{1,8}$/.test(rawOffset) ? Math.floor(parseInt(rawOffset, 10) / pageSize) * pageSize : 0;
   const query = new URLSearchParams();
+  for (const filter of filters) {
+    const value = filterValues[filter.key].trim();
+    if (value && (config.paged || filter.server)) query.set(filter.key, value);
+  }
   if (config.paged) {
-    for (const [key, value] of Object.entries(filterValues)) if (value.trim()) query.set(key, value.trim());
     query.set("limit", String(pageSize));
     query.set("offset", String(offset));
   }
-  const endpoint = config.endpoint + (query.size ? `?${query}` : "");
+  const endpoint = config.endpoint + (query.size ? `${config.endpoint.includes("?") ? "&" : "?"}${query}` : "");
+  // Ekspor dan cetak memakai filter yang sama dengan yang terlihat di layar.
+  const exportQuery = new URLSearchParams(Object.entries(filterValues).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
   const configRef = useRef(config);
   useEffect(() => { configRef.current = config; }, [config]);
   const [revision, setRevision] = useState(0);
@@ -143,10 +151,14 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
     const controller = new AbortController();
     const timeout = window.setTimeout(async () => {
       try {
-        const result = await api<unknown>(endpoint, { signal: controller.signal });
         const current = configRef.current;
+        const whole = !current.paged && !current.single && !current.read;
+        const result = whole
+          ? await apiAll<Row>(endpoint, { signal: controller.signal })
+          : await api<unknown>(endpoint, { signal: controller.signal });
         const data = current.read ? current.read(result) : readData(result, current.single);
-        data.rows = await completeRows(data.rows, user.branches);
+        if (current.enrich) data.rows = await current.enrich(data.rows);
+        data.rows = (await completeRows(data.rows, user.branches)).map((row, index) => row.id ? row : { ...row, id: `baris-${index}` });
         if (!controller.signal.aborted) setLoaded({ endpoint, revision, ...data });
       } catch (error) {
         if (!controller.signal.aborted) setLoaded({ endpoint, revision, rows: [], error: error as Error });
@@ -190,7 +202,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
     pendingDetail.current = controller;
     try {
       const result = await api<{ data: Row }>(config.detailEndpoint(row), { signal: controller.signal });
-      if (!controller.signal.aborted) setDetail(result.data);
+      const [full] = await completeRows([result.data], user.branches);
+      if (!controller.signal.aborted) setDetail(full);
     } catch (error) {
       if (!controller.signal.aborted) setNotice((error as Error).message);
     }
@@ -215,6 +228,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const rows = (current?.rows ?? []).filter((row) => {
     if (config.paged) return true;
     return filters.every((filter) => {
+      if (filter.server) return true;
       const value = filterValues[filter.key].trim().toLocaleLowerCase("id");
       if (!value) return true;
       const target = filter.key === "q" ? (config.searchKeys ?? ["name", "code"]).map((key) => str(row, key)).join(" ") : String(row[filter.key] ?? "");
@@ -255,7 +269,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         </Select>
       </label>}
       <button className="button icon-button" aria-label="Segarkan" title="Segarkan" onClick={refresh}><RefreshCw /></button>
-      {config.headerAction?.(query)}
+      {config.headerAction?.(exportQuery)}
       <details className="menu">
         <summary className="button icon-button" aria-label="Opsi halaman" title="Opsi halaman"><Ellipsis /></summary>
         <div className="popover">

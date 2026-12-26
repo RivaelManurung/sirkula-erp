@@ -12,6 +12,7 @@ import (
 
 	"sirkula/api/internal/auth"
 	"sirkula/api/internal/f6workflow/delegation"
+	"sirkula/api/internal/platform"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
 )
@@ -20,6 +21,7 @@ var validApprovalDocTypes = map[string]bool{
 	"purchase_request": true, "purchase_order": true, "goods_receipt": true, "vendor_bill": true,
 	"vendor_bill_match": true, "purchase_return": true, "debit_note": true, "payment": true,
 	"cash_transfer": true, "cash_transaction": true, "transfer_request": true, "party_bank_account": true,
+	"quotation": true, "sales_order": true, "sales_invoice": true, "customer_receipt": true, "stock_disposal": true,
 }
 
 type ApprovalRule struct {
@@ -270,7 +272,7 @@ func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f Approv
 	}
 	rows.Close()
 	for i := range out {
-		s.markDelegated(ctx, actor, &out[i])
+		s.markDecidable(ctx, actor, &out[i])
 	}
 	return out, total, nil
 }
@@ -293,17 +295,23 @@ func (s *Service) GetApproval(ctx context.Context, actor *auth.Actor, id string)
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
 	view := &ApprovalView{approvalInfo: *a, CanDecide: a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID}
-	s.markDelegated(ctx, actor, view)
+	s.markDecidable(ctx, actor, view)
 	return view, nil
 }
 
-// markDelegated menandai CanDecide bila wewenang datang dari delegasi (APR-05).
-func (s *Service) markDelegated(ctx context.Context, actor *auth.Actor, v *ApprovalView) {
-	if v.CanDecide || v.Status != "menunggu" || v.RequestedBy == actor.ID {
+// markDecidable melengkapi CanDecide: delegasi (APR-05) menambah, pembuat dokumen selalu dikecualikan.
+func (s *Service) markDecidable(ctx context.Context, actor *auth.Actor, v *ApprovalView) {
+	if v.Status != "menunggu" || v.RequestedBy == actor.ID {
 		return
 	}
-	grant, err := delegation.Find(ctx, s.pool, actor.ID, v.RequiredRoleID, v.BranchID, v.RequestedBy)
-	v.CanDecide = err == nil && grant != nil
+	if !v.CanDecide {
+		grant, err := delegation.Find(ctx, s.pool, actor.ID, v.RequiredRoleID, v.BranchID, v.RequestedBy)
+		v.CanDecide = err == nil && grant != nil
+	}
+	if v.CanDecide {
+		own, err := isDocCreator(ctx, s.pool, v.DocType, v.DocID, actor.ID)
+		v.CanDecide = err == nil && !own
+	}
 }
 
 func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, decision, reason string, meta system.AuditMeta) (*ApprovalView, error) {
@@ -343,6 +351,11 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 	if a.RequestedBy == actor.ID {
 		return nil, shared.Forbidden("Pembuat dokumen tidak boleh menyetujui atau memutuskan dokumennya sendiri.")
 	}
+	if own, err := isDocCreator(ctx, tx, a.DocType, a.DocID, actor.ID); err != nil {
+		return nil, err
+	} else if own {
+		return nil, shared.Forbidden("Pembuat dokumen tidak boleh menyetujui atau memutuskan dokumennya sendiri.")
+	}
 	// APR-05: tanpa peran sendiri, boleh memakai delegasi aktif (bukan dari pembuat).
 	var grant *delegation.Grant
 	if !actorHasRole(actor, a.RequiredRoleID) {
@@ -351,6 +364,12 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 		}
 		if grant == nil {
 			return nil, shared.Forbidden("Hanya peran " + a.RequiredRole + " yang dapat memutuskan permintaan ini.")
+		}
+		// Wewenang pinjaman dari pembuat dokumen sama saja dengan menyetujui sendiri.
+		if own, err := isDocCreator(ctx, tx, a.DocType, a.DocID, grant.DelegatorID); err != nil {
+			return nil, err
+		} else if own {
+			return nil, shared.Forbidden("Delegasi dari pembuat dokumen tidak dapat dipakai.")
 		}
 	}
 
@@ -504,9 +523,11 @@ func scanBankAccount(row pgx.Row) (*PartyBankAccount, error) {
 }
 
 func (s *Service) ListPartyBankAccounts(ctx context.Context, actor *auth.Actor, partyID string) ([]PartyBankAccount, error) {
-	if err := auth.Authorize(actor, "contacts:view", ""); err != nil {
+	if err := s.authorizeParty(ctx, actor, partyID); err != nil {
 		return nil, err
 	}
+	// Nomor rekening penuh hanya untuk yang mengurus pembayaran.
+	fullNumber := actor.HasAnyPermission("invoices_payments:create", "invoices_payments:post", "invoices_payments:approve")
 	rows, err := s.pool.Query(ctx, `SELECT `+bankAccountCols+` FROM party_bank_account WHERE party_id = $1 AND active = true ORDER BY is_default DESC, bank_name, id`, partyID)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca rekening bank kontak.", err)
@@ -517,6 +538,9 @@ func (s *Service) ListPartyBankAccounts(ctx context.Context, actor *auth.Actor, 
 		b, err := scanBankAccount(rows)
 		if err != nil {
 			return nil, shared.Internal("Gagal memindai rekening bank.", err)
+		}
+		if !fullNumber {
+			b.AccountNumber = maskAccountNumber(b.AccountNumber)
 		}
 		out = append(out, *b)
 	}
@@ -532,6 +556,9 @@ func (s *Service) RequestPartyBankAccountChange(ctx context.Context, actor *auth
 	in.AccountHolder = strings.TrimSpace(in.AccountHolder)
 	if in.BankName == "" || in.AccountNumber == "" || in.AccountHolder == "" {
 		return nil, shared.BadRequest("Nama bank, nomor rekening, dan pemilik rekening wajib diisi.")
+	}
+	if strings.ContainsAny(in.AccountNumber, "•*") {
+		return nil, shared.BadRequest("Nomor rekening masih tersamar; isi nomor lengkap.")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -761,8 +788,37 @@ func loadSupplierSettingTx(ctx context.Context, tx pgx.Tx, partyID string) (*Sup
 	return &st, nil
 }
 
-func (s *Service) GetSupplierSetting(ctx context.Context, actor *auth.Actor, partyID string) (*SupplierSetting, error) {
+// authorizeParty menerapkan izin, cabang, dan batasan milik sendiri (ADM-21) pada data turunan kontak.
+func (s *Service) authorizeParty(ctx context.Context, actor *auth.Actor, partyID string) error {
 	if err := auth.Authorize(actor, "contacts:view", ""); err != nil {
+		return err
+	}
+	var branchID, ownerID string
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(branch_id, ''), COALESCE(owner_id, '') FROM party WHERE id = $1`, partyID).Scan(&branchID, &ownerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return shared.NotFound("Kontak tidak ditemukan.")
+	}
+	if err != nil {
+		return shared.Internal("Gagal membaca kontak.", err)
+	}
+	if platform.IsOwnerScoped(actor) && ownerID != actor.ID {
+		return shared.Forbidden("Anda tidak memiliki akses ke kontak ini.")
+	}
+	return auth.Authorize(actor, "contacts:view", branchID)
+}
+
+func maskAccountNumber(n string) string {
+	r := []rune(n)
+	if len(r) > 4 {
+		r = r[len(r)-4:]
+	} else {
+		r = nil
+	}
+	return "••••" + string(r)
+}
+
+func (s *Service) GetSupplierSetting(ctx context.Context, actor *auth.Actor, partyID string) (*SupplierSetting, error) {
+	if err := s.authorizeParty(ctx, actor, partyID); err != nil {
 		return nil, err
 	}
 	tx, err := s.pool.Begin(ctx)

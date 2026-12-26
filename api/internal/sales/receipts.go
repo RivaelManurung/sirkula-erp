@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -380,7 +381,12 @@ func validateReceiptInput(in CustomerReceiptInput) (kind string, amount, dedTota
 		return "", decimal.Zero, decimal.Zero, decimal.Zero, shared.BadRequest("Total potongan melebihi jumlah penerimaan.")
 	}
 	allocTotal := decimal.Zero
+	seen := map[string]bool{}
 	for i, a := range in.Allocations {
+		if seen[strings.TrimSpace(a.InvoiceID)] {
+			return "", decimal.Zero, decimal.Zero, decimal.Zero, shared.BadRequest(fmt.Sprintf("Alokasi %d: faktur yang sama dipilih dua kali.", i+1))
+		}
+		seen[strings.TrimSpace(a.InvoiceID)] = true
 		if strings.TrimSpace(a.InvoiceID) == "" {
 			return "", decimal.Zero, decimal.Zero, decimal.Zero, shared.BadRequest(fmt.Sprintf("Alokasi %d: faktur wajib dipilih.", i+1))
 		}
@@ -663,6 +669,9 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *auth.Actor, id
 	if status != "draft" && status != "approved" {
 		return nil, shared.Conflict("Hanya penerimaan draft/approved yang dapat diposting.")
 	}
+	if err := requireDraftApprovalFreeTx(ctx, tx, status, "customer_receipt", branchID, mustDec(amtStr)); err != nil {
+		return nil, err
+	}
 	if _, err := system.RequireOpenPeriodTx(ctx, tx, postingDate); err != nil {
 		return nil, err
 	}
@@ -730,32 +739,25 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *auth.Actor, id
 	arows.Close()
 
 	allocTotal := decimal.Zero
+	sort.Slice(allocs, func(i, j int) bool { return allocs[i].invID < allocs[j].invID })
+	perInvoice := map[string]decimal.Decimal{}
 	for _, a := range allocs {
-		var invStatus, invCustID, oiBalStr string
-		var invHold bool
-		err := tx.QueryRow(ctx, `
-			SELECT status, customer_id, payment_hold,
-			       COALESCE((SELECT sum(o.amount) FROM open_item_entry o WHERE o.kind='receivable' AND o.target_type='sales_invoice' AND o.target_id=si.id), 0)::text
-			FROM sales_invoice si WHERE id = $1 FOR UPDATE
-		`, a.invID).Scan(&invStatus, &invCustID, &invHold, &oiBalStr)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, shared.BadRequest("Faktur penjualan yang dialokasikan tidak ditemukan.")
-		}
+		inv, err := lockInvoiceTx(ctx, tx, a.invID)
 		if err != nil {
-			return nil, shared.Internal("Gagal memeriksa faktur penjualan.", err)
+			return nil, err
 		}
-		if invCustID != customerID {
+		if inv.customerID != customerID {
 			return nil, shared.BadRequest("Faktur penjualan milik pelanggan berbeda.")
 		}
-		if invStatus != "posted" {
+		if inv.status != "posted" {
 			return nil, shared.Conflict("Faktur penjualan belum diposting.")
 		}
-		if invHold {
+		if inv.hold {
 			return nil, shared.Conflict("Faktur penjualan sedang ditahan pembayaran.")
 		}
-		outstanding := mustDec(oiBalStr)
-		if a.amt.GreaterThan(outstanding) {
-			return nil, shared.Conflict(fmt.Sprintf("Alokasi (%s) melebihi sisa piutang faktur (%s) (BR-07).", moneyStr(a.amt), moneyStr(outstanding)))
+		perInvoice[a.invID] = perInvoice[a.invID].Add(a.amt)
+		if perInvoice[a.invID].GreaterThan(inv.outstanding) {
+			return nil, shared.Conflict(fmt.Sprintf("Alokasi (%s) melebihi sisa piutang faktur (%s) (BR-07).", moneyStr(perInvoice[a.invID]), moneyStr(inv.outstanding)))
 		}
 		allocTotal = allocTotal.Add(a.amt)
 	}
@@ -958,49 +960,11 @@ func (s *Service) CancelCustomerReceipt(ctx context.Context, actor *auth.Actor, 
 			return nil, err
 		}
 		if jeID != nil && *jeID != "" {
-			rjID, err := reverseJournalByIDTx(ctx, tx, actor, *jeID, "CR", branchID, postingDate, "customer_receipt", id, "Pembatalan penerimaan "+ptrStr(docNum)+": "+reason, meta)
+			rjID, err := reverseReceiptLedgerTx(ctx, tx, actor, id, branchID, "Pembatalan penerimaan "+ptrStr(docNum)+": "+reason, meta)
 			if err != nil {
 				return nil, err
 			}
 			revJEID = &rjID
-
-			// Reverse every open_item_entry posted by this receipt
-			oiRows, err := tx.Query(ctx, `
-				SELECT id, kind, party_id, account_id, target_type, target_id, amount::text
-				FROM open_item_entry WHERE source_type = 'customer_receipt' AND source_id = $1
-			`, id)
-			if err != nil {
-				return nil, shared.Internal("Gagal membaca open item penerimaan.", err)
-			}
-			var revItems []accounting.OpenItemInput
-			for oiRows.Next() {
-				var oiID, oiKind, pID, accID, tType, tID, aStr string
-				if err := oiRows.Scan(&oiID, &oiKind, &pID, &accID, &tType, &tID, &aStr); err == nil {
-					amt := mustDec(aStr).Neg()
-					revItems = append(revItems, accounting.OpenItemInput{
-						Kind:           oiKind,
-						PartyID:        pID,
-						AccountID:      accID,
-						BranchID:       branchID,
-						SourceType:     "customer_receipt_cancel",
-						SourceID:       id,
-						TargetType:     tType,
-						TargetID:       tID,
-						Currency:       "IDR",
-						Amount:         amt,
-						AmountCurrency: amt,
-						PostingDate:    postingDate,
-						JournalEntryID: rjID,
-						ReversesID:     oiID,
-					})
-				}
-			}
-			oiRows.Close()
-			if len(revItems) > 0 {
-				if err := accounting.PostOpenItemsTx(ctx, tx, actor, revItems); err != nil {
-					return nil, err
-				}
-			}
 		}
 		_, _ = tx.Exec(ctx, `UPDATE customer_receipt_allocation SET status='dilepas', release_reason=$2, released_by=$3, released_at=now() WHERE receipt_id=$1 AND status='aktif'`, id, reason, actor.ID)
 	}
@@ -1078,25 +1042,25 @@ func (s *Service) AllocateCustomerReceipt(ctx context.Context, actor *auth.Actor
 		amt   decimal.Decimal
 	}
 	var vAllocs []validatedAlloc
+	seen := map[string]bool{}
+	sort.Slice(allocations, func(i, j int) bool { return allocations[i].InvoiceID < allocations[j].InvoiceID })
 	for i, a := range allocations {
+		if seen[a.InvoiceID] {
+			return nil, shared.BadRequest("Faktur yang sama dipilih dua kali.")
+		}
+		seen[a.InvoiceID] = true
 		amt, err := shared.ParseMoney(a.Amount)
 		if err != nil || !amt.IsPositive() {
 			return nil, shared.BadRequest(fmt.Sprintf("Alokasi %d: jumlah harus lebih dari 0.", i+1))
 		}
-		var invStatus, invCustID, oiBalStr string
-		var invHold bool
-		err = tx.QueryRow(ctx, `
-			SELECT status, customer_id, payment_hold,
-			       COALESCE((SELECT sum(o.amount) FROM open_item_entry o WHERE o.kind='receivable' AND o.target_type='sales_invoice' AND o.target_id=si.id), 0)::text
-			FROM sales_invoice si WHERE id = $1 FOR UPDATE
-		`, a.InvoiceID).Scan(&invStatus, &invCustID, &invHold, &oiBalStr)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, shared.BadRequest("Faktur penjualan tidak ditemukan.")
+		inv, err := lockInvoiceTx(ctx, tx, a.InvoiceID)
+		if err != nil {
+			return nil, err
 		}
-		if invCustID != customerID || invStatus != "posted" || invHold {
+		if inv.customerID != customerID || inv.status != "posted" || inv.hold {
 			return nil, shared.Conflict("Faktur penjualan tidak valid untuk alokasi.")
 		}
-		if amt.GreaterThan(mustDec(oiBalStr)) {
+		if amt.GreaterThan(inv.outstanding) {
 			return nil, shared.Conflict("Jumlah alokasi melebihi sisa piutang faktur (BR-07).")
 		}
 		totalNew = totalNew.Add(amt)
@@ -1118,7 +1082,7 @@ func (s *Service) AllocateCustomerReceipt(ctx context.Context, actor *auth.Actor
 		PostingDate:   allocDate,
 		SourceType:    "customer_receipt",
 		SourceID:      id,
-		Purpose:       "allocate",
+		Purpose:       "allocate:" + shared.NewID("alc"),
 		Memo:          "Alokasi uang muka " + ptrStr(docNum),
 		Lines: []accounting.JournalLineInput{
 			{AccountID: advAccID, BranchID: branchID, PartyID: customerID, Debit: totalNew, Memo: "Penggunaan uang muka " + ptrStr(docNum)},
@@ -1174,13 +1138,13 @@ func (s *Service) ReleaseCustomerReceiptAllocation(ctx context.Context, actor *a
 	}
 	defer tx.Rollback(ctx)
 
-	var receiptID, invID, status, amtStr, branchID, customerID string
+	var receiptID, invID, status, amtStr, branchID, customerID, receiptStatus string
 	err = tx.QueryRow(ctx, `
-		SELECT a.receipt_id, a.invoice_id, a.status, a.amount::text, cr.branch_id, cr.customer_id
+		SELECT a.receipt_id, a.invoice_id, a.status, a.amount::text, cr.branch_id, cr.customer_id, cr.status
 		FROM customer_receipt_allocation a
 		JOIN customer_receipt cr ON cr.id = a.receipt_id
 		WHERE a.id = $1 FOR UPDATE
-	`, allocID).Scan(&receiptID, &invID, &status, &amtStr, &branchID, &customerID)
+	`, allocID).Scan(&receiptID, &invID, &status, &amtStr, &branchID, &customerID, &receiptStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Alokasi penerimaan tidak ditemukan.")
 	}
@@ -1192,6 +1156,9 @@ func (s *Service) ReleaseCustomerReceiptAllocation(ctx context.Context, actor *a
 	}
 	if status != "aktif" {
 		return nil, shared.Conflict("Alokasi sudah dilepas.")
+	}
+	if receiptStatus != "posted" {
+		return nil, shared.Conflict("Alokasi hanya dapat dilepas dari penerimaan yang sudah diposting.")
 	}
 
 	amt := mustDec(amtStr)
@@ -1211,7 +1178,7 @@ func (s *Service) ReleaseCustomerReceiptAllocation(ctx context.Context, actor *a
 		PostingDate:   relDate,
 		SourceType:    "customer_receipt",
 		SourceID:      receiptID,
-		Purpose:       "release_alloc",
+		Purpose:       "release_alloc:" + allocID,
 		Memo:          "Pelepasan alokasi penerimaan: " + reason,
 		Lines: []accounting.JournalLineInput{
 			{AccountID: arAccID, BranchID: branchID, PartyID: customerID, Debit: amt, Memo: "Pemulihan piutang"},
@@ -1369,4 +1336,75 @@ func (s *Service) CreateTaxWithholdingSlip(ctx context.Context, actor *auth.Acto
 		&out.ReceiptID, &out.ReceiptNumber, &out.WithholdingTypeID,
 		&out.SlipNumber, &out.SlipDate, &out.BaseAmount, &out.TaxAmount, &out.Notes, &out.CreatedBy, &out.CreatedAt)
 	return &out, nil
+}
+
+// reverseReceiptLedgerTx membalik semua jurnal penerimaan (posting, alokasi, lepas
+// alokasi) beserta open item masing-masing. Mengembalikan jurnal pembalik posting.
+func reverseReceiptLedgerTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, id, branchID, memo string, meta system.AuditMeta) (string, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id, purpose, posting_date::text FROM journal_entry
+		WHERE source_type = 'customer_receipt' AND source_id = $1 AND reverses_id IS NULL
+		ORDER BY created_at, id
+	`, id)
+	if err != nil {
+		return "", shared.Internal("Gagal membaca jurnal penerimaan.", err)
+	}
+	type entry struct{ id, purpose, date string }
+	entries, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (entry, error) {
+		var e entry
+		err := r.Scan(&e.id, &e.purpose, &e.date)
+		return e, err
+	})
+	if err != nil {
+		return "", shared.Internal("Gagal membaca jurnal penerimaan.", err)
+	}
+
+	postReversal := ""
+	for _, e := range entries {
+		purpose := "reverse:" + e.id
+		if e.purpose == "post" {
+			purpose = "reverse"
+		}
+		rjID, err := reverseJournalPurposeTx(ctx, tx, actor, e.id, "CR", branchID, e.date, "customer_receipt", id, purpose, memo, meta)
+		if err != nil {
+			return "", err
+		}
+		if e.purpose == "post" {
+			postReversal = rjID
+		}
+
+		oiRows, err := tx.Query(ctx, `
+			SELECT id, kind, party_id, account_id, branch_id, target_type, target_id, amount::text, posting_date::text, source_id
+			FROM open_item_entry WHERE journal_entry_id = $1
+		`, e.id)
+		if err != nil {
+			return "", shared.Internal("Gagal membaca open item penerimaan.", err)
+		}
+		items, err := pgx.CollectRows(oiRows, func(r pgx.CollectableRow) (accounting.OpenItemInput, error) {
+			// source_id asal dipertahankan (lepas alokasi memakai id alokasi) agar
+			// tiap sumber bernetto nol.
+			it := accounting.OpenItemInput{SourceType: "customer_receipt_cancel", Currency: "IDR", JournalEntryID: rjID}
+			var amt string
+			err := r.Scan(&it.ReversesID, &it.Kind, &it.PartyID, &it.AccountID, &it.BranchID, &it.TargetType, &it.TargetID, &amt, &it.PostingDate, &it.SourceID)
+			it.Amount = mustDec(amt).Neg()
+			it.AmountCurrency = it.Amount
+			return it, err
+		})
+		if err != nil {
+			return "", shared.Internal("Gagal membaca open item penerimaan.", err)
+		}
+		if err := accounting.PostOpenItemsTx(ctx, tx, actor, items); err != nil {
+			return "", err
+		}
+	}
+
+	// Sisa uang muka yang tidak nol berarti sudah dipakai dokumen lain.
+	var advStr string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0)::text FROM open_item_entry WHERE target_type = 'customer_receipt' AND target_id = $1`, id).Scan(&advStr); err != nil {
+		return "", shared.Internal("Gagal memeriksa uang muka.", err)
+	}
+	if !mustDec(advStr).IsZero() {
+		return "", shared.Conflict("Uang muka penerimaan ini sudah dipakai dokumen lain; batalkan dokumen itu dulu.")
+	}
+	return postReversal, nil
 }

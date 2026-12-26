@@ -284,6 +284,14 @@ func (s *Service) GetEntityHistory(ctx context.Context, actor *auth.Actor, entit
 	if entity == "" || entityID == "" {
 		return nil, shared.BadRequest("entity dan entityId wajib diisi.")
 	}
+	// Without audit_log:view this is only the document timeline (DOC-08): the
+	// record must be readable, and stored values and IP stay with the audit log.
+	full := actor.HasPermission("audit_log:view")
+	if !full {
+		if _, err := AuthorizeEntity(ctx, s.pool, actor, entity, entityID, false); err != nil {
+			return nil, err
+		}
+	}
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, at, actor_id, actor_email, action, entity, entity_id, branch_id, before, after, reason, request_id, ip
@@ -303,6 +311,9 @@ func (s *Service) GetEntityHistory(ctx context.Context, actor *auth.Actor, entit
 		var e system.AuditEntry
 		if err := rows.Scan(&e.ID, &e.At, &e.ActorID, &e.ActorEmail, &e.Action, &e.Entity, &e.EntityID, &e.BranchID, &e.Before, &e.After, &e.Reason, &e.RequestID, &e.IP); err != nil {
 			return nil, shared.Internal("Gagal memindai riwayat entitas.", err)
+		}
+		if !full {
+			e.Before, e.After, e.IP = nil, nil, nil
 		}
 		out = append(out, e)
 	}

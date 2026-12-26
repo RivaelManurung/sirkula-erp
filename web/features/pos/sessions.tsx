@@ -10,8 +10,6 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import {
-  computePosCashVariance,
-  computePosExpectedCash,
   makeF5IdempotencyKey,
   posSessionStatusLabels,
 } from "@/lib/f5";
@@ -24,7 +22,8 @@ export function PosSessionsScreen({ path }: { path: string }) {
   const user = useSession();
   const [rows, setRows] = useState<Rec[]>();
   const [branches, setBranches] = useState<Option[]>([]);
-  const [warehouses, setWarehouses] = useState<Option[]>([]);
+  const [warehouses, setWarehouses] = useState<(Option & { branchId?: string })[]>([]);
+  const [cashAccounts, setCashAccounts] = useState<(Option & { frozen?: boolean })[]>([]);
   const [showOpen, setShowOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<Rec | null>(null);
   const [closeTarget, setCloseTarget] = useState<Rec | null>(null);
@@ -35,6 +34,9 @@ export function PosSessionsScreen({ path }: { path: string }) {
   useEffect(() => {
     api<{ data: Option[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
     api<{ data: Option[] }>("/warehouses").then((r) => setWarehouses(r.data ?? [])).catch(() => undefined);
+    api<{ data: Option[] }>("/accounts?accountType=cash&isGroup=false&active=true")
+      .then((r) => setCashAccounts((r.data ?? []).filter((a: Option & { frozen?: boolean }) => !a.frozen)))
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -64,27 +66,12 @@ export function PosSessionsScreen({ path }: { path: string }) {
           { key: "branchName", label: "Cabang", render: (r) => String(r.branchName ?? "—") },
           { key: "cashierName", label: "Kasir", render: (r) => String(r.cashierName ?? "—") },
           { key: "openingFloat", label: "Modal awal", numeric: true, render: (r) => formatDecimal(String(r.openingFloat ?? "0")) },
-          { key: "cashSales", label: "Penjualan tunai", numeric: true, render: (r) => formatDecimal(String(r.cashSales ?? "0")) },
-          { key: "expectedCash", label: "Kas seharusnya", numeric: true, render: (r) => {
-            const exp = String(r.expectedCash ?? computePosExpectedCash({
-              openingFloat: String(r.openingFloat ?? "0"),
-              cashSales: String(r.cashSales ?? "0"),
-              cashIn: String(r.cashIn ?? "0"),
-              cashOut: String(r.cashOut ?? "0"),
-            }));
-            return formatDecimal(exp);
-          } },
+          { key: "expectedCash", label: "Kas seharusnya", numeric: true, render: (r) => formatDecimal(String(r.expectedCash ?? "0")) },
           { key: "countedCash", label: "Hitung fisik", numeric: true, render: (r) => r.countedCash !== undefined && r.countedCash !== null ? formatDecimal(String(r.countedCash)) : "—" },
-          { key: "variance", label: "Selisih", numeric: true, render: (r) => {
-            if (r.countedCash === undefined || r.countedCash === null) return "—";
-            const exp = String(r.expectedCash ?? computePosExpectedCash({
-              openingFloat: String(r.openingFloat ?? "0"),
-              cashSales: String(r.cashSales ?? "0"),
-              cashIn: String(r.cashIn ?? "0"),
-              cashOut: String(r.cashOut ?? "0"),
-            }));
-            const v = String(r.variance ?? computePosCashVariance(String(r.countedCash), exp));
-            return <Status tone={v === "0.00" || v === "0" ? "good" : "bad"}>{formatDecimal(v)}</Status>;
+          { key: "varianceAmount", label: "Selisih", numeric: true, render: (r) => {
+            if (r.varianceAmount === undefined || r.varianceAmount === null) return "—";
+            const v = String(r.varianceAmount);
+            return <Status tone={/^-?0(\.0+)?$/.test(v) ? "good" : "bad"}>{formatDecimal(v)}</Status>;
           } },
           { key: "status", label: "Status", render: (r) => {
             const st = posSessionStatusLabels[String(r.status ?? "open")] ?? { label: String(r.status ?? "open") };
@@ -111,14 +98,16 @@ export function PosSessionsScreen({ path }: { path: string }) {
         title="Buka Sesi Kasir"
         submitLabel="Buka Sesi"
         fields={[
-          { name: "branchId", label: "Cabang", kind: "select", required: true, value: branches[0]?.id ?? "", options: branches.map((b) => ({ value: b.id, label: b.name })) },
-          { name: "warehouseId", label: "Gudang jual", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: w.name })) },
+          { name: "warehouseId", label: "Gudang jual (menentukan cabang)", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: [w.name, branches.find((b) => b.id === w.branchId)?.name].filter(Boolean).join(" — ") })) },
+          { name: "cashAccountId", label: "Akun kas", kind: "select", required: true, value: cashAccounts[0]?.id ?? "", options: cashAccounts.map((a) => ({ value: a.id, label: a.code ? `${a.code} — ${a.name}` : a.name })) },
           { name: "openingFloat", label: "Modal awal (kas tunai)", kind: "decimal", required: true, value: "0.00" },
           { name: "notes", label: "Catatan", value: "" },
         ]}
         onClose={() => setShowOpen(false)}
         onSave={async (v) => {
-          await api("/pos/sessions", { method: "POST", body: JSON.stringify(v) });
+          if (!v.warehouseId || !v.cashAccountId) throw new Error("Pilih gudang jual dan akun kas.");
+          const branchId = warehouses.find((w) => w.id === v.warehouseId)?.branchId;
+          await api("/pos/sessions", { method: "POST", body: JSON.stringify({ ...v, branchId }) });
           setShowOpen(false);
           setNotice("Sesi kasir berhasil dibuka.");
           setRevision((x) => x + 1);

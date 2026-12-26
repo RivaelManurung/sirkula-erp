@@ -7,10 +7,10 @@ import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
-import { api, ApiError, has } from "@/lib/api";
+import { api, apiAll, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, parseIdrAmount, sumDecimals } from "@/lib/decimal";
 import { buildPaymentBatchPayload, paymentBatchStatusLabels } from "@/lib/f4";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -44,7 +44,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<{ billId: string; vendorId: string; amount: string }[]>([
-    { billId: "", vendorId: "", amount: "0.00" },
+    { billId: "", vendorId: "", amount: "" },
   ]);
 
   useEffect(() => {
@@ -58,13 +58,27 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
       setBanks(opts);
       if (opts[0] && !bankAccountId) setBankAccountId(opts[0].value);
     }).catch(() => undefined);
-    api<{ data: Rec[] }>("/vendor-bills?status=posted").then((r) => {
-      setBills((r.data ?? []).map((b) => ({ ...b, id: String(b.id) })));
+    // Daftar tagihan tidak menghitung sisa; sisanya diambil dari buku pembantu utang.
+    Promise.all([
+      apiAll<Rec>("/vendor-bills?status=posted"),
+      apiAll<Rec>("/open-items?kind=payable").catch(() => ({ data: [] as Rec[] })),
+    ]).then(([billList, items]) => {
+      const entries = new Map<string, string[]>();
+      for (const entry of items.data) {
+        if (entry.targetType !== "vendor_bill") continue;
+        const key = String(entry.targetId);
+        entries.set(key, [...(entries.get(key) ?? []), String(entry.amount)]);
+      }
+      setBills(billList.data.flatMap((bill) => {
+        const amounts = entries.get(String(bill.id));
+        const outstanding = amounts ? sumDecimals(amounts) : "";
+        return amounts && compareDecimal(outstanding, "0") <= 0 ? [] : [{ ...bill, id: String(bill.id), outstanding }];
+      }));
     }).catch(() => undefined);
   }, []);
 
   useEffect(() => {
-    api<{ data: Rec[] }>("/payment-batches")
+    apiAll<Rec>("/payment-batches")
       .then((r) => { setRows((r.data ?? []).map((x) => ({ ...x, id: String(x.id) }))); setProblem(""); })
       .catch((e: unknown) => { setRows([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat batch pembayaran."); });
   }, [revision]);
@@ -72,7 +86,12 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
   async function saveBatch(e: React.FormEvent) {
     e.preventDefault();
     setProblem(""); setNotice("");
-    const payload = buildPaymentBatchPayload({ branchId, bankAccountId, paymentDate, notes, items });
+    const parsed = items.map((item) => ({ ...item, amount: item.amount ? parseIdrAmount(item.amount) : "" }));
+    if (parsed.some((item) => item.amount === null)) {
+      setProblem("Nominal bayar harus berupa angka, contoh 1.500.000,00.");
+      return;
+    }
+    const payload = buildPaymentBatchPayload({ branchId, bankAccountId, paymentDate, notes, items: parsed as typeof items });
     if (!payload.items.length) {
       setProblem("Tambahkan minimal satu tagihan dengan nominal lebih dari 0.");
       return;
@@ -82,7 +101,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
       setNotice("Usulan batch pembayaran disimpan sebagai draft.");
       setCreating(false);
       setNotes("");
-      setItems([{ billId: "", vendorId: "", amount: "0.00" }]);
+      setItems([{ billId: "", vendorId: "", amount: "" }]);
       setRevision((v) => v + 1);
     } catch (err) {
       setProblem(err instanceof ApiError ? err.message : "Gagal menyimpan batch pembayaran.");
@@ -147,7 +166,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
         <div style={{ marginTop: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
             <strong>Daftar tagihan pemasok</strong>
-            <button type="button" className="button" onClick={() => setItems((p) => [...p, { billId: "", vendorId: "", amount: "0.00" }])}><Plus /> Tambah tagihan</button>
+            <button type="button" className="button" onClick={() => setItems((p) => [...p, { billId: "", vendorId: "", amount: "" }])}><Plus /> Tambah tagihan</button>
           </div>
           {items.map((item, idx) => (
             <div key={idx} className="form-fields" style={{ maxWidth: 820, marginBottom: 8, alignItems: "end" }}>
@@ -157,13 +176,13 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
                   setItems((p) => p.map((x, i) => (i === idx ? {
                     billId: e.target.value,
                     vendorId: String(bill?.vendorId ?? ""),
-                    amount: String(bill?.outstandingAmount ?? bill?.amountPayable ?? "0.00"),
+                    amount: bill?.outstanding ? formatDecimal(String(bill.outstanding)) : "",
                   } : x)));
                 }} required>
                   <option value="">Pilih tagihan terposting</option>
                   {bills.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {String(b.vendorBillNo ?? b.number ?? b.id)} — {String(b.vendorName ?? "")} ({formatDecimal(String(b.outstandingAmount ?? b.amountPayable ?? "0"))})
+                      {String(b.number || b.vendorBillNo || "Belum bernomor")} — {String(b.vendorName ?? "")}{b.outstanding ? ` (sisa ${formatDecimal(String(b.outstanding))})` : ""}
                     </option>
                   ))}
                 </Select></label>

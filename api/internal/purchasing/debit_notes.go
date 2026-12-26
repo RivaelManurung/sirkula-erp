@@ -410,6 +410,9 @@ func (s *Service) PostDebitNote(ctx context.Context, actor *auth.Actor, id strin
 	if d.Status != "draft" && d.Status != "approved" {
 		return nil, shared.Conflict("Nota koreksi tidak dapat diposting pada status saat ini.")
 	}
+	if err := requireApprovalTx(ctx, tx, "debit_note", d.BranchID, d.Status, mustDec(d.GrandTotal)); err != nil {
+		return nil, err
+	}
 	periodID, err := system.RequireOpenPeriodTx(ctx, tx, d.PostingDate)
 	if err != nil {
 		return nil, err

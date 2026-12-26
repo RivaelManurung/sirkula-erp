@@ -3,6 +3,7 @@ package httpapi
 import (
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,7 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	r.Use(s.securityHeadersMiddleware())
 
 	api := r.Group("/api")
+	api.Use(s.originGuard())
 
 	// Public endpoints
 	api.GET("/health", s.handleHealth)
@@ -211,6 +213,52 @@ func (s *Server) securityHeadersMiddleware() gin.HandlerFunc {
 		c.Header("Referrer-Policy", "same-origin")
 		c.Next()
 	}
+}
+
+// originGuard blocks cross-site state-changing requests that would ride on the
+// session cookie. Bearer requests carry no ambient credential and are exempt;
+// requests without Origin and Referer do not come from a browser form or fetch.
+func (s *Server) originGuard() gin.HandlerFunc {
+	trusted := map[string]bool{}
+	for _, o := range s.cfg.TrustedOrigins {
+		if origin := originOf(o); origin != "" {
+			trusted[origin] = true
+		}
+	}
+	return func(c *gin.Context) {
+		switch c.Request.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			return
+		}
+		if _, ok := bearerToken(c); ok {
+			return
+		}
+		source := c.GetHeader("Origin")
+		if source == "" {
+			source = c.GetHeader("Referer")
+		}
+		if source == "" {
+			return
+		}
+		origin := originOf(source)
+		if origin != "" {
+			u, _ := url.Parse(origin)
+			if trusted[origin] || strings.EqualFold(u.Host, c.Request.Host) {
+				return
+			}
+		}
+		writeErr(c, shared.Forbidden("Asal permintaan tidak dipercaya."))
+		c.Abort()
+	}
+}
+
+// originOf reduces a URL to scheme://host, or "" when it has neither.
+func originOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return strings.ToLower(u.Scheme + "://" + u.Host)
 }
 
 func (s *Server) requireAuth() gin.HandlerFunc {

@@ -282,7 +282,9 @@ func TestF0ReviewR2Fixes(t *testing.T) {
 		if cRole.Code != http.StatusCreated {
 			t.Fatalf("create role failed: %d %s", cRole.Code, cRole.Body.String())
 		}
-		var rr struct{ Data system.RoleDTO `json:"data"` }
+		var rr struct {
+			Data system.RoleDTO `json:"data"`
+		}
 		_ = json.Unmarshal(cRole.Body.Bytes(), &rr)
 		uRole := doJSON(t, env.router, "PUT", "/api/roles/"+rr.Data.ID, map[string]any{
 			"name": "Role R2 Renamed", "reason": "Ganti nama saja",
@@ -290,7 +292,9 @@ func TestF0ReviewR2Fixes(t *testing.T) {
 		if uRole.Code != http.StatusOK {
 			t.Fatalf("update role failed: %d %s", uRole.Code, uRole.Body.String())
 		}
-		var ur struct{ Data system.RoleDTO `json:"data"` }
+		var ur struct {
+			Data system.RoleDTO `json:"data"`
+		}
 		_ = json.Unmarshal(uRole.Body.Bytes(), &ur)
 		if len(ur.Data.Permissions) != 1 || ur.Data.Permissions[0].Resource != "items" {
 			t.Fatalf("role permissions wiped on partial update: %+v", ur.Data.Permissions)
@@ -309,7 +313,9 @@ func TestF0ReviewR2Fixes(t *testing.T) {
 		if compPart.Code != http.StatusOK {
 			t.Fatalf("partial company update failed: %d %s", compPart.Code, compPart.Body.String())
 		}
-		var cp struct{ Data system.Company `json:"data"` }
+		var cp struct {
+			Data system.Company `json:"data"`
+		}
 		_ = json.Unmarshal(compPart.Body.Bytes(), &cp)
 		if cp.Data.NPWP == nil || *cp.Data.NPWP != "01.234.567.8-901.000" ||
 			cp.Data.Address == nil || *cp.Data.Address != "Jl. Sudirman" ||
@@ -322,7 +328,9 @@ func TestF0ReviewR2Fixes(t *testing.T) {
 		dRec := doJSON(t, env.router, "POST", "/api/documents", map[string]any{
 			"docType": "DOC_TEST", "branchId": "branch-jkt", "docDate": "2026-12-20", "postingDate": "2026-12-20", "totalAmount": "100000.00", "notes": "Catatan Penting",
 		}, aktJktCookie, nil)
-		var dr struct{ Data system.DocRecord `json:"data"` }
+		var dr struct {
+			Data system.DocRecord `json:"data"`
+		}
 		_ = json.Unmarshal(dRec.Body.Bytes(), &dr)
 		dUpd := doJSON(t, env.router, "PUT", "/api/documents/"+dr.Data.ID, map[string]any{
 			"version": dr.Data.Version, "totalAmount": "120000.00",
@@ -330,7 +338,9 @@ func TestF0ReviewR2Fixes(t *testing.T) {
 		if dUpd.Code != http.StatusOK {
 			t.Fatalf("partial doc update failed: %d %s", dUpd.Code, dUpd.Body.String())
 		}
-		var du struct{ Data system.DocRecord `json:"data"` }
+		var du struct {
+			Data system.DocRecord `json:"data"`
+		}
 		_ = json.Unmarshal(dUpd.Body.Bytes(), &du)
 		if du.Data.Notes == nil || *du.Data.Notes != "Catatan Penting" {
 			t.Fatalf("document notes wiped on partial update: %v", du.Data.Notes)
@@ -411,7 +421,9 @@ func TestF0ReviewR2Fixes(t *testing.T) {
 		sbyRec := doJSON(t, env.router, "POST", "/api/documents", map[string]any{
 			"docType": "DOC_TEST", "branchId": "branch-sby", "docDate": "2026-12-20", "postingDate": "2026-12-20", "totalAmount": "999000.00", "notes": "SBY Only",
 		}, adminCookie, nil)
-		var sr struct{ Data system.DocRecord `json:"data"` }
+		var sr struct {
+			Data system.DocRecord `json:"data"`
+		}
 		_ = json.Unmarshal(sbyRec.Body.Bytes(), &sr)
 
 		// Cross-branch PUT, submit, approve, reject all 403 for JKT akuntan.
@@ -451,7 +463,9 @@ func TestF0ReviewR2Fixes(t *testing.T) {
 		jktRec := doJSON(t, env.router, "POST", "/api/documents", map[string]any{
 			"docType": "DOC_TEST", "branchId": "branch-jkt", "docDate": "2026-12-20", "postingDate": "2026-12-20", "totalAmount": "50000.00",
 		}, aktJktCookie, nil)
-		var jr struct{ Data system.DocRecord `json:"data"` }
+		var jr struct {
+			Data system.DocRecord `json:"data"`
+		}
 		_ = json.Unmarshal(jktRec.Body.Bytes(), &jr)
 		subRec := doJSON(t, env.router, "POST", "/api/documents/"+jr.Data.ID+"/submit", map[string]any{"version": jr.Data.Version}, aktJktCookie, nil)
 		_ = json.Unmarshal(subRec.Body.Bytes(), &jr)

@@ -19,31 +19,31 @@ import (
 
 // PurchaseReturn returns received goods to the supplier (PUR-06).
 type PurchaseReturn struct {
-	ID          string       `json:"id"`
-	Number      *string      `json:"number"`
-	BranchID    string       `json:"branchId"`
-	DocDate     string       `json:"docDate"`
-	PostingDate string       `json:"postingDate"`
-	VendorID    string       `json:"vendorId"`
-	VendorName  string       `json:"vendorName,omitempty"`
-	ReceiptID   string       `json:"receiptId"`
-	ReceiptNo   string       `json:"receiptNumber,omitempty"`
-	WarehouseID string       `json:"warehouseId"`
-	BillID      *string      `json:"billId"`
-	Reason      string       `json:"reason"`
-	Status      string       `json:"status"`
-	Version     int          `json:"version"`
-	Notes       *string      `json:"notes"`
-	CancelReason *string     `json:"cancelReason"`
-	PeriodID    *string      `json:"periodId"`
-	PrintCount  int          `json:"printCount"`
-	CreatedBy   string       `json:"createdBy"`
-	PostedBy    *string      `json:"postedBy"`
-	PostedAt    *string      `json:"postedAt"`
-	CreatedAt   string       `json:"createdAt"`
-	UpdatedAt   string       `json:"updatedAt"`
-	Lines       []ReturnLine `json:"lines,omitempty"`
-	Approval    *approvalInfo `json:"approval,omitempty"`
+	ID           string        `json:"id"`
+	Number       *string       `json:"number"`
+	BranchID     string        `json:"branchId"`
+	DocDate      string        `json:"docDate"`
+	PostingDate  string        `json:"postingDate"`
+	VendorID     string        `json:"vendorId"`
+	VendorName   string        `json:"vendorName,omitempty"`
+	ReceiptID    string        `json:"receiptId"`
+	ReceiptNo    string        `json:"receiptNumber,omitempty"`
+	WarehouseID  string        `json:"warehouseId"`
+	BillID       *string       `json:"billId"`
+	Reason       string        `json:"reason"`
+	Status       string        `json:"status"`
+	Version      int           `json:"version"`
+	Notes        *string       `json:"notes"`
+	CancelReason *string       `json:"cancelReason"`
+	PeriodID     *string       `json:"periodId"`
+	PrintCount   int           `json:"printCount"`
+	CreatedBy    string        `json:"createdBy"`
+	PostedBy     *string       `json:"postedBy"`
+	PostedAt     *string       `json:"postedAt"`
+	CreatedAt    string        `json:"createdAt"`
+	UpdatedAt    string        `json:"updatedAt"`
+	Lines        []ReturnLine  `json:"lines,omitempty"`
+	Approval     *approvalInfo `json:"approval,omitempty"`
 }
 
 type ReturnLine struct {
@@ -210,27 +210,27 @@ type returnLineCalc struct {
 }
 
 type receiptLineRow struct {
-	ReceiptID         string
-	ReceiptStatus     string
-	ReceiptBranch     string
-	ReceiptVendor     string
-	ReceiptWarehouse  string
-	ReceiptDate       string
-	ItemID            string
-	UOMID             string
-	Factor            decimal.Decimal
-	BaseQty           decimal.Decimal
-	QtyBilled         decimal.Decimal
-	QtyReturned       decimal.Decimal
-	UnitCost          decimal.Decimal
-	StockWarehouseID  string
-	POLineID          *string
-	TaxCodeID         *string
-	TaxRatePercent    decimal.Decimal
-	DPPNum            int
-	DPPDen            int
-	Treatment         string
-	Inclusive         bool
+	ReceiptID        string
+	ReceiptStatus    string
+	ReceiptBranch    string
+	ReceiptVendor    string
+	ReceiptWarehouse string
+	ReceiptDate      string
+	ItemID           string
+	UOMID            string
+	Factor           decimal.Decimal
+	BaseQty          decimal.Decimal
+	QtyBilled        decimal.Decimal
+	QtyReturned      decimal.Decimal
+	UnitCost         decimal.Decimal
+	StockWarehouseID string
+	POLineID         *string
+	TaxCodeID        *string
+	TaxRatePercent   decimal.Decimal
+	DPPNum           int
+	DPPDen           int
+	Treatment        string
+	Inclusive        bool
 }
 
 func loadReturnReceiptLineTx(ctx context.Context, tx pgx.Tx, lineID string) (*receiptLineRow, error) {
@@ -512,6 +512,13 @@ func (s *Service) PostPurchaseReturn(ctx context.Context, actor *auth.Actor, id 
 	}
 	if r.Status != "draft" && r.Status != "approved" {
 		return nil, shared.Conflict("Retur tidak dapat diposting pada status saat ini.")
+	}
+	returnTotal := decimal.Zero
+	for _, l := range r.Lines {
+		returnTotal = returnTotal.Add(mustDec(l.TotalAmount)).Add(mustDec(l.GrniAmount))
+	}
+	if err := requireApprovalTx(ctx, tx, "purchase_return", r.BranchID, r.Status, returnTotal); err != nil {
+		return nil, err
 	}
 	if r.Approval != nil {
 		// reload under lock

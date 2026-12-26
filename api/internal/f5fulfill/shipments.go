@@ -16,29 +16,29 @@ import (
 
 // Shipment represents an outbound shipping/expedition record (SAL-18).
 type Shipment struct {
-	ID               string          `json:"id"`
-	Number           *string         `json:"number"`
-	BranchID         string          `json:"branchId"`
-	BranchCode       string          `json:"branchCode,omitempty"`
-	DeliveryNoteID   *string         `json:"deliveryNoteId"`
-	DeliveryNoteNo   *string         `json:"deliveryNoteNumber,omitempty"`
-	PickListID       *string         `json:"pickListId"`
-	PickListNo       *string         `json:"pickListNumber,omitempty"`
-	CourierName      *string         `json:"courierName"`
-	DriverName       *string         `json:"driverName"`
-	VehicleNo        *string         `json:"vehicleNo"`
-	TrackingNo       *string         `json:"trackingNo"`
-	Status           string          `json:"status"`
-	Version          int             `json:"version"`
-	DispatchedAt     *time.Time      `json:"dispatchedAt"`
-	DeliveredAt      *time.Time      `json:"deliveredAt"`
-	ReceiverName     *string         `json:"receiverName"`
-	PODNotes         *string         `json:"podNotes"`
-	Notes            *string         `json:"notes"`
-	CreatedBy        string          `json:"createdBy"`
-	CreatedAt        time.Time       `json:"createdAt"`
-	UpdatedAt        time.Time       `json:"updatedAt"`
-	Events           []ShipmentEvent `json:"events"`
+	ID             string          `json:"id"`
+	Number         *string         `json:"number"`
+	BranchID       string          `json:"branchId"`
+	BranchCode     string          `json:"branchCode,omitempty"`
+	DeliveryNoteID *string         `json:"deliveryNoteId"`
+	DeliveryNoteNo *string         `json:"deliveryNoteNumber,omitempty"`
+	PickListID     *string         `json:"pickListId"`
+	PickListNo     *string         `json:"pickListNumber,omitempty"`
+	CourierName    *string         `json:"courierName"`
+	DriverName     *string         `json:"driverName"`
+	VehicleNo      *string         `json:"vehicleNo"`
+	TrackingNo     *string         `json:"trackingNo"`
+	Status         string          `json:"status"`
+	Version        int             `json:"version"`
+	DispatchedAt   *time.Time      `json:"dispatchedAt"`
+	DeliveredAt    *time.Time      `json:"deliveredAt"`
+	ReceiverName   *string         `json:"receiverName"`
+	PODNotes       *string         `json:"podNotes"`
+	Notes          *string         `json:"notes"`
+	CreatedBy      string          `json:"createdBy"`
+	CreatedAt      time.Time       `json:"createdAt"`
+	UpdatedAt      time.Time       `json:"updatedAt"`
+	Events         []ShipmentEvent `json:"events"`
 }
 
 // ShipmentEvent represents a tracking timeline entry for a shipment.

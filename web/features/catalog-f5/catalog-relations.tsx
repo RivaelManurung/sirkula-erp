@@ -7,6 +7,7 @@ import { DataTable, EmptyState } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { Select } from "@/components/select";
 import { api, ApiError, has } from "@/lib/api";
+import { loadAll } from "./options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 
@@ -25,8 +26,7 @@ export function ItemVariantsScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    api<{ data: Option[] }>("/items").then((r) => {
-      const list = r.data ?? [];
+    loadAll<Option>("/items").then((list) => {
       setItems(list);
       if (list[0]?.id) setParentId((cur) => cur || list[0].id);
     }).catch(() => undefined);
@@ -65,7 +65,7 @@ export function ItemVariantsScreen({ path }: { path: string }) {
         : <DataTable rows={rows} title="Daftar varian barang" columns={[
           { key: "sku", label: "SKU", render: (r) => String(r.sku ?? "—") },
           { key: "name", label: "Nama varian", render: (r) => String(r.name ?? "—") },
-          { key: "variantAttributes", label: "Atribut", render: (r) => typeof r.variantAttributes === "object" && r.variantAttributes !== null ? JSON.stringify(r.variantAttributes) : String(r.variantAttributes ?? "—") },
+          { key: "variantAttributes", label: "Atribut", render: (r) => typeof r.variantAttributes === "object" && r.variantAttributes !== null ? Object.entries(r.variantAttributes).map(([k, v]) => `${k}: ${String(v)}`).join(", ") || "—" : String(r.variantAttributes ?? "—") },
           { key: "active", label: "Status", render: (r) => r.active === false ? "Nonaktif" : "Aktif" },
         ]} />}
     {showCreate && (
@@ -108,8 +108,7 @@ export function ItemSubstitutesScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    api<{ data: Option[] }>("/items").then((r) => {
-      const list = r.data ?? [];
+    loadAll<Option>("/items").then((list) => {
       setItems(list);
       if (list[0]?.id) setItemId((cur) => cur || list[0].id);
     }).catch(() => undefined);
@@ -157,7 +156,7 @@ export function ItemSubstitutesScreen({ path }: { path: string }) {
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada barang pengganti" description="Tentukan alternatif satu atau dua arah untuk barang yang dipilih." />
         : <DataTable rows={rows} title="Daftar barang pengganti" columns={[
           { key: "substituteSku", label: "SKU pengganti", render: (r) => String(r.substituteSku ?? r.sku ?? "—") },
-          { key: "substituteName", label: "Nama barang pengganti", render: (r) => String(r.substituteName ?? r.name ?? "—") },
+          { key: "substituteItemName", label: "Nama barang pengganti", render: (r) => String(r.substituteItemName ?? "—") },
           { key: "isBidirectional", label: "Arah", render: (r) => r.isBidirectional ? "Dua arah" : "Satu arah" },
           { key: "notes", label: "Catatan", render: (r) => String(r.notes ?? "—") },
           { key: "id", label: "Aksi", render: (r) => canCreate ? (
@@ -204,8 +203,8 @@ export function PartnerItemCodesScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    api<{ data: Option[] }>("/parties").then((r) => setParties(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/items").then((r) => setItems(r.data ?? [])).catch(() => undefined);
+    loadAll<Option>("/parties").then(setParties).catch(() => undefined);
+    loadAll<Option>("/items").then(setItems).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -242,7 +241,7 @@ export function PartnerItemCodesScreen({ path }: { path: string }) {
         : <DataTable rows={rows} title="Daftar kode barang pemasok dan pelanggan" columns={[
           { key: "kind", label: "Jenis", render: (r) => r.kind === "supplier" ? "Pemasok" : "Pelanggan" },
           { key: "partyName", label: "Pihak", render: (r) => String(r.partyName ?? "—") },
-          { key: "itemName", label: "Barang internal", render: (r) => String(r.itemName ?? r.sku ?? "—") },
+          { key: "itemName", label: "Barang internal", render: (r) => String(r.itemName ?? r.itemSku ?? "—") },
           { key: "partnerSku", label: "SKU pihak lain", render: (r) => <strong>{String(r.partnerSku ?? "—")}</strong> },
           { key: "partnerName", label: "Nama pihak lain", render: (r) => String(r.partnerName ?? "—") },
           { key: "id", label: "Aksi", render: (r) => canCreate ? (

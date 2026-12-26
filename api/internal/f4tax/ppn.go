@@ -80,48 +80,28 @@ var validInputVATMatchStatuses = map[string]bool{
 	"hanya_coretax": true,
 }
 
+// computeVATTotals sums posted VAT; nil branches means the whole company.
 func computeVATTotals(ctx context.Context, q interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}, start, end time.Time, branchID string) (outputVAT, inputVAT, netVAT decimal.Decimal, err error) {
+}, start, end time.Time, branches []string) (outputVAT, inputVAT, netVAT decimal.Decimal, err error) {
 	var outStr, inStr string
-	br := strings.TrimSpace(branchID)
-
-	if br != "" {
-		err = q.QueryRow(ctx, `
-			SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
-			FROM sales_invoice
-			WHERE status = 'posted'
-			  AND posting_date >= $1 AND posting_date < $2
-			  AND branch_id = $3
-		`, start, end, br).Scan(&outStr)
-	} else {
-		err = q.QueryRow(ctx, `
-			SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
-			FROM sales_invoice
-			WHERE status = 'posted'
-			  AND posting_date >= $1 AND posting_date < $2
-		`, start, end).Scan(&outStr)
-	}
+	err = q.QueryRow(ctx, `
+		SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
+		FROM sales_invoice
+		WHERE status = 'posted'
+		  AND posting_date >= $1 AND posting_date < $2
+		  AND ($3::text[] IS NULL OR branch_id = ANY($3))
+	`, start, end, branches).Scan(&outStr)
 	if err != nil {
 		return decimal.Zero, decimal.Zero, decimal.Zero, err
 	}
-
-	if br != "" {
-		err = q.QueryRow(ctx, `
-			SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
-			FROM vendor_bill
-			WHERE status = 'posted'
-			  AND posting_date >= $1 AND posting_date < $2
-			  AND branch_id = $3
-		`, start, end, br).Scan(&inStr)
-	} else {
-		err = q.QueryRow(ctx, `
-			SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
-			FROM vendor_bill
-			WHERE status = 'posted'
-			  AND posting_date >= $1 AND posting_date < $2
-		`, start, end).Scan(&inStr)
-	}
+	err = q.QueryRow(ctx, `
+		SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
+		FROM vendor_bill
+		WHERE status = 'posted'
+		  AND posting_date >= $1 AND posting_date < $2
+		  AND ($3::text[] IS NULL OR branch_id = ANY($3))
+	`, start, end, branches).Scan(&inStr)
 	if err != nil {
 		return decimal.Zero, decimal.Zero, decimal.Zero, err
 	}
@@ -139,14 +119,18 @@ func computeVATTotals(ctx context.Context, q interface {
 
 // GetPPNSummary returns PPN Keluaran - PPN Masukan, lock status, e-Faktur status
 // counts, and input VAT match counts for a period (TAX-07, TAX-13).
-func (s *Service) GetPPNSummary(ctx context.Context, period, branchID string) (*PPNSummary, error) {
+func (s *Service) GetPPNSummary(ctx context.Context, period, branchID string, allowedBranchIDs []string) (*PPNSummary, error) {
 	start, end, normPeriod, err := parsePeriod(period)
 	if err != nil {
 		return nil, err
 	}
 	br := strings.TrimSpace(branchID)
+	branches := append([]string{}, allowedBranchIDs...)
+	if br != "" {
+		branches = []string{br}
+	}
 
-	outVAT, inVAT, netVAT, err := computeVATTotals(ctx, s.pool, start, end, br)
+	outVAT, inVAT, netVAT, err := computeVATTotals(ctx, s.pool, start, end, branches)
 	if err != nil {
 		return nil, shared.Internal("gagal menghitung ringkasan PPN", err)
 	}
@@ -176,25 +160,14 @@ func (s *Service) GetPPNSummary(ctx context.Context, period, branchID string) (*
 	summary.LockedAt = lockedAt
 	summary.ReopenReason = reopenReason
 
-	var efRows pgx.Rows
-	if br != "" {
-		efRows, err = s.pool.Query(ctx, `
-			SELECT efaktur_status, COUNT(*)::int
-			FROM sales_invoice
-			WHERE status = 'posted'
-			  AND posting_date >= $1 AND posting_date < $2
-			  AND branch_id = $3
-			GROUP BY efaktur_status
-		`, start, end, br)
-	} else {
-		efRows, err = s.pool.Query(ctx, `
-			SELECT efaktur_status, COUNT(*)::int
-			FROM sales_invoice
-			WHERE status = 'posted'
-			  AND posting_date >= $1 AND posting_date < $2
-			GROUP BY efaktur_status
-		`, start, end)
-	}
+	efRows, err := s.pool.Query(ctx, `
+		SELECT efaktur_status, COUNT(*)::int
+		FROM sales_invoice
+		WHERE status = 'posted'
+		  AND posting_date >= $1 AND posting_date < $2
+		  AND branch_id = ANY($3)
+		GROUP BY efaktur_status
+	`, start, end, branches)
 	if err != nil {
 		return nil, shared.Internal("gagal menghitung status e-Faktur", err)
 	}
@@ -245,7 +218,7 @@ func (s *Service) LockPPNPeriod(ctx context.Context, actorID, period, reason str
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	outVAT, inVAT, netVAT, err := computeVATTotals(ctx, tx, start, end, "")
+	outVAT, inVAT, netVAT, err := computeVATTotals(ctx, tx, start, end, nil)
 	if err != nil {
 		return nil, shared.Internal("gagal menghitung total PPN untuk kunci masa", err)
 	}

@@ -86,11 +86,11 @@ type StockMovementInput struct {
 	SourceType       string
 	SourceID         string
 	SourceLineID     string
-	QtyDelta         decimal.Decimal // >0 incoming, <0 outgoing
-	UnitCost         decimal.Decimal // required for incoming unless IsBonusSample
+	QtyDelta         decimal.Decimal  // >0 incoming, <0 outgoing
+	UnitCost         decimal.Decimal  // required for incoming unless IsBonusSample
 	ValueDelta       *decimal.Decimal // optional explicit value override (e.g. receive transfer / cancel opening)
 	IsBonusSample    bool
-	BlockExpired     bool // BR-19: block expired batch on outward movement
+	BlockExpired     bool   // BR-19: block expired batch on outward movement
 	SerialStatusOut  string // default "terkirim"
 	SerialStatusIn   string // default "di_gudang"
 	SupplierID       *string

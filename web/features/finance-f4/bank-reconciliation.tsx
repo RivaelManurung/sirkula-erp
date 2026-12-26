@@ -7,10 +7,10 @@ import { CircleAlert, Printer, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
-import { api, ApiError, has } from "@/lib/api";
+import { api, apiAll, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, parseSignedIdrAmount, subDecimal } from "@/lib/decimal";
 import { parseBankStatementCsv, sha256Hex } from "@/lib/f4";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -20,6 +20,10 @@ const txt = (r: Rec, k: string, fallback = "—") => {
   const v = r[k];
   return v == null || v === "" ? fallback : String(v);
 };
+
+const abs = (value: unknown) => String(value ?? "0").replace(/^-/, "");
+
+const statusLabels: Record<string, string> = { draft: "Draft", reconciling: "Sedang dicocokkan", finalized: "Selesai" };
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
@@ -47,8 +51,8 @@ export function BankReconciliationScreen({ path }: { path: string }) {
   const [branchId, setBranchId] = useState("");
   const [periodStart, setPeriodStart] = useState(() => new Date().toISOString().slice(0, 8) + "01");
   const [periodEnd, setPeriodEnd] = useState(() => new Date().toISOString().slice(0, 10));
-  const [openingBalance, setOpeningBalance] = useState("0.00");
-  const [closingBalance, setClosingBalance] = useState("0.00");
+  const [openingBalance, setOpeningBalance] = useState("0");
+  const [closingBalance, setClosingBalance] = useState("0");
   const [fileName, setFileName] = useState("mutasi-bank.csv");
   const [csvText, setCsvText] = useState("");
 
@@ -66,7 +70,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
   }, []);
 
   useEffect(() => {
-    api<{ data: Rec[] }>("/bank-statements")
+    apiAll<Rec>("/bank-statements")
       .then((r) => { setStatements((r.data ?? []).map((x) => ({ ...x, id: String(x.id) }))); setProblem(""); })
       .catch((e: unknown) => { setStatements([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat rekening koran."); });
   }, [revision]);
@@ -91,7 +95,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
     setProblem("");
     try {
       const r = await api<{ data: Rec[] }>(`/bank-statements/${encodeURIComponent(statementId)}/candidates?lineId=${encodeURIComponent(line.id)}`);
-      setCandidates((r.data ?? []).map((x) => ({ ...x, id: String(x.id ?? x.journalLineId) })));
+      setCandidates((r.data ?? []).map((x) => ({ ...x, id: String(x.journalLineId) })));
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memuat kandidat jurnal.");
     }
@@ -132,13 +136,19 @@ export function BankReconciliationScreen({ path }: { path: string }) {
       setProblem("Tidak ada baris mutasi valid untuk diimpor.");
       return;
     }
+    const opening = parseSignedIdrAmount(openingBalance);
+    const closing = parseSignedIdrAmount(closingBalance);
+    if (opening === null || closing === null) {
+      setProblem("Saldo awal dan akhir harus berupa angka, contoh 1.500.000,00.");
+      return;
+    }
     try {
       const contentHash = await sha256Hex(csvText.trim());
       const res = await api<{ data: Rec }>("/bank-statements/import", {
         method: "POST",
         body: JSON.stringify({
           bankAccountId, branchId, periodStart, periodEnd,
-          openingBalance, closingBalance, fileName, contentHash, lines: parsed.lines,
+          openingBalance: opening, closingBalance: closing, fileName, contentHash, lines: parsed.lines,
         }),
       });
       setNotice("Rekening koran berhasil diimpor.");
@@ -212,7 +222,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
           { key: "periodEnd", label: "Sampai", render: (r) => txt(r, "periodEnd") },
           { key: "openingBalance", label: "Saldo awal", numeric: true, render: (r) => formatDecimal(String(r.openingBalance ?? "0")) },
           { key: "closingBalance", label: "Saldo akhir", numeric: true, render: (r) => formatDecimal(String(r.closingBalance ?? "0")) },
-          { key: "status", label: "Status", render: (r) => <Status tone={r.status === "finalized" ? "good" : "warn"}>{r.status === "finalized" ? "Selesai" : "Terbuka"}</Status> },
+          { key: "status", label: "Status", render: (r) => <Status tone={r.status === "finalized" ? "good" : "warn"}>{statusLabels[String(r.status)] ?? "—"}</Status> },
           { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
             <button type="button" className="button" onClick={() => void openDetail(r.id)}>Buka</button>
             <a className="button" href={`/api/bank-statements/${encodeURIComponent(r.id)}/print`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
@@ -233,9 +243,10 @@ export function BankReconciliationScreen({ path }: { path: string }) {
 
         {report && (
           <div className="form-fields" style={{ maxWidth: 920, marginBottom: 16 }}>
-            <div><span className="muted">Saldo buku</span><div><strong className="num">{formatDecimal(String(report.ledgerBalance ?? report.bookBalance ?? "0"))}</strong></div></div>
-            <div><span className="muted">Saldo rekening koran</span><div><strong className="num">{formatDecimal(String(report.statementBalance ?? selected.closingBalance ?? "0"))}</strong></div></div>
+            <div><span className="muted">Saldo buku</span><div><strong className="num">{formatDecimal(String(report.bookBalance ?? "0"))}</strong></div></div>
+            <div><span className="muted">Saldo rekening koran</span><div><strong className="num">{formatDecimal(String(report.closingBalance ?? "0"))}</strong></div></div>
             <div><span className="muted">Selisih akhir</span><div><strong className="num">{formatDecimal(String(report.difference ?? "0"))}</strong></div></div>
+            <div><span className="muted">Mutasi belum cocok</span><div><strong className="num">{formatDecimal(String(report.unmatchedTotal ?? "0"))}</strong></div></div>
           </div>
         )}
 
@@ -243,17 +254,17 @@ export function BankReconciliationScreen({ path }: { path: string }) {
           { key: "txDate", label: "Tanggal", render: (r) => txt(r, "txDate") },
           { key: "description", label: "Keterangan", render: (r) => txt(r, "description") },
           { key: "reference", label: "Referensi", render: (r) => txt(r, "reference") },
-          { key: "direction", label: "Arah", render: (r) => r.direction === "debit" ? "Keluar" : "Masuk" },
-          { key: "amount", label: "Nominal", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
+          { key: "direction", label: "Arah", render: (r) => compareDecimal(String(r.debit ?? "0"), "0") > 0 ? "Keluar" : "Masuk" },
+          { key: "amount", label: "Nominal", numeric: true, render: (r) => formatDecimal(abs(r.signedAmount)) },
           { key: "matchedAmount", label: "Tercocok", numeric: true, render: (r) => formatDecimal(String(r.matchedAmount ?? "0")) },
           { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
             {canPost && selected.status !== "finalized" && (
               <button type="button" className="button" onClick={() => void loadCandidates(selected.id, r)}>Cari jurnal</button>
             )}
-            {canPost && selected.status !== "finalized" && Array.isArray(r.matches) && (r.matches as Rec[]).map((m) => (
+            {canPost && selected.status !== "finalized" && Array.isArray(r.matches) && (r.matches as Rec[]).filter((m) => m.active).map((m) => (
               <button key={String(m.journalLineId)} type="button" className="button"
                 onClick={() => setUnmatchTarget({ statementLineId: r.id, journalLineId: String(m.journalLineId) })}>
-                Lepas
+                Lepas {formatDecimal(String(m.matchedAmount ?? "0"))}
               </button>
             ))}
           </span> },
@@ -261,21 +272,26 @@ export function BankReconciliationScreen({ path }: { path: string }) {
 
         {selectedLine && (
           <div style={{ marginTop: 16, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-            <h3>Kandidat jurnal untuk mutasi {txt(selectedLine, "txDate")} ({formatDecimal(String(selectedLine.amount ?? "0"))})</h3>
+            <h3>Kandidat jurnal untuk mutasi {txt(selectedLine, "txDate")} ({formatDecimal(abs(selectedLine.signedAmount))})</h3>
             {candidates.length === 0 ? <p className="muted">Tidak ada kandidat baris jurnal belum direkonsiliasi.</p> : <>
               <DataTable rows={candidates} title="Kandidat baris jurnal" columns={[
                 { key: "select", label: "Pilih", render: (r) => (
                   <input type="checkbox" checked={checkedJurnal[r.id] !== undefined} onChange={(e) => {
                     const next = { ...checkedJurnal };
-                    if (e.target.checked) next[r.id] = String(r.amount ?? r.debit ?? r.credit ?? "0.00");
+                    // Nominal awal: sisa baris jurnal, dibatasi sisa mutasi yang belum tercocok.
+                    const open = subDecimal(abs(selectedLine.signedAmount), String(selectedLine.matchedAmount ?? "0"));
+                    const left = abs(r.remaining);
+                    if (e.target.checked) next[r.id] = compareDecimal(left, open) < 0 ? left : open;
                     else delete next[r.id];
                     setCheckedJurnal(next);
                   }} />
                 ) },
                 { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
-                { key: "journalNumber", label: "No. jurnal", render: (r) => txt(r, "journalNumber", txt(r, "docNumber")) },
+                { key: "entryNumber", label: "No. jurnal", render: (r) => txt(r, "entryNumber") },
                 { key: "memo", label: "Keterangan", render: (r) => txt(r, "memo") },
-                { key: "amount", label: "Nominal", numeric: true, render: (r) => formatDecimal(String(r.amount ?? r.debit ?? r.credit ?? "0")) },
+                { key: "debit", label: "Debit", numeric: true, render: (r) => formatDecimal(String(r.debit ?? "0")) },
+                { key: "credit", label: "Kredit", numeric: true, render: (r) => formatDecimal(String(r.credit ?? "0")) },
+                { key: "remaining", label: "Sisa", numeric: true, render: (r) => formatDecimal(abs(r.remaining)) },
               ]} />
               <div className="inline-actions" style={{ marginTop: 12 }}>
                 <button type="button" className="button primary" onClick={() => void submitMatch()}>Cocokkan terpilih</button>

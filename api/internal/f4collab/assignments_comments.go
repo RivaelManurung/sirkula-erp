@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"sirkula/api/internal/auth"
 	"sirkula/api/internal/shared"
 )
 
@@ -194,12 +195,12 @@ func (s *Service) CreateAssignment(ctx context.Context, actorID string, input Cr
 }
 
 // UpdateAssignment updates status, dueDate, or notes of a document assignment.
-func (s *Service) UpdateAssignment(ctx context.Context, actorID, id string, input UpdateAssignmentInput) (*Assignment, error) {
-	actorID = strings.TrimSpace(actorID)
-	id = strings.TrimSpace(id)
-	if actorID == "" {
-		return nil, shared.Unauthenticated("Pengguna tidak terautentikasi.")
+func (s *Service) UpdateAssignment(ctx context.Context, actor *auth.Actor, id string, input UpdateAssignmentInput) (*Assignment, error) {
+	if err := auth.Authorize(actor, "", ""); err != nil {
+		return nil, err
 	}
+	actorID := actor.ID
+	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, shared.BadRequest("ID penugasan wajib diisi.")
 	}
@@ -216,6 +217,12 @@ func (s *Service) UpdateAssignment(ctx context.Context, actorID, id string, inpu
 			return nil, shared.NotFound("Penugasan tidak ditemukan.")
 		}
 		return nil, shared.Internal("Gagal membaca penugasan.", err)
+	}
+	if err := auth.Authorize(actor, "", before.BranchID); err != nil {
+		return nil, err
+	}
+	if actorID != before.AssigneeID && actorID != before.AssignedBy && !actor.HasPermission("admin_settings:create") {
+		return nil, shared.Forbidden("Hanya penerima atau pemberi tugas yang dapat mengubah penugasan ini.")
 	}
 
 	newStatus := before.Status

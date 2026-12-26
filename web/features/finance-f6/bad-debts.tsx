@@ -16,7 +16,7 @@ export function BadDebtWriteoffsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
   const user = useSession();
   const { rows, problem, setProblem, reload } = useList("/bad-debt-writeoffs");
-  const invoices = useOptions("/sales-invoices?status=posted&limit=200");
+  const invoices = useOptions("/sales-invoices?status=posted");
   const accounts = useOptions("/accounts");
   const [form, setForm] = useState<"create" | Row | null>(null);
   const [notice, setNotice] = useState("");

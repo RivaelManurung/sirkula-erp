@@ -236,12 +236,12 @@ func TestPhaseF4_ReadyForOperations(t *testing.T) {
 	bankID := f4ExtractID(t, w.Body.Bytes())
 
 	w = doF1Req(t, env.router, http.MethodPost, "/api/bank-accounts", map[string]any{
-		"code":        "PETTY-F4",
-		"name":        "Kas Kecil Cabang JKT",
-		"branchId":    branchJKT,
-		"accountId":   accPetty,
-		"bankName":    "Kas Kecil",
-		"active":      true,
+		"code":      "PETTY-F4",
+		"name":      "Kas Kecil Cabang JKT",
+		"branchId":  branchJKT,
+		"accountId": accPetty,
+		"bankName":  "Kas Kecil",
+		"active":    true,
 	}, admin, nil)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create petty cash bank account: %d %s", w.Code, w.Body.String())

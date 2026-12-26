@@ -81,7 +81,7 @@ export function TaxCalendarScreen({ path }: { path: string }) {
       <h2>Hari libur nasional</h2>
       {holidays.length === 0 ? <p className="muted">Belum ada hari libur terdaftar.</p>
         : <DataTable rows={holidays} title="Daftar hari libur" columns={[
-          { key: "holidayDate", label: "Tanggal", render: (r) => txt(r, "holidayDate", txt(r, "date")) },
+          { key: "holidayDate", label: "Tanggal", render: (r) => txt(r, "holidayDate") },
           { key: "name", label: "Keterangan", render: (r) => txt(r, "name") },
           { key: "id", label: "Aksi", render: (r) => canEdit ? (
             <button type="button" className="button icon-button" aria-label="Hapus hari libur" onClick={() => void deleteHoliday(r.id)}><Trash2 /></button>
@@ -94,7 +94,7 @@ export function TaxCalendarScreen({ path }: { path: string }) {
         title="Tambah hari libur pajak"
         submitLabel="Simpan"
         fields={[
-          { name: "holidayDate", label: "Tanggal", kind: "date", required: true },
+          { name: "date", label: "Tanggal", kind: "date", required: true },
           { name: "name", label: "Nama hari libur", required: true },
         ]}
         onClose={() => setAddHoliday(false)}

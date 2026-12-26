@@ -45,14 +45,14 @@ type TransferRequest struct {
 }
 
 type TransferRequestLine struct {
-	ID        string  `json:"id"`
-	LineNo    int     `json:"lineNo"`
-	ItemID    string  `json:"itemId"`
-	ItemName  string  `json:"itemName,omitempty"`
-	UOMID     string  `json:"uomId"`
-	Qty       string  `json:"qty"`
-	SentQty   string  `json:"sentQty"`
-	Notes     *string `json:"notes"`
+	ID       string  `json:"id"`
+	LineNo   int     `json:"lineNo"`
+	ItemID   string  `json:"itemId"`
+	ItemName string  `json:"itemName,omitempty"`
+	UOMID    string  `json:"uomId"`
+	Qty      string  `json:"qty"`
+	SentQty  string  `json:"sentQty"`
+	Notes    *string `json:"notes"`
 }
 
 type TransferRequestLineInput struct {
@@ -408,6 +408,9 @@ func (s *Service) PostTransferRequest(ctx context.Context, actor *auth.Actor, id
 	}
 	if status != "draft" && status != "approved" {
 		return nil, shared.Conflict("Permintaan transfer tidak dapat diposting pada status saat ini.")
+	}
+	if err := requireApprovalTx(ctx, tx, "transfer_request", prev.RequesterBranchID, status, decimal.Zero); err != nil {
+		return nil, err
 	}
 	number, err := system.NextDocNumberTx(ctx, tx, "TRANSFER_REQUEST", prev.RequesterBranchID, prev.DocDate)
 	if err != nil {

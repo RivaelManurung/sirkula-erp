@@ -39,3 +39,31 @@ export function has(user: SessionUser, permission: string | string[]) {
   const permissions = Array.isArray(permission) ? permission : [permission];
   return permissions.some((item) => user.permissions.includes(item));
 }
+
+/**
+ * Membaca daftar sampai habis. API memotong daftar di 20/50 baris bila tidak diminta,
+ * jadi halaman diambil berurutan memakai limit/offset sampai `total` terpenuhi.
+ */
+export async function apiAll<T extends { id?: string }>(path: string, options: RequestInit = {}): Promise<{ data: T[]; total: number }> {
+  const size = 200;
+  const [base, search = ""] = path.split("?");
+  const rows: T[] = [];
+  const seen = new Set<string>();
+  for (let offset = 0; ;) {
+    const params = new URLSearchParams(search);
+    params.set("limit", String(size));
+    params.set("offset", String(offset));
+    const result = await api<{ data?: T[] | null; total?: number; meta?: { total?: number } }>(`${base}?${params}`, options);
+    const page = result.data ?? [];
+    if (!Array.isArray(page)) return result as unknown as { data: T[]; total: number };
+    // Endpoint yang mengabaikan offset mengirim baris yang sama lagi; berhenti di situ.
+    const fresh = page.filter((row) => !row.id || !seen.has(row.id));
+    for (const row of fresh) if (row.id) seen.add(row.id);
+    rows.push(...fresh);
+    offset += page.length;
+    const total = result.total ?? result.meta?.total;
+    if (!fresh.length || (total === undefined ? page.length !== size : rows.length >= total)) {
+      return { data: rows, total: Math.max(total ?? 0, rows.length) };
+    }
+  }
+}

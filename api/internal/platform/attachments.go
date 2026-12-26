@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,15 +66,25 @@ func (s *Service) resolveSafePath(storedName string) (string, error) {
 	return cleanTarget, nil
 }
 
+// authorizeAttachment applies the parent's rules; a branchless parent keeps the upload branch.
+func authorizeAttachment(ctx context.Context, q Querier, actor *auth.Actor, entity, entityID string, branchID *string, write bool) error {
+	access, err := AuthorizeEntity(ctx, q, actor, entity, entityID, write)
+	if err != nil {
+		return err
+	}
+	if len(access.BranchIDs) == 0 && branchID != nil {
+		return auth.Authorize(actor, "", *branchID)
+	}
+	return nil
+}
+
 // ListAttachments returns active attachments for an entity scoped to the actor's branches (DOC-01).
 func (s *Service) ListAttachments(ctx context.Context, actor *auth.Actor, entity, entityID string) ([]Attachment, error) {
-	if err := auth.Authorize(actor, "", ""); err != nil {
-		return nil, err
-	}
 	entity = strings.TrimSpace(entity)
 	entityID = strings.TrimSpace(entityID)
-	if entity == "" || entityID == "" {
-		return nil, shared.BadRequest("entity dan entityId wajib diisi.")
+	access, err := AuthorizeEntity(ctx, s.pool, actor, entity, entityID, false)
+	if err != nil {
+		return nil, err
 	}
 
 	rows, err := s.pool.Query(ctx, `
@@ -82,9 +93,9 @@ func (s *Service) ListAttachments(ctx context.Context, actor *auth.Actor, entity
 		WHERE entity = $1
 		  AND entity_id = $2
 		  AND deleted_at IS NULL
-		  AND (branch_id IS NULL OR branch_id = ANY($3))
+		  AND ($4 OR branch_id IS NULL OR branch_id = ANY($3))
 		ORDER BY created_at DESC
-	`, entity, entityID, actor.BranchIDs)
+	`, entity, entityID, actor.BranchIDs, len(access.BranchIDs) > 0)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca daftar lampiran.", err)
 	}
@@ -113,8 +124,17 @@ func (s *Service) UploadAttachment(ctx context.Context, actor *auth.Actor, entit
 	if err := auth.Authorize(actor, "", branchID); err != nil {
 		return nil, err
 	}
-	if entity == "" || entityID == "" {
-		return nil, shared.BadRequest("entity dan entityId wajib diisi.")
+	access, err := AuthorizeEntity(ctx, s.pool, actor, entity, entityID, true)
+	if err != nil {
+		return nil, err
+	}
+	// The attachment inherits its parent's branch; the client cannot choose another.
+	if len(access.BranchIDs) > 0 {
+		if branchID == "" {
+			branchID = access.BranchIDs[0]
+		} else if !slices.Contains(access.BranchIDs, branchID) {
+			return nil, shared.BadRequest("branchId tidak sesuai dengan cabang data induk.")
+		}
 	}
 	if len(content) == 0 {
 		return nil, shared.BadRequest("Isi berkas lampiran tidak boleh kosong.")
@@ -236,10 +256,8 @@ func (s *Service) DownloadAttachment(ctx context.Context, actor *auth.Actor, id 
 		return nil, nil, shared.Internal("Gagal membaca metadata lampiran.", err)
 	}
 
-	if att.BranchID != nil && *att.BranchID != "" {
-		if err := auth.Authorize(actor, "", *att.BranchID); err != nil {
-			return nil, nil, err
-		}
+	if err := authorizeAttachment(ctx, s.pool, actor, att.Entity, att.EntityID, att.BranchID, false); err != nil {
+		return nil, nil, err
 	}
 
 	targetPath, err := s.resolveSafePath(att.StoredName)
@@ -295,10 +313,8 @@ func (s *Service) DeleteAttachment(ctx context.Context, actor *auth.Actor, id, r
 		return shared.Internal("Gagal membaca metadata lampiran.", err)
 	}
 
-	if branchID != nil && *branchID != "" {
-		if err := auth.Authorize(actor, "", *branchID); err != nil {
-			return err
-		}
+	if err := authorizeAttachment(ctx, tx, actor, entity, entityID, branchID, true); err != nil {
+		return err
 	}
 
 	if _, err := tx.Exec(ctx, `

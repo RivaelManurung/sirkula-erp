@@ -6,7 +6,8 @@ import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
 
 export type Option = { value: string; label: string };
-export type Filter = { key: string; label: string; options?: Option[]; advanced?: boolean };
+/** `server`: nilainya dikirim sebagai query ke API, bukan disaring di peramban. */
+export type Filter = { key: string; label: string; options?: Option[]; advanced?: boolean; server?: boolean };
 
 export function FilterBar({ filters, values, onChange, onClear, sort, onSort }: {
   filters: Filter[]; values: Record<string, string>; onChange: (key: string, value: string) => void;

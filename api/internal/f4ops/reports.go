@@ -46,21 +46,21 @@ type BalanceSheetReport struct {
 
 // IncomeStatementReport represents the Profit & Loss report (Laba Rugi) (FIN-11).
 type IncomeStatementReport struct {
-	Title              string          `json:"title"`
-	From               string          `json:"from"`
-	To                 string          `json:"to"`
-	CompareFrom        string          `json:"compareFrom,omitempty"`
-	CompareTo          string          `json:"compareTo,omitempty"`
-	BranchID           string          `json:"branchId,omitempty"`
-	Revenue            []FinancialLine `json:"revenue"`
-	Expense            []FinancialLine `json:"expense"`
-	TotalRevenue       string          `json:"totalRevenue"`
-	TotalExpense       string          `json:"totalExpense"`
-	NetIncome          string          `json:"netIncome"`
-	CompareRevenue     string          `json:"compareTotalRevenue,omitempty"`
-	CompareExpense     string          `json:"compareTotalExpense,omitempty"`
-	CompareNetIncome   string          `json:"compareNetIncome,omitempty"`
-	GeneratedAt        time.Time       `json:"generatedAt"`
+	Title            string          `json:"title"`
+	From             string          `json:"from"`
+	To               string          `json:"to"`
+	CompareFrom      string          `json:"compareFrom,omitempty"`
+	CompareTo        string          `json:"compareTo,omitempty"`
+	BranchID         string          `json:"branchId,omitempty"`
+	Revenue          []FinancialLine `json:"revenue"`
+	Expense          []FinancialLine `json:"expense"`
+	TotalRevenue     string          `json:"totalRevenue"`
+	TotalExpense     string          `json:"totalExpense"`
+	NetIncome        string          `json:"netIncome"`
+	CompareRevenue   string          `json:"compareTotalRevenue,omitempty"`
+	CompareExpense   string          `json:"compareTotalExpense,omitempty"`
+	CompareNetIncome string          `json:"compareNetIncome,omitempty"`
+	GeneratedAt      time.Time       `json:"generatedAt"`
 }
 
 // CashFlowLine represents one line in the Cash Flow statement (FIN-12).

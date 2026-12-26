@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Calculator, Download } from "lucide-react";
-import { api, has, type Named } from "@/lib/api";
+import { api, apiAll, has, type Named } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { choices, field, idPath, options, pairs, q, reason, statusColumn, withValues } from "@/lib/screen-fields";
@@ -19,6 +19,37 @@ function findScreen(path: string) {
 }
 
 const activeStatuses = { true: "Aktif", false: "Nonaktif" };
+
+const dueBases: Record<string, string> = { invoice_date: "tanggal faktur", end_of_month: "akhir bulan" };
+
+async function accountOptions(query: string) {
+  const { data } = await apiAll<Row>(`/accounts?${query}`);
+  return data.map((item) => ({ value: item.id, label: `${str(item, "code")} — ${str(item, "name")}` }));
+}
+
+// Kunci lingkup "transaction" adalah modul; lingkup lain merujuk kategori barang atau kontak.
+const transactionKeys: Record<string, string> = {
+  inventory: "Persediaan", sales: "Penjualan", purchasing: "Pembelian", payroll: "Penggajian",
+  marketplace: "Marketplace", assets: "Aset tetap", petty_cash: "Kas kecil", closing: "Tutup buku", default: "Bawaan",
+};
+
+async function scopeTargets() {
+  const load = async (path: string) => (await apiAll<Row>(path).catch(() => ({ data: [] as Row[] }))).data;
+  const [categories, parties] = await Promise.all([load("/item-categories"), load("/parties")]);
+  return [
+    ...Object.entries(transactionKeys).map(([key, label]) => ({ value: `transaction:${key}`, label: `Transaksi — ${label}` })),
+    ...categories.map((item) => ({ value: `item_category:${item.id}`, label: `Kategori — ${str(item, "name")}` })),
+    ...parties.map((item) => ({ value: `party:${item.id}`, label: `Kontak — ${str(item, "name")}` })),
+  ];
+}
+
+async function namedScopes(rows: Row[]) {
+  const names = new Map((await scopeTargets()).map((item) => [item.value, item.label.split(" — ")[1]]));
+  return rows.map((row) => ({
+    ...row,
+    scopeName: names.get(`${row.scopeType}:${row.scopeKey}`) ?? (row.scopeType === "transaction" ? str(row, "scopeKey") : "—"),
+  }));
+}
 
 export function FiscalYearsScreen() {
   const user = useSession();
@@ -59,7 +90,7 @@ export function AccountsScreen() {
   const canEdit = has(user, "accounting:create");
   const screen = findScreen("/keuangan/akun");
   const rootTypes = { asset: "Aset", liability: "Kewajiban", equity: "Ekuitas", income: "Pendapatan", expense: "Beban" };
-  const accountTypes: Record<string, string> = { cash: "Kas", bank: "Bank", receivable: "Piutang", payable: "Utang", advance_supplier: "Uang muka pemasok", advance_customer: "Uang muka pelanggan", stock: "Persediaan", stock_transit: "Persediaan transit", grni: "Diterima belum ditagih", tax_input: "Pajak masukan", tax_output: "Pajak keluaran", tax_prepaid: "Pajak dibayar dimuka", tax_payable: "Utang pajak", fixed_asset: "Aset tetap", accumulated_depreciation: "Akumulasi penyusutan", interbranch: "Antar cabang", equity: "Ekuitas", retained_earnings: "Laba ditahan", opening_clearing: "Kliring saldo awal", income: "Pendapatan", expense: "Beban", cogs: "Harga pokok", other: "Lainnya" };
+  const accountTypes: Record<string, string> = { cash: "Kas", bank: "Bank", receivable: "Piutang", payable: "Utang", advance_supplier: "Uang muka pemasok", advance_customer: "Uang muka pelanggan", stock: "Persediaan", stock_transit: "Persediaan transit", grni: "Diterima belum ditagih", tax_input: "Pajak masukan", tax_output: "Pajak keluaran", tax_prepaid: "Pajak dibayar dimuka", tax_payable: "Utang pajak", fixed_asset: "Aset tetap", accumulated_depreciation: "Akumulasi penyusutan", interbranch: "Antar cabang", equity: "Ekuitas", retained_earnings: "Laba ditahan", opening_clearing: "Kliring saldo awal", revenue: "Pendapatan", expense: "Beban", cogs: "Harga pokok", rounding: "Pembulatan", other: "Lainnya" };
   const columns = [
     ...pairs({ code: "Kode", name: "Nama" }),
       { key: "rootType", label: "Kelompok", render: (row: Record<string, unknown>) => rootTypes[row.rootType as keyof typeof rootTypes] ?? String(row.rootType) },
@@ -77,8 +108,7 @@ export function AccountsScreen() {
       { key: "active", label: "Semua status", options: choices(activeStatuses) },
     ],
     create: canEdit ? async () => {
-      const { data } = await api<{ data: Row[] | null }>("/accounts?isGroup=true");
-      const groupOptions = (data ?? []).map((item) => ({ value: item.id, label: `${str(item, "code")} — ${str(item, "name")}` }));
+      const groupOptions = await accountOptions("isGroup=true");
       return {
         title: "Tambah akun", path: "/accounts",
         fields: [
@@ -86,7 +116,7 @@ export function AccountsScreen() {
           field("name", "Nama", { required: true }),
           field("parentId", "Induk (grup)", { kind: "select", options: groupOptions }),
           field("rootType", "Kelompok", { kind: "select", required: true, options: choices(rootTypes) }),
-          field("accountType", "Tipe akun", { hint: "Contoh: cash, bank, receivable, payable, stock, income, expense" }),
+          field("accountType", "Tipe akun", { kind: "select", required: true, options: choices(accountTypes), value: "other" }),
           field("isGroup", "Akun grup (tidak bisa dijurnal)", { kind: "check" }),
           field("currency", "Mata uang", { value: "IDR" }),
         ],
@@ -148,20 +178,26 @@ export function AccountMappingsScreen() {
   const scopeTypes = { transaction: "Transaksi", item_category: "Kategori barang", party: "Kontak" };
   return <ResourceList screen={screen} config={{
     endpoint: "/account-mappings", item: "Pemetaan akun",
-    columns: pairs({ scopeType: "Lingkup", scopeKey: "Kunci lingkup", mappingKey: "Peran akun", accountCode: "Kode akun", accountName: "Nama akun" }),
+    enrich: namedScopes,
+    columns: [
+      { key: "scopeType", label: "Lingkup", render: (r: Row) => scopeTypes[str(r, "scopeType") as keyof typeof scopeTypes] ?? "—" },
+      ...pairs({ scopeName: "Berlaku untuk", mappingKey: "Peran akun", accountCode: "Kode akun", accountName: "Nama akun" }),
+    ],
     filters: [{ key: "scopeType", label: "Semua lingkup", options: choices(scopeTypes) }],
     create: canEdit ? async () => {
-      const { data } = await api<{ data: Row[] | null }>("/accounts?isGroup=false&active=true");
-      const accountOptions = (data ?? []).map((item) => ({ value: item.id, label: `${str(item, "code")} — ${str(item, "name")}` }));
+      const [accounts, targets] = await Promise.all([accountOptions("isGroup=false&active=true"), scopeTargets()]);
       return {
         title: "Atur pemetaan akun", path: "/account-mappings", method: "PUT",
         fields: [
-          field("scopeType", "Lingkup", { kind: "select", required: true, options: choices(scopeTypes) }),
-          field("scopeKey", "Kunci lingkup", { required: true, hint: "Contoh: inventory, sales, purchase" }),
+          field("scope", "Berlaku untuk", { kind: "select", required: true, options: targets }),
           field("mappingKey", "Peran akun", { required: true, hint: "Contoh: stock_account, stock_adjustment, opening_clearing" }),
-          field("accountId", "Akun", { kind: "select", required: true, options: accountOptions }),
+          field("accountId", "Akun", { kind: "select", required: true, options: accounts }),
           reason(),
         ],
+        mapValues: ({ scope, ...values }) => {
+          const [scopeType, scopeKey] = String(scope).split(":");
+          return { ...values, scopeType, scopeKey };
+        },
       };
     } : undefined,
   }} />;
@@ -269,7 +305,11 @@ export function PaymentTermsScreen() {
   const screen = findScreen("/kontak/termin");
   return <ResourceList screen={screen} config={{
     endpoint: "/payment-terms", item: "Termin pembayaran",
-    columns: pairs({ code: "Kode", name: "Nama", lines: "Jadwal" }),
+    columns: [
+      ...pairs({ code: "Kode", name: "Nama" }),
+      { key: "lines", label: "Jadwal", render: (r: Row) => ((r.lines ?? []) as { portionPercent: string; days: number; base: string }[])
+        .map((line) => `${formatDecimal(line.portionPercent).replace(/,0+$/, "")}% · ${line.days} hari setelah ${dueBases[line.base] ?? "tanggal faktur"}`).join("; ") || "—" },
+    ],
     filters: [q("Cari kode atau nama")],
     create: canEdit ? () => ({
       title: "Tambah termin pembayaran", path: "/payment-terms",
@@ -446,10 +486,14 @@ export function PartyGroupsScreen() {
   const user = useSession();
   const canEdit = has(user, "contacts:create");
   const screen = findScreen("/kontak/grup");
-  const kinds = { customer: "Pelanggan", supplier: "Pemasok" };
+  const kinds = { customer: "Pelanggan", supplier: "Pemasok", both: "Keduanya" };
   return <ResourceList screen={screen} config={{
     endpoint: "/party-groups", item: "Grup kontak",
-    columns: pairs({ code: "Kode", name: "Nama", kind: "Jenis", defaultCreditLimit: "Limit kredit bawaan" }),
+    columns: [
+      ...pairs({ code: "Kode", name: "Nama" }),
+      { key: "kind", label: "Jenis", render: (r: Row) => kinds[str(r, "kind") as keyof typeof kinds] ?? "—" },
+      { key: "defaultCreditLimit", label: "Limit kredit bawaan", numeric: true, render: (r: Row) => str(r, "defaultCreditLimit") ? formatDecimal(str(r, "defaultCreditLimit")) : "—" },
+    ],
     filters: [q("Cari kode atau nama"), { key: "kind", label: "Semua jenis", options: choices(kinds) }],
     create: canEdit ? () => ({
       title: "Tambah grup kontak", path: "/party-groups",
@@ -499,7 +543,14 @@ export function PartiesScreen() {
       statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"]),
       ...customColumns,
     ],
-    details: pairs({ code: "Kode", name: "Nama", npwp: "NPWP", nik: "NIK", nitku: "NITKU", taxCategory: "Kategori pajak", creditLimit: "Limit kredit", addresses: "Alamat", contacts: "Narahubung" }),
+    details: [
+      ...pairs({ code: "Kode", name: "Nama", npwp: "NPWP", nik: "NIK", nitku: "NITKU", taxCategory: "Kategori pajak" }),
+      { key: "creditLimit", label: "Limit kredit", render: (r: Row) => str(r, "creditLimit") ? formatDecimal(str(r, "creditLimit")) : "—" },
+      { key: "addresses", label: "Alamat", render: (r: Row) => ((r.addresses ?? []) as { label: string; address: string; city?: string; postalCode?: string }[])
+        .map((item) => <div key={item.label + item.address}>{item.label}: {[item.address, item.city, item.postalCode].filter(Boolean).join(", ")}</div>) },
+      { key: "contacts", label: "Narahubung", render: (r: Row) => ((r.contacts ?? []) as { name: string; roleTitle?: string; phone?: string; email?: string }[])
+        .map((item) => <div key={item.name + (item.phone ?? "")}>{[item.name, item.roleTitle, item.phone, item.email].filter(Boolean).join(" · ")}</div>) },
+    ],
     filters: [
       q("Cari kode atau nama"),
       { key: "kind", label: "Semua jenis", options: choices(kinds) },
@@ -555,9 +606,9 @@ export function PartiesScreen() {
               fields: [
                 field("requireSo", "Wajib SO sebelum faktur", { kind: "check", value: current.requireSo !== false }),
                 field("requireDelivery", "Wajib surat jalan sebelum faktur", { kind: "check", value: current.requireDelivery !== false }),
-                field("creditLimitOverride", "Override limit kredit (Rp)", { kind: "decimal", value: String(current.creditLimitOverride ?? "0.00") }),
-                field("overdueDaysBlock", "Blokir tunggakan (hari)", { value: String(current.overdueDaysBlock ?? 0) }),
-                field("minShelfLifeDays", "Sisa umur minimum (hari)", { value: String(current.minShelfLifeDays ?? 0) }),
+                field("creditLimitOverride", "Override limit kredit (Rp)", { kind: "decimal", value: String(current.creditLimitOverride ?? "") }),
+                field("overdueDaysBlock", "Blokir tunggakan (hari)", { kind: "integer", min: 0, value: String(current.overdueDaysBlock ?? "") }),
+                field("minShelfLifeDays", "Sisa umur minimum (hari)", { kind: "integer", min: 0, value: String(current.minShelfLifeDays ?? "") }),
                 field("frozen", "Bekukan pelanggan", { kind: "check", value: Boolean(current.frozen) }),
                 field("frozenReason", "Alasan pembekuan", { kind: "textarea", value: String(current.frozenReason ?? "") }),
               ],

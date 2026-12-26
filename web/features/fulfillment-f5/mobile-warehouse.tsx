@@ -11,7 +11,7 @@ import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { makeF5IdempotencyKey, warehouseMobileActionLabels } from "@/lib/f5";
 
-type Option = { id: string; code?: string; name: string };
+type Option = { id: string; code?: string; name: string; branchId?: string };
 type LookupResult = Record<string, unknown>;
 
 export function MobileWarehouseScreen({ path }: { path: string }) {
@@ -21,6 +21,7 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
   const [warehouses, setWarehouses] = useState<Option[]>([]);
   const [branchId, setBranchId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
+  const [toWarehouseId, setToWarehouseId] = useState("");
   const [code, setCode] = useState("");
   const [action, setAction] = useState("pick");
   const [qty, setQty] = useState("1");
@@ -33,14 +34,20 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
     api<{ data: Option[] }>("/branches").then((r) => {
       const list = r.data ?? [];
       setBranches(list);
-      if (list[0]?.id) setBranchId(list[0].id);
     }).catch(() => undefined);
     api<{ data: Option[] }>("/warehouses").then((r) => {
       const list = r.data ?? [];
       setWarehouses(list);
       if (list[0]?.id) setWarehouseId(list[0].id);
+      if (list[0]?.branchId) setBranchId(list[0].branchId);
     }).catch(() => undefined);
   }, []);
+
+  // Stok ada di lookup.stocks per gudang, bukan di akar respons.
+  const stock = (lookup?.stocks as { warehouseId: string; availableQty: string }[] | undefined)?.find((row) => row.warehouseId === warehouseId);
+  const batch = lookup?.batch as { batchNo: string; qualityStatus: string } | undefined;
+  const serial = lookup?.serial as { serialNo: string; qualityStatus: string } | undefined;
+  const quality = serial?.qualityStatus ?? batch?.qualityStatus;
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const canPost = has(user, "inventory:post");
@@ -66,7 +73,7 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
     setProblem("");
     setNotice("");
     try {
-      await api("/warehouse/mobile/action", {
+      const res = await api<{ data: { message?: string } }>("/warehouse/mobile/action", {
         method: "POST",
         headers: { "Idempotency-Key": makeF5IdempotencyKey("wh-mobile") },
         body: JSON.stringify({
@@ -74,11 +81,12 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
           code: code.trim(),
           branchId,
           warehouseId,
+          toWarehouseId: action === "transfer" ? toWarehouseId : "",
           qty,
           notes,
         }),
       });
-      setNotice(`Aksi ${warehouseMobileActionLabels[action] ?? action} berhasil divalidasi.`);
+      setNotice(res.data?.message ?? "Aksi berhasil divalidasi.");
       setCode("");
       setLookup(null);
       setNotes("");
@@ -92,13 +100,13 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
     <div style={{ maxWidth: 460 }}>
       <div className="form-fields" style={{ marginBottom: 14 }}>
         <label className="form-field"><span>Cabang</span>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} aria-label="Cabang">
+          <Select value={branchId} onChange={(e) => { setBranchId(e.target.value); setWarehouseId(warehouses.find((w) => w.branchId === e.target.value)?.id ?? ""); setLookup(null); }} aria-label="Cabang">
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </Select>
         </label>
         <label className="form-field"><span>Gudang</span>
           <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} aria-label="Gudang">
-            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            {warehouses.filter((w) => !branchId || w.branchId === branchId).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </Select>
         </label>
       </div>
@@ -122,11 +130,12 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
         <section style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
           <h2 style={{ marginTop: 0, fontSize: 15 }}>{String(lookup.itemName ?? lookup.name ?? lookup.code ?? "Barang")}</h2>
           <p className="muted" style={{ fontSize: 12 }}>
-            SKU: {String(lookup.sku ?? "—")} · Stok: <strong>{formatDecimal(String(lookup.availableQty ?? lookup.qty ?? "0"))}</strong>
-            {lookup.batchNo ? ` · Batch: ${String(lookup.batchNo)}` : ""}
-            {lookup.serialNo ? ` · Seri: ${String(lookup.serialNo)}` : ""}
+            SKU: {String(lookup.sku ?? "—")} · Stok tersedia di gudang ini: <strong>{formatDecimal(stock?.availableQty ?? "0")}</strong> {String(lookup.uomCode ?? "")}
+            {" "}· Total fisik: {formatDecimal(String(lookup.totalQty ?? "0"))}
+            {batch ? ` · Batch: ${batch.batchNo}` : ""}
+            {serial ? ` · Seri: ${serial.serialNo}` : ""}
           </p>
-          {lookup.qualityStatus ? <Status tone={lookup.qualityStatus === "tersedia" ? "good" : "warn"}>{String(lookup.qualityStatus)}</Status> : null}
+          {quality ? <Status tone={quality === "tersedia" ? "good" : "warn"}>{quality}</Status> : null}
 
           {canPost && (
             <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
@@ -135,6 +144,14 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
                   {Object.entries(warehouseMobileActionLabels).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </Select>
               </label>
+              {action === "transfer" && (
+                <label className="form-field"><span>Gudang tujuan</span>
+                  <Select value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)} aria-label="Gudang tujuan">
+                    <option value="">Pilih gudang tujuan</option>
+                    {warehouses.filter((w) => w.id !== warehouseId).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                  </Select>
+                </label>
+              )}
               <label className="form-field"><span>Qty</span>
                 <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" />
               </label>

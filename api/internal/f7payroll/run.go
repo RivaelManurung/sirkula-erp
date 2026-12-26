@@ -421,6 +421,9 @@ func (s *Service) Act(ctx context.Context, actor *auth.Actor, id, action string,
 			if actor.ID == r.createdBy || actor.ID == r.calculatedBy {
 				return shared.Forbidden("Pembuat atau penghitung payroll tidak boleh menyetujuinya.")
 			}
+			if err := checkApproverDuties(ctx, tx, actor.ID, r); err != nil {
+				return err
+			}
 			set, args = "status='approved', approved_by=$2, approved_at=now()", append(args, actor.ID)
 		case "lock":
 			if err := r.expect("approved"); err != nil {
@@ -481,6 +484,36 @@ func (s *Service) Act(ctx context.Context, actor *auth.Actor, id, action string,
 		return done()
 	})
 	return out, err
+}
+
+// checkApproverDuties: penerima gaji, pengisi penyesuaian, dan pengisi perubahan gaji yang
+// baru pertama berlaku di run ini tidak boleh menyetujui run tersebut.
+func checkApproverDuties(ctx context.Context, tx pgx.Tx, userID string, r runInfo) error {
+	_, periodEnd, err := parsePeriod(r.period)
+	if err != nil {
+		return err
+	}
+	var payee, adjusted, salaried bool
+	if err := tx.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM payroll_line l JOIN hr_employee e ON e.id=l.employee_id WHERE l.run_id=$1 AND e.user_id=$2),
+		EXISTS (SELECT 1 FROM payroll_adjustment WHERE run_id=$1 AND created_by=$2)
+			OR EXISTS (SELECT 1 FROM audit_log WHERE entity='payroll_run' AND entity_id=$1 AND action='payroll_run.adjust' AND actor_id=$2),
+		EXISTS (SELECT 1 FROM payroll_line l JOIN payroll_salary s ON s.employee_id=l.employee_id
+			WHERE l.run_id=$1 AND s.created_by=$2 AND s.effective_from <= $3::date
+				AND s.created_at > COALESCE((SELECT max(p.approved_at) FROM payroll_run p JOIN payroll_line pl ON pl.run_id=p.id
+					WHERE pl.employee_id=l.employee_id AND p.id<>$1 AND p.status IN ('approved','locked','posted','paid')), '-infinity'))`,
+		r.id, userID, iso(periodEnd)).Scan(&payee, &adjusted, &salaried); err != nil {
+		return err
+	}
+	switch {
+	case payee:
+		return shared.Forbidden("Penerima gaji dalam run ini tidak boleh menyetujuinya.")
+	case adjusted:
+		return shared.Forbidden("Pengisi penyesuaian di run ini tidak boleh menyetujuinya.")
+	case salaried:
+		return shared.Forbidden("Pengisi perubahan gaji yang dipakai run ini tidak boleh menyetujuinya.")
+	}
+	return nil
 }
 
 // account mencari akun dari pemetaan transaksi payroll, lalu kode template.

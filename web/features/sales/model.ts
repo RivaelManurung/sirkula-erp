@@ -3,7 +3,10 @@
 import { api } from "@/lib/api";
 import type { Field } from "@/components/document-form";
 import type { Option } from "@/components/filter-bar";
-import { buildReceiptAllocations, buildReceiptDeductions, isZeroDecimal } from "@/lib/sales";
+import { buildReceiptDeductions, isZeroDecimal } from "@/lib/sales";
+import { formatDecimal } from "@/lib/decimal";
+import { loadAll } from "../catalog-f5/options";
+import { mergeReceiptDeductions, receiptAllocations } from "./payload";
 
 export type Dict = Record<string, string>;
 export type Row = Record<string, unknown>;
@@ -53,6 +56,7 @@ export type SalesOpts = {
   quotations: Option[];
   orders: Option[];
   deliveries: Option[];
+  deliveryRows: Row[];
   invoices: Option[];
   bills: Option[];
   branchName: Record<string, string>;
@@ -60,7 +64,6 @@ export type SalesOpts = {
   warehouseName: Record<string, string>;
   itemById: Record<string, SalesItemOpt>;
   bankName: Record<string, string>;
-  addressesByParty: Record<string, Option[]>;
 };
 
 export type SalesCol = {
@@ -90,7 +93,7 @@ export type SalesDocConfig = {
   header: (o: SalesOpts, ctx: SalesCtx) => Field[];
   columns: SalesCol[];
   lineToApi?: (row: Dict, o: SalesOpts, header: Dict, ctx: SalesCtx) => Record<string, unknown>;
-  buildBody?: (header: Dict, o: SalesOpts) => Record<string, unknown>;
+  buildBody?: (header: Dict, o: SalesOpts, doc?: Row) => Record<string, unknown>;
   actions?: (doc: Row, o: SalesOpts) => SalesDocAction[];
   print?: string;
   proforma?: boolean;
@@ -150,7 +153,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
     invoices, bills,
   ] = await Promise.all([
     branchList ? Promise.resolve(branchList) : api<{ data: { id: string; name: string }[] }>("/branches").then(listOf).catch(() => []),
-    api<{ data: Row[] }>("/parties?limit=500").then(listOf).catch(() => []),
+    loadAll<Row>("/parties").catch((): Row[] => []),
     api<{ data: { id: string; name: string; type?: string; branchId?: string }[] }>("/warehouses").then(listOf).catch(() => []),
     api<{ data: { id: string; name: string; branchId: string }[] }>("/bank-accounts").then(listOf).catch(() => []),
     api<{ data: { id: string; name: string }[] }>("/uoms").then(listOf).catch(() => []),
@@ -161,10 +164,10 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
     api<{ data: { id: string; code: string; name: string; ratePercent?: string }[] }>("/withholding-types").then(listOf).catch(() => []),
     api<{ data: { id: string; code: string; name: string }[] }>("/accounts").then(listOf).catch(() => []),
     api<{ data: { id: string; name: string; email?: string }[] }>("/users").then(listOf).catch(() => []),
-    api<{ data: Row[] }>("/items?limit=500").then(listOf).catch(() => []),
+    loadAll<Row>("/items").catch((): Row[] => []),
     api<{ data: Row[] }>("/quotations?limit=200").then(listOf).catch(() => []),
     api<{ data: Row[] }>("/sales-orders?limit=200").then(listOf).catch(() => []),
-    api<{ data: Row[] }>("/delivery-notes?limit=200").then(listOf).catch(() => []),
+    loadAll<Row>("/delivery-notes").catch((): Row[] => []),
     api<{ data: Row[] }>("/sales-invoices?limit=200").then(listOf).catch(() => []),
     api<{ data: Row[] }>("/vendor-bills?limit=200").then(listOf).catch(() => []),
   ]);
@@ -176,21 +179,14 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
   });
 
   const customerName: Record<string, string> = {};
-  const addressesByParty: Record<string, Option[]> = {};
   const allParties: Option[] = [];
   const customers: Option[] = [];
   for (const p of parties) {
     const id = String(p.id ?? "");
-    const name = String(p.name ?? id);
+    const name = String(p.name ?? "Kontak");
     customerName[id] = name;
     allParties.push({ value: id, label: name });
     if (p.isCustomer !== false) customers.push({ value: id, label: name });
-    if (Array.isArray(p.addresses)) {
-      addressesByParty[id] = (p.addresses as Row[]).map((a) => ({
-        value: String(a.id ?? ""),
-        label: [a.label, a.address, a.city].filter(Boolean).join(" — ") || String(a.id ?? ""),
-      }));
-    }
   }
 
   const warehouseName: Record<string, string> = {};
@@ -220,9 +216,10 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
     return item;
   });
 
-  const docOpt = (r: Row, noKey = "number"): Option => ({
+  // ID database tidak pernah ditampilkan: dokumen tanpa nomor disebut Draft.
+  const docOpt = (r: Row, noKey = "docNumber"): Option => ({
     value: String(r.id ?? ""),
-    label: String(r[noKey] || r.number || r.id || "Draft"),
+    label: [String(r[noKey] || r.number || "Draft"), String(r.customerName ?? "")].filter(Boolean).join(" — "),
   });
 
   return {
@@ -246,9 +243,10 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
     quotations: quotations.map((q) => docOpt(q)),
     orders: orders.map((o) => docOpt(o)),
     deliveries: deliveries.map((d) => docOpt(d)),
+    deliveryRows: deliveries,
     invoices: invoices.map((i) => ({
       value: String(i.id ?? ""),
-      label: `${String(i.number || i.id)}${i.outstandingAmount ? ` (sisa ${String(i.outstandingAmount)})` : ""}`,
+      label: `${String(i.docNumber || "Draft")}${i.outstandingAmount ? ` (sisa ${formatDecimal(String(i.outstandingAmount))})` : ""}`,
     })),
     bills: bills.map((b) => docOpt(b, "vendorBillNo")),
     branchName,
@@ -256,7 +254,6 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[])
     warehouseName,
     itemById,
     bankName,
-    addressesByParty,
   };
 }
 
@@ -519,7 +516,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       { name: "updateStock", label: "Perbarui stok langsung (SAL-24)", kind: "check" },
       { name: "docDiscountPercent", label: "Diskon dokumen %", kind: "decimal" },
       { name: "docDiscountAmount", label: "Diskon dokumen Rp", kind: "decimal" },
-      { name: "overridePriceReason", label: "Alasan perubahan harga", kind: "text" },
+      { name: "priceOverrideReason", label: "Alasan perubahan harga", kind: "text" },
       { name: "notes", label: "Catatan", kind: "textarea" },
     ],
     columns: [
@@ -584,6 +581,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       { name: "bankAccountId", label: "Rekening kas/bank", kind: "select", options: o.banks, required: true },
       { name: "amount", label: "Jumlah diterima (kotor)", kind: "decimal", required: true },
       { name: "invoiceId", label: "Faktur tujuan (opsional)", kind: "select", options: o.invoices },
+      { name: "allocationAmount", label: "Dialokasikan ke faktur (kosong = seluruhnya)", kind: "decimal" },
       { name: "pphAmount", label: "Potongan PPh", kind: "decimal" },
       { name: "withholdingTypeId", label: "Jenis PPh", kind: "select", options: o.withholding },
       { name: "slipNo", label: "Nomor bukti potong", kind: "text" },
@@ -595,16 +593,17 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       { name: "notes", label: "Catatan", kind: "textarea" },
     ],
     columns: [],
-    buildBody: (header) => ({
+    buildBody: (header, _o, doc) => ({
       branchId: header.branchId,
       customerId: header.customerId,
+      referenceNo: header.referenceNo || "",
       docDate: header.docDate,
       postingDate: header.postingDate,
       kind: header.kind || "receipt",
       bankAccountId: header.bankAccountId,
       amount: header.amount || "0.00",
       notes: header.notes || "",
-      deductions: buildReceiptDeductions({
+      deductions: mergeReceiptDeductions(buildReceiptDeductions({
         pphAmount: header.pphAmount,
         withholdingTypeId: header.withholdingTypeId,
         slipNo: header.slipNo,
@@ -613,8 +612,8 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
         bankFeeAccountId: header.bankFeeAccountId,
         roundingAmount: header.roundingAmount,
         roundingAccountId: header.roundingAccountId,
-      }),
-      allocations: buildReceiptAllocations(header.kind, header.invoiceId, header.amount),
+      }), doc),
+      allocations: receiptAllocations(header, doc),
     }),
   },
 
@@ -761,7 +760,6 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
     apiBase: "/stock-disposals",
     header: (o) => [
       branchField(o),
-      docDateField(),
       postingDateField(),
       { name: "reason", label: "Alasan pemusnahan", kind: "textarea", required: true },
     ],

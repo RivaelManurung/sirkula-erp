@@ -78,7 +78,7 @@ func (s *Server) registerF3Routes(prot *gin.RouterGroup) {
 			PartyID:      c.Query("partyId"),
 			PartyGroupID: c.Query("partyGroupId"),
 			Active:       active,
-			Search:      c.Query("q"),
+			Search:       c.Query("q"),
 			Limit:        f2Query(c, "limit", 50),
 			Offset:       f2Query(c, "offset", 0),
 		})
@@ -492,7 +492,7 @@ func (s *Server) registerF3Routes(prot *gin.RouterGroup) {
 			CustomerID:   c.Query("customerId"),
 			SalesOrderID: c.Query("salesOrderId"),
 			Status:       c.Query("status"),
-			Search:      c.Query("q"),
+			Search:       c.Query("q"),
 			Limit:        f2Query(c, "limit", 50),
 			Offset:       f2Query(c, "offset", 0),
 		})

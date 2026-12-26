@@ -2,13 +2,16 @@
 
 import { useSearchParams } from "next/navigation";
 import { Download, Printer } from "lucide-react";
-import { api, has, type Named } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { api, apiAll, has, type Named } from "@/lib/api";
+import { compareDecimal, formatDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { choices, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
-import { ResourceList, str, type Row } from "@/components/resource-list";
+import { ResourceList, str, type Action, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { ScreenTabs } from "@/features/admin";
+import { useAll, type AnyRow } from "@/lib/use-all";
+import { CountEntry, ReceiveLines, StockDocLines } from "./stock-lines";
+import { countLine, countPayload, parseQtyInput, receivePayload, remainingBaseQty, type TransferLine } from "./stock-model";
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path)!;
@@ -22,6 +25,10 @@ const docStatuses = {
   partially_received: "Diterima sebagian",
   received: "Diterima penuh",
 };
+
+const linesDetail = (label: string) => ({ key: "lines", label, render: (row: Row) => <StockDocLines lines={row.lines} /> });
+
+const countStatuses = { draft: "Draft", counting: "Sedang dihitung", reviewed: "Sudah ditinjau", posted: "Terposting", cancelled: "Dibatalkan" };
 
 const qualityStatuses = {
   tersedia: "Tersedia",
@@ -46,8 +53,7 @@ export function StockBalancesScreen() {
       ] : []),
     ],
     filters: [
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "asOfDate", label: "Per tanggal (YYYY-MM-DD)" },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
     ],
     headerAction: canExport ? (query) => (
       <a className="button outline" href={`/api/inventory/balances/export${query.size ? `?${query}` : ""}`} download>
@@ -77,9 +83,10 @@ export function BatchSerialScreen() {
         statusColumn("status", "Status", { di_gudang: "Di gudang", dalam_perjalanan: "Dalam perjalanan", terkirim: "Terkirim", terpakai: "Terpakai", dimusnahkan: "Dimusnahkan" }),
         statusColumn("qualityStatus", "Mutu", qualityStatuses, ["tersedia"], ["ditahan"], ["ditolak"]),
       ],
+      searchKeys: ["serialNo", "itemSku", "itemName"],
       filters: [
         q("Cari nomor seri"),
-        { key: "qualityStatus", label: "Semua mutu", options: choices(qualityStatuses) },
+        { key: "qualityStatus", label: "Semua mutu", options: choices(qualityStatuses), server: true },
       ],
       actions: (row) => canPost ? [{
         label: "Ubah status mutu",
@@ -105,8 +112,8 @@ export function BatchSerialScreen() {
       statusColumn("qualityStatus", "Mutu", qualityStatuses, ["tersedia"], ["ditahan"], ["ditolak"]),
     ],
     filters: [
-      { key: "qualityStatus", label: "Semua mutu", options: choices(qualityStatuses) },
-      { key: "fefo", label: "Urutan FEFO", options: [{ value: "true", label: "FEFO (ED terdekat)" }] },
+      { key: "qualityStatus", label: "Semua mutu", options: choices(qualityStatuses), server: true },
+      { key: "fefo", label: "Urutan FEFO", options: [{ value: "true", label: "FEFO (ED terdekat)" }], server: true },
     ],
     actions: (row) => canPost ? [{
       label: "Ubah status mutu",
@@ -122,10 +129,20 @@ export function BatchSerialScreen() {
   }} />;
 }
 
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+
+async function loadTransfer(row: Row) {
+  const [{ data }, items] = await Promise.all([
+    api<{ data: { version: number; lines: TransferLine[] } }>(idPath("/stock-transfers", row)),
+    apiAll<AnyRow>("/items"),
+  ]);
+  return { doc: data, items: items.data };
+}
+
 function stockDocActions(basePath: string, row: Row, canPost: boolean, canCancel: boolean) {
   const status = str(row, "status");
   const version = row.version;
-  const actions = [];
+  const actions: Action[] = [];
   if (status === "draft" && canPost) {
     actions.push({
       label: "Posting",
@@ -173,16 +190,16 @@ export function StockOpeningsScreen() {
       ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", notes: "Catatan" }),
       statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", status: "Status", notes: "Catatan", lines: "Baris stok" }),
+    details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", status: "Status", notes: "Catatan" }).concat(linesDetail("Baris stok")),
     filters: [
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "status", label: "Semua status", options: choices(docStatuses) },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
+      { key: "status", label: "Semua status", options: choices(docStatuses), server: true },
     ],
     create: canCreate ? async () => {
       const [itemsRes, whRes, uomsRes] = await Promise.all([
-        api<{ data: Named[] | null }>("/items?itemType=stock&active=true"),
-        api<{ data: Named[] | null }>("/warehouses?active=true"),
-        api<{ data: Named[] | null }>("/uoms?active=true"),
+        apiAll<Named>("/items?itemType=stock&active=true"),
+        apiAll<Named>("/warehouses?active=true"),
+        apiAll<Named>("/uoms?active=true"),
       ]);
       return {
         title: "Buat draft saldo awal stok",
@@ -190,9 +207,9 @@ export function StockOpeningsScreen() {
         fields: [
           field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
           field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-          field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data ?? []) }),
-          field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data ?? []) }),
-          field("uomId", "Satuan", { kind: "select", required: true, options: options(uomsRes.data ?? []) }),
+          field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data) }),
+          field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data) }),
+          field("uomId", "Satuan", { kind: "select", required: true, options: options(uomsRes.data) }),
           field("qty", "Qty", { required: true, hint: "Contoh: 10 atau 12.5" }),
           field("unitCost", "Biaya satuan", { kind: "decimal", required: true }),
           field("notes", "Catatan", { kind: "textarea" }),
@@ -231,12 +248,12 @@ export function StockAdjustmentsScreen() {
         ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan" }),
         statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
       ],
-      details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan", status: "Status", lines: "Baris penyesuaian" }),
-      filters: [{ key: "branchId", label: "Semua cabang", options: options(user.branches) }],
+      details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan", status: "Status" }).concat(linesDetail("Baris penyesuaian")),
+      filters: [{ key: "branchId", label: "Semua cabang", options: options(user.branches), server: true }],
       create: canCreate ? async () => {
         const [itemsRes, whRes] = await Promise.all([
-          api<{ data: Named[] | null }>("/items?itemType=stock&active=true"),
-          api<{ data: Named[] | null }>("/warehouses?active=true"),
+          apiAll<Named>("/items?itemType=stock&active=true"),
+          apiAll<Named>("/warehouses?active=true"),
         ]);
         return {
           title: "Buat penyesuaian nilai stok",
@@ -244,8 +261,8 @@ export function StockAdjustmentsScreen() {
           fields: [
             field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
             field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-            field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data ?? []) }),
-            field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data ?? []) }),
+            field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data) }),
+            field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data) }),
             field("valueDelta", "Selisih nilai (bisa negatif, mis. -5000.00)", { required: true }),
             reason(true),
           ],
@@ -270,13 +287,13 @@ export function StockAdjustmentsScreen() {
       ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan" }),
       statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan", status: "Status", lines: "Baris penyesuaian" }),
-    filters: [{ key: "branchId", label: "Semua cabang", options: options(user.branches) }],
+    details: pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", reason: "Alasan", status: "Status" }).concat(linesDetail("Baris penyesuaian")),
+    filters: [{ key: "branchId", label: "Semua cabang", options: options(user.branches), server: true }],
     create: canCreate ? async () => {
       const [itemsRes, whRes, uomsRes] = await Promise.all([
-        api<{ data: Named[] | null }>("/items?itemType=stock&active=true"),
-        api<{ data: Named[] | null }>("/warehouses?active=true"),
-        api<{ data: Named[] | null }>("/uoms?active=true"),
+        apiAll<Named>("/items?itemType=stock&active=true"),
+        apiAll<Named>("/warehouses?active=true"),
+        apiAll<Named>("/uoms?active=true"),
       ]);
       return {
         title: "Buat penyesuaian qty stok",
@@ -284,9 +301,9 @@ export function StockAdjustmentsScreen() {
         fields: [
           field("branchId", "Cabang", { kind: "select", required: true, options: options(user.branches) }),
           field("postingDate", "Tanggal posting", { kind: "date", required: true }),
-          field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data ?? []) }),
-          field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data ?? []) }),
-          field("uomId", "Satuan", { kind: "select", required: true, options: options(uomsRes.data ?? []) }),
+          field("itemId", "Barang", { kind: "select", required: true, options: options(itemsRes.data) }),
+          field("warehouseId", "Gudang", { kind: "select", required: true, options: options(whRes.data) }),
+          field("uomId", "Satuan", { kind: "select", required: true, options: options(uomsRes.data) }),
           field("qtyDelta", "Perubahan qty (mis. -2 atau 5)", { required: true }),
           field("unitCost", "Biaya satuan (opsional saat masuk)", { kind: "decimal" }),
           reason(true),
@@ -316,15 +333,15 @@ export function StockTransfersScreen() {
       ...pairs({ number: "Nomor", fromWarehouseCode: "Asal", toWarehouseCode: "Tujuan", postingDate: "Tanggal" }),
       statusColumn("status", "Status", docStatuses, ["received", "posted"], ["draft", "dispatched", "partially_received"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", fromWarehouseCode: "Gudang asal", toWarehouseCode: "Gudang tujuan", postingDate: "Tanggal", status: "Status", lines: "Baris transfer" }),
+    details: pairs({ number: "Nomor", fromWarehouseCode: "Gudang asal", toWarehouseCode: "Gudang tujuan", postingDate: "Tanggal", status: "Status" }).concat(linesDetail("Baris transfer")),
     filters: [
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "status", label: "Semua status", options: choices(docStatuses) },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
+      { key: "status", label: "Semua status", options: choices(docStatuses), server: true },
     ],
     actions: (row) => {
       const status = str(row, "status");
       const version = row.version;
-      const list = [];
+      const list: Action[] = [];
       if (status === "draft" && canPost) {
         list.push({
           label: "Kirim ke transit",
@@ -339,23 +356,55 @@ export function StockTransfersScreen() {
       }
       if ((status === "dispatched" || status === "partially_received") && canPost) {
         list.push({
+          label: "Terima barang",
+          edit: async () => {
+            const { doc, items } = await loadTransfer(row);
+            return {
+              title: `Terima transfer ${str(row, "number")}`.trim(),
+              label: "Terima",
+              path: `${idPath("/stock-transfers", row)}/receive`,
+              idempotent: true, versioned: true, extra: { version: doc.version },
+              fields: [
+                field("postingDate", "Tanggal terima", { kind: "date", required: true, value: today() }),
+                field("lines", "Baris diterima", { render: () => <ReceiveLines name="lines" lines={doc.lines} items={items} /> }),
+              ],
+              mapValues: (v) => ({ postingDate: v.postingDate, lines: receivePayload(doc.lines, JSON.parse(String(v.lines))) }),
+            };
+          },
+        }, {
           label: "Selesaikan selisih",
-          edit: () => ({
-            title: `Selesaikan selisih ${str(row, "number") || row.id}`,
-            path: `${idPath("/stock-transfers", row)}/resolve-variance`,
-            idempotent: true, versioned: true, extra: { version },
-            fields: [
-              field("resolution", "Tindakan", {
-                kind: "select", required: true,
-                options: [
-                  { value: "receive_later", label: "Terima susulan" },
-                  { value: "return_to_source", label: "Kembalikan ke asal" },
-                  { value: "write_off_loss", label: "Jadikan rugi" },
-                ],
+          edit: async () => {
+            const { doc, items } = await loadTransfer(row);
+            const names = new Map(items.map((item) => [item.id, `${item.sku} — ${item.name}`]));
+            return {
+              title: `Selesaikan selisih ${str(row, "number")}`.trim(),
+              description: "Barang berbatch hanya dapat dikembalikan atau dirugikan sebesar seluruh qty yang dikirim.",
+              path: `${idPath("/stock-transfers", row)}/resolve-variance`,
+              idempotent: true, versioned: true, extra: { version: doc.version },
+              fields: [
+                field("action", "Tindakan", {
+                  kind: "select", required: true,
+                  options: [
+                    { value: "receive_later", label: "Terima susulan" },
+                    { value: "return_to_source", label: "Kembalikan ke asal" },
+                    { value: "write_off_loss", label: "Jadikan rugi" },
+                  ],
+                }),
+                field("lineId", "Baris barang", {
+                  kind: "select", required: true,
+                  options: doc.lines.filter((line) => compareDecimal(remainingBaseQty(line), "0") > 0)
+                    .map((line) => ({ value: line.id, label: `${names.get(line.itemId) ?? "Barang"} — sisa ${formatDecimal(remainingBaseQty(line))}` })),
+                }),
+                field("qty", "Qty diselesaikan (satuan dasar)", { required: true }),
+                field("postingDate", "Tanggal", { kind: "date", required: true, value: today() }),
+                reason(true),
+              ],
+              mapValues: (v) => ({
+                action: v.action, lineId: v.lineId, qty: parseQtyInput(String(v.qty), "Qty diselesaikan"),
+                postingDate: v.postingDate, reason: v.reason,
               }),
-              reason(true),
-            ],
-          }),
+            };
+          },
         });
       }
       if (status !== "cancelled" && status !== "received" && canCancel) {
@@ -373,8 +422,23 @@ export function StockTransfersScreen() {
   }} />;
 }
 
+const countDocFields = (row?: Record<string, unknown>) => [
+  field("postingDate", "Tanggal posting", { kind: "date", required: true, value: String(row?.postingDate ?? today()) }),
+  field("isBlind", "Hitung buta (saldo sistem disembunyikan)", { kind: "check", value: row?.isBlind === true }),
+  field("notes", "Catatan", { kind: "textarea", value: String(row?.notes ?? "") }),
+];
+
+async function countLookups() {
+  const [items, warehouses] = await Promise.all([
+    apiAll<AnyRow>("/items?itemType=stock"),
+    apiAll<AnyRow>("/warehouses?active=true"),
+  ]);
+  return { items: items.data, warehouses: warehouses.data };
+}
+
 export function StockCountsScreen() {
   const user = useSession();
+  const canCreate = has(user, "inventory:create");
   const canPost = has(user, "inventory:post");
   const canCancel = has(user, "inventory:cancel");
   const screen = findScreen("/persediaan/opname");
@@ -384,14 +448,61 @@ export function StockCountsScreen() {
     detailEndpoint: (r) => idPath("/stock-counts", r),
     columns: [
       ...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", postingDate: "Tanggal" }),
-      statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
+      statusColumn("status", "Status", countStatuses, ["posted"], ["draft", "counting", "reviewed"], ["cancelled"]),
     ],
-    details: pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", postingDate: "Tanggal", status: "Status", lines: "Baris hitung" }),
+    details: pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", postingDate: "Tanggal", status: "Status", notes: "Catatan" }).concat(linesDetail("Baris hitung")),
     filters: [
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "status", label: "Semua status", options: choices(docStatuses) },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
+      { key: "status", label: "Semua status", options: choices(countStatuses), server: true },
     ],
-    actions: (row) => stockDocActions("/stock-counts", row, canPost, canCancel),
+    create: canCreate ? async () => {
+      const { items, warehouses } = await countLookups();
+      return {
+        title: "Buat draft stok opname",
+        path: "/stock-counts",
+        fields: [
+          ...countDocFields(),
+          field("entry", "Baris hitung", { render: () => <CountEntry name="entry" items={items} warehouses={warehouses} /> }),
+        ],
+        mapValues: (v) => {
+          const entry = JSON.parse(String(v.entry));
+          if (!entry.warehouseId) throw new Error("Pilih gudang yang dihitung.");
+          return {
+            warehouseId: entry.warehouseId, docDate: v.postingDate, postingDate: v.postingDate,
+            isBlind: v.isBlind, notes: v.notes || null, lines: countPayload(entry.lines, new Date().toISOString()),
+          };
+        },
+      };
+    } : undefined,
+    actions: (row) => {
+      const open = ["draft", "counting", "reviewed"].includes(str(row, "status"));
+      const list = stockDocActions("/stock-counts", open ? { ...row, status: "draft" } : row, canPost, canCancel);
+      if (open && canCreate) list.unshift({
+        label: "Isi hitungan",
+        edit: async () => {
+          const [{ data: doc }, { items, warehouses }] = await Promise.all([
+            api<{ data: Row }>(idPath("/stock-counts", row)), countLookups(),
+          ]);
+          const initial = ((doc.lines ?? []) as Record<string, string | null>[]).map((line, index) => countLine(line, String(index)));
+          return {
+            title: `Isi hitungan ${str(row, "number")}`.trim(),
+            path: idPath("/stock-counts", row),
+            method: "PUT" as const,
+            versioned: true,
+            extra: { version: doc.version },
+            fields: [
+              ...countDocFields(doc),
+              field("entry", "Baris hitung", { render: () => <CountEntry name="entry" items={items} warehouses={warehouses} fixedWarehouseId={String(doc.warehouseId)} initial={initial} /> }),
+            ],
+            mapValues: (v) => ({
+              warehouseId: doc.warehouseId, docDate: doc.docDate, postingDate: v.postingDate, isBlind: v.isBlind,
+              notes: v.notes || null, lines: countPayload(JSON.parse(String(v.entry)).lines, new Date().toISOString()),
+            }),
+          };
+        },
+      });
+      return list;
+    },
   }} />;
 }
 
@@ -399,6 +510,7 @@ export function StockCardScreen() {
   const user = useSession();
   const canCost = has(user, "costing:view");
   const screen = findScreen("/persediaan/kartu-stok");
+  const items = useAll("/items?itemType=stock");
   return <ResourceList screen={screen} config={{
     endpoint: "/inventory/card",
     item: "Kartu stok",
@@ -411,10 +523,10 @@ export function StockCardScreen() {
       ] : []),
     ],
     filters: [
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "itemId", label: "ID barang" },
-      { key: "fromDate", label: "Dari tanggal" },
-      { key: "toDate", label: "Sampai tanggal" },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
+      { key: "itemId", label: "Semua barang", server: true, options: (items ?? []).map((item) => ({ value: item.id, label: `${item.sku} — ${item.name}` })) },
+      { key: "fromDate", label: "Dari tanggal", server: true },
+      { key: "toDate", label: "Sampai tanggal", server: true },
     ],
   }} />;
 }
@@ -442,8 +554,7 @@ export function StockValuationReportScreen() {
       ] : []),
     ],
     filters: [
-      { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "asOfDate", label: "Per tanggal (YYYY-MM-DD)" },
+      { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
     ],
     headerAction: (query) => <>
       <a className="button outline" href={`/api/reports/stock-valuation/export${query.size ? `?${query}` : ""}`} download>

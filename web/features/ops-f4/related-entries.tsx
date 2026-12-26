@@ -7,9 +7,17 @@ import { DataTable, EmptyState } from "@/components/table";
 import { api, ApiError } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
+import { documentKinds } from "@/lib/document-options";
 
 type Rec = Record<string, unknown> & { id: string };
 const txt = (r: Rec, k: string, fallback = "—") => (r[k] == null || r[k] === "" ? fallback : String(r[k]));
+
+const statusLabels: Record<string, string> = {
+  draft: "Draft", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting",
+  cancelled: "Dibatalkan", reversed: "Dibalik", open: "Terbuka", closed: "Ditutup",
+};
+const kindLabel = (value: unknown) => documentKinds.find((kind) => kind.entity === value)?.label
+  ?? (String(value ?? "").replaceAll("_", " ") || "—");
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
@@ -57,10 +65,10 @@ export function RelatedEntriesScreen({ path }: { path: string }) {
           <h2>Dokumen terkait ({docs.length})</h2>
           {docs.length === 0 ? <p className="muted">Tidak ada dokumen yang cocok.</p>
             : <DataTable rows={docs} title="Dokumen terkait" columns={[
-              { key: "docType", label: "Jenis", render: (r) => txt(r, "docType", txt(r, "entity")) },
-              { key: "number", label: "Nomor", render: (r) => txt(r, "number", txt(r, "docNumber")) },
-              { key: "date", label: "Tanggal", render: (r) => txt(r, "date", txt(r, "docDate")) },
-              { key: "status", label: "Status", render: (r) => txt(r, "status") },
+              { key: "entity", label: "Jenis", render: (r) => kindLabel(r.entity) },
+              { key: "number", label: "Nomor", render: (r) => txt(r, "number") },
+              { key: "date", label: "Tanggal", render: (r) => txt(r, "date") },
+              { key: "status", label: "Status", render: (r) => statusLabels[String(r.status)] ?? "—" },
             ]} />}
         </section>
 
@@ -68,11 +76,10 @@ export function RelatedEntriesScreen({ path }: { path: string }) {
           <h2>Jurnal terkait ({journals.length})</h2>
           {journals.length === 0 ? <p className="muted">Tidak ada jurnal terkait.</p>
             : <DataTable rows={journals} title="Jurnal terkait" columns={[
-              { key: "number", label: "No. jurnal", render: (r) => txt(r, "number", txt(r, "journalNumber")) },
+              { key: "number", label: "No. jurnal", render: (r) => txt(r, "number") },
               { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
-              { key: "sourceType", label: "Sumber", render: (r) => txt(r, "sourceType") },
-              { key: "totalDebit", label: "Debit", numeric: true, render: (r) => formatDecimal(String(r.totalDebit ?? r.debit ?? "0")) },
-              { key: "totalCredit", label: "Kredit", numeric: true, render: (r) => formatDecimal(String(r.totalCredit ?? r.credit ?? "0")) },
+              { key: "sourceType", label: "Sumber", render: (r) => kindLabel(r.sourceType) },
+              { key: "memo", label: "Keterangan", render: (r) => txt(r, "memo") },
             ]} />}
         </section>
 
@@ -81,10 +88,10 @@ export function RelatedEntriesScreen({ path }: { path: string }) {
           {stockEntries.length === 0 ? <p className="muted">Tidak ada mutasi stok terkait.</p>
             : <DataTable rows={stockEntries} title="Mutasi stok terkait" columns={[
               { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
-              { key: "itemName", label: "Barang", render: (r) => txt(r, "itemName", txt(r, "sku")) },
+              { key: "itemName", label: "Barang", render: (r) => txt(r, "itemName", txt(r, "itemSku")) },
               { key: "warehouseName", label: "Gudang", render: (r) => txt(r, "warehouseName") },
               { key: "qtyDelta", label: "Qty", numeric: true, render: (r) => formatDecimal(String(r.qtyDelta ?? r.baseQtyDelta ?? "0")) },
-              { key: "sourceType", label: "Sumber", render: (r) => txt(r, "sourceType") },
+              { key: "sourceType", label: "Sumber", render: (r) => kindLabel(r.sourceType) },
             ]} />}
         </section>
       </div>

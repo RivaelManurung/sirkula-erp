@@ -654,8 +654,8 @@ func (s *Service) PostLandedCost(ctx context.Context, actor *auth.Actor, id stri
 	totalBasis := decimal.Zero
 	for glRows.Next() {
 		var (
-			rlID, rID, itemID, whID                   string
-			qtyStr, valStr, weightStr, volumeStr      string
+			rlID, rID, itemID, whID              string
+			qtyStr, valStr, weightStr, volumeStr string
 		)
 		if err := glRows.Scan(&rlID, &rID, &itemID, &whID, &qtyStr, &valStr, &weightStr, &volumeStr); err != nil {
 			glRows.Close()
@@ -1010,6 +1010,18 @@ func (s *Service) CancelLandedCost(ctx context.Context, actor *auth.Actor, id st
 			`, shared.NewID("sl"), o.itemID, o.warehouseID, branchID, nowUTC, postingDate,
 				id, o.sourceLineID, shared.FormatMoney(revVal), o.id, actor.ID); err != nil {
 				return nil, shared.Internal("Gagal mencatat pembalikan stock ledger.", err)
+			}
+		}
+
+		// BR-16: pembalikan ditolak bila nilai stok jadi negatif atau tersisa tanpa qty (barang sudah keluar).
+		for _, o := range origs {
+			var bad bool
+			if err := tx.QueryRow(ctx, `SELECT value < 0 OR (qty = 0 AND value <> 0) FROM stock_balance WHERE item_id = $1 AND warehouse_id = $2`,
+				o.itemID, o.warehouseID).Scan(&bad); err != nil {
+				return nil, shared.Internal("Gagal memeriksa nilai stok setelah pembalikan.", err)
+			}
+			if bad {
+				return nil, shared.Conflict("Landed cost tidak dapat dibatalkan: barangnya sudah keluar sehingga nilai stok akan negatif. Koreksi dengan penyesuaian nilai.")
 			}
 		}
 

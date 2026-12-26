@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/table";
 import { Select } from "@/components/select";
 import { api } from "@/lib/api";
+import { loadAll } from "../catalog-f5/options";
 import { screens } from "@/lib/navigation";
 
 type Option = { id: string; code?: string; sku?: string; name: string };
@@ -20,8 +21,7 @@ export function BarcodeLabelsScreen({ path }: { path: string }) {
   const [rack, setRack] = useState("A-01");
 
   useEffect(() => {
-    api<{ data: Option[] }>("/items").then((r) => {
-      const list = r.data ?? [];
+    loadAll<Option>("/items").then((list) => {
       setItems(list);
       if (list[0]?.id) setItemId(list[0].id);
     }).catch(() => undefined);

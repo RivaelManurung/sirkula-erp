@@ -53,13 +53,13 @@ type Payment struct {
 }
 
 type PaymentDeduction struct {
-	ID               string  `json:"id"`
-	LineNo           int     `json:"lineNo"`
-	Type             string  `json:"type"`
-	AccountID        string  `json:"accountId"`
-	Amount           string  `json:"amount"`
+	ID                string  `json:"id"`
+	LineNo            int     `json:"lineNo"`
+	Type              string  `json:"type"`
+	AccountID         string  `json:"accountId"`
+	Amount            string  `json:"amount"`
 	WithholdingTypeID *string `json:"withholdingTypeId"`
-	Description      *string `json:"description"`
+	Description       *string `json:"description"`
 }
 
 type PaymentAllocation struct {
@@ -90,16 +90,16 @@ type PaymentAllocationInput struct {
 }
 
 type PaymentInput struct {
-	BranchID      string                  `json:"branchId"`
-	DocDate       string                  `json:"docDate"`
-	PostingDate   string                  `json:"postingDate"`
-	VendorID      string                  `json:"vendorId"`
-	Kind          string                  `json:"kind"`
-	BankAccountID string                  `json:"bankAccountId"`
-	Amount        string                  `json:"amount"`
-	Reference     string                  `json:"reference"`
-	Notes         string                  `json:"notes"`
-	Deductions    []PaymentDeductionInput `json:"deductions"`
+	BranchID      string                   `json:"branchId"`
+	DocDate       string                   `json:"docDate"`
+	PostingDate   string                   `json:"postingDate"`
+	VendorID      string                   `json:"vendorId"`
+	Kind          string                   `json:"kind"`
+	BankAccountID string                   `json:"bankAccountId"`
+	Amount        string                   `json:"amount"`
+	Reference     string                   `json:"reference"`
+	Notes         string                   `json:"notes"`
+	Deductions    []PaymentDeductionInput  `json:"deductions"`
 	Allocations   []PaymentAllocationInput `json:"allocations"`
 }
 
@@ -603,6 +603,9 @@ func (s *Service) PostPayment(ctx context.Context, actor *auth.Actor, id string,
 	if p.Status != "draft" && p.Status != "approved" {
 		return nil, shared.Conflict("Pembayaran tidak dapat diposting pada status saat ini.")
 	}
+	if err := requireApprovalTx(ctx, tx, "payment", p.BranchID, p.Status, mustDec(p.Amount)); err != nil {
+		return nil, err
+	}
 	if err := checkSupplierBlockTx(ctx, tx, p.VendorID, "payments", p.PostingDate); err != nil {
 		return nil, err
 	}
@@ -1011,21 +1014,45 @@ func (s *Service) CancelPayment(ctx context.Context, actor *auth.Actor, id strin
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, today); err != nil {
 			return nil, err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, kind, party_id, account_id, branch_id, target_type, target_id, amount::text, posting_date::text, due_date::text FROM open_item_entry WHERE source_type = 'payment' AND source_id = $1`, id)
+		var consumed bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0) <> 0 FROM open_item_entry
+			WHERE target_type = 'advance' AND target_id = $1 AND source_type NOT IN ('payment', 'payment_release')`, id).Scan(&consumed); err != nil {
+			return nil, shared.Internal("Gagal memeriksa pemakaian uang muka.", err)
+		}
+		if consumed {
+			return nil, shared.Conflict("Uang muka pembayaran ini sudah dipakai dokumen lain; batalkan dokumen tersebut terlebih dahulu.")
+		}
+		// Balik semua jurnal milik pembayaran (posting, alokasi, lepas alokasi), lalu open item-nya.
+		const own = `((source_type = 'payment' AND source_id = $1) OR
+			(source_type = 'payment_release' AND source_id IN (SELECT id FROM payment_allocation WHERE payment_id = $1)))`
+		entries, err := originalEntriesTx(ctx, tx, own, id)
+		if err != nil {
+			return nil, err
+		}
+		reversal := map[string]string{}
+		for _, j := range entries {
+			rid, err := reverseEntryTx(ctx, tx, actor, j.id, j.sourceType, j.sourceID, reversePurpose(j.purpose), today, "Pembatalan pembayaran "+deref(prev.Number), meta)
+			if err != nil {
+				return nil, err
+			}
+			reversal[j.id] = rid
+		}
+		rows, err := tx.Query(ctx, `SELECT id, kind, party_id, account_id, branch_id, target_type, target_id, amount::text, due_date::text, source_id, journal_entry_id
+			FROM open_item_entry WHERE `+own+` ORDER BY created_at, id`, id)
 		if err != nil {
 			return nil, shared.Internal("Gagal membaca open item pembayaran.", err)
 		}
 		var oi []accounting.OpenItemInput
 		for rows.Next() {
-			var oid, kind, party, acc, br, tt, tid, amt, pd string
+			var oid, kind, party, acc, br, tt, tid, amt, sourceID, entryID string
 			var due *string
-			if err := rows.Scan(&oid, &kind, &party, &acc, &br, &tt, &tid, &amt, &pd, &due); err != nil {
+			if err := rows.Scan(&oid, &kind, &party, &acc, &br, &tt, &tid, &amt, &due, &sourceID, &entryID); err != nil {
 				rows.Close()
 				return nil, shared.Internal("Gagal memindai open item pembayaran.", err)
 			}
 			oi = append(oi, accounting.OpenItemInput{Kind: kind, PartyID: party, AccountID: acc, BranchID: br,
-				SourceType: "payment_cancel", SourceID: id, TargetType: tt, TargetID: tid, Amount: mustDec(amt).Neg(),
-				PostingDate: today, DueDate: deref(due), ReversesID: oid})
+				SourceType: "payment_cancel", SourceID: sourceID, TargetType: tt, TargetID: tid, Amount: mustDec(amt).Neg(),
+				PostingDate: today, DueDate: deref(due), JournalEntryID: reversal[entryID], ReversesID: oid})
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -1035,9 +1062,6 @@ func (s *Service) CancelPayment(ctx context.Context, actor *auth.Actor, id strin
 			if err := accounting.PostOpenItemsTx(ctx, tx, actor, oi); err != nil {
 				return nil, err
 			}
-		}
-		if err := reverseBySourceTx(ctx, tx, actor, "payment", id, today, "Pembatalan pembayaran "+deref(prev.Number), meta); err != nil {
-			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE payment_allocation SET status = 'dilepas', released_at = now(), release_reason = $2, release_posting_date = $3::date WHERE payment_id = $1 AND status = 'aktif'`, id, reason, today); err != nil {
 			return nil, shared.Internal("Gagal melepas alokasi pembayaran.", err)

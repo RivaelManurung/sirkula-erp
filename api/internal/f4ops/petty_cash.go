@@ -848,11 +848,11 @@ func (s *Service) PostExpenseClaim(ctx context.Context, actor *auth.Actor, id st
 	grandTotal, _ := decimal.NewFromString(grandTotalStr)
 
 	var (
-		jeLines         []accounting.JournalLineInput
-		jeMemo          string
-		bookBalancePtr  *string
-		variancePtr     *string
-		journalEntryID  *string
+		jeLines        []accounting.JournalLineInput
+		jeMemo         string
+		bookBalancePtr *string
+		variancePtr    *string
+		journalEntryID *string
 	)
 
 	bankGL := func(baID string) (string, error) {

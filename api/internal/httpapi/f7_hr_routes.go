@@ -12,7 +12,7 @@ import (
 
 // registerF7HR memasang rute F7 bagian hr (HR-01..HR-06). Hak akses dan cabang dicek di paket f7hr.
 func (s *Server) registerF7HR(prot *gin.RouterGroup) {
-	svc := f7hr.NewService(s.pool, s.cfg.SessionSecret, s.cfg.BackupPassphrase)
+	svc := f7hr.NewService(s.pool, s.cfg.HRSecrets()...)
 
 	handle := func(status int, fn func(c *gin.Context, a *auth.Actor) (any, error)) gin.HandlerFunc {
 		return func(c *gin.Context) {

@@ -11,9 +11,14 @@ import { useSession } from "@/components/session";
 import { AccessSelection, RiskWarnings, RoleList, type Role, type RoleCatalog } from "./roles";
 import { AuditDetails, auditActions, auditEntities, auditLabel } from "./audit";
 import { useActorName } from "@/lib/use-actor-name";
+import { useAll } from "@/lib/use-all";
 import "./admin.css";
 
-const [company, , users, numbering, audit] = settings;
+const bySetting = (path: string) => settings.find((item) => item.path === path)!;
+const company = bySetting("/pengaturan/perusahaan");
+const users = bySetting("/pengaturan/pengguna");
+const numbering = bySetting("/pengaturan/penomoran");
+const audit = bySetting("/pengaturan/audit");
 
 export function CompanyScreen() {
   const user = useSession();
@@ -159,6 +164,8 @@ export function NumberingScreen() {
 export function AuditScreen() {
   const user = useSession();
   const actorName = useActorName();
+  // Daftar pengguna hanya terbaca oleh admin; tanpa itu filter pelaku disembunyikan.
+  const people = useAll(has(user, "admin_settings:view") ? "/users" : null) ?? [];
   const branchName = (id: unknown) => user.branches.find((branch) => branch.id === id)?.name ?? "Cabang terkait";
   const columns = [
     dateColumn("at", "Waktu (WIB)", true),
@@ -180,7 +187,7 @@ export function AuditScreen() {
         if (row.entity === "doc_record" && has(user, "documents:view")) return <Link
           className="button outline" href={`/dokumen/${encodeURIComponent(id)}`}>Buka dokumen</Link>;
         if (row.entity === "app_user" || row.entity === "auth") return actorName(id, row.entity === "auth" ? row.actorEmail : undefined);
-        return id;
+        return "—";
       } },
       { key: "after", label: "Perubahan", render: (row) => <AuditDetails before={row.before} after={row.after}
         actorName={actorName} branchName={branchName} /> }],
@@ -188,7 +195,7 @@ export function AuditScreen() {
       { key: "entity", label: "Semua entitas", options: choices(auditEntities) },
       { key: "action", label: "Semua aksi", options: choices(auditActions) },
       { key: "branchId", label: "Semua cabang", options: options(user.branches) },
-      { key: "entityId", label: "Referensi entitas", advanced: true }, { key: "actorId", label: "Referensi pengguna", advanced: true },
+      ...(people.length ? [{ key: "actorId", label: "Semua pengguna", advanced: true, options: people.map((person) => ({ value: person.id, label: str(person, "name") || str(person, "email") })) }] : []),
     ],
     headerAction: has(user, "audit_log:export") ? (query) => {
       const filter = new URLSearchParams(query);

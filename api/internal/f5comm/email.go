@@ -19,6 +19,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"sirkula/api/internal/auth"
+	"sirkula/api/internal/platform"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
 )
@@ -408,6 +409,10 @@ func (s *Service) SendDocumentEmail(ctx context.Context, actor *auth.Actor, inpu
 
 	doc, err := s.loadDocumentSummary(ctx, entity, entityID)
 	if err != nil {
+		return nil, err
+	}
+	// Sending a document discloses it: same permission, branch, and owner rules as reading it.
+	if _, err := platform.AuthorizeEntity(ctx, s.pool, actor, entity, entityID, false); err != nil {
 		return nil, err
 	}
 	if err := checkBranchAccess(actor, doc.BranchID); err != nil {

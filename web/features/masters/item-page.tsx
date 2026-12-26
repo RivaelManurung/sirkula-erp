@@ -48,7 +48,8 @@ export function ItemPage({ id }: { id: string }) {
     setLists({ uoms: uoms.data ?? [], categories: categories.data ?? [] });
     if (!found) return;
     setItem(found.data);
-    setConversions((found.data.uoms ?? []).filter((uom) => uom.uomId !== found.data.baseUomId));
+    setConversions((found.data.uoms ?? []).filter((uom) => uom.uomId !== found.data.baseUomId)
+      .map((uom) => ({ uomId: uom.uomId, conversionFactor: formatDecimal(uom.conversionFactor) })));
     setRevision((current) => current + 1);
   }, [id, isNew]);
 

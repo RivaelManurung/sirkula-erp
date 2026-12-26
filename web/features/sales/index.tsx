@@ -14,6 +14,9 @@ import { screens } from "@/lib/navigation";
 import { reason as reasonField, statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
+import { loadAll } from "../catalog-f5/options";
+import { statementRows } from "./payload";
+import { BatchTraceResult } from "./trace";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -64,6 +67,8 @@ const payStatus = statusColumn(
   ["sebagian"],
 );
 
+const docNumberColumn: Pair = { key: "docNumber", label: "Nomor", render: (r) => str(r, "docNumber") || "Draft" };
+
 const findScreen = (path: string) => screens.find((s) => s.path === path);
 
 function salesListConfig(route: string, endpoint: string, item: string, columns: Pair[], extra: Partial<ListConfig> = {}): ListConfig {
@@ -94,7 +99,7 @@ export function SalesListScreen({ path }: { path: string }) {
 
   const configs: Record<string, ListConfig> = {
     "/sales/quotations": salesListConfig("quotations", "/quotations", "penawaran", [
-      { key: "number", label: "Nomor" },
+      docNumberColumn,
       { key: "customerName", label: "Pelanggan" },
       { key: "docDate", label: "Tanggal" },
       { key: "validUntil", label: "Berlaku sampai" },
@@ -104,7 +109,7 @@ export function SalesListScreen({ path }: { path: string }) {
     ], { filters: [statusFilter] }),
 
     "/sales/orders": salesListConfig("orders", "/sales-orders", "pesanan penjualan", [
-      { key: "number", label: "Nomor" },
+      docNumberColumn,
       { key: "customerName", label: "Pelanggan" },
       { key: "docDate", label: "Tanggal" },
       docStatus,
@@ -114,15 +119,14 @@ export function SalesListScreen({ path }: { path: string }) {
     ], { filters: [statusFilter] }),
 
     "/sales/deliveries": salesListConfig("deliveries", "/delivery-notes", "surat jalan", [
-      { key: "number", label: "Nomor" },
+      docNumberColumn,
       { key: "customerName", label: "Pelanggan" },
       { key: "docDate", label: "Tanggal" },
       docStatus,
-      fulfillStatus("invoiceStatus", "Faktur"),
     ], { filters: [statusFilter] }),
 
     "/sales/invoices": salesListConfig("invoices", "/sales-invoices", "faktur penjualan", [
-      { key: "number", label: "Nomor" },
+      docNumberColumn,
       { key: "customerName", label: "Pelanggan" },
       { key: "docDate", label: "Tanggal" },
       docStatus,
@@ -132,7 +136,7 @@ export function SalesListScreen({ path }: { path: string }) {
     ], { filters: [statusFilter] }),
 
     "/sales/receipts": salesListConfig("receipts", "/customer-receipts", "pembayaran pelanggan", [
-      { key: "number", label: "Nomor" },
+      docNumberColumn,
       { key: "customerName", label: "Pelanggan" },
       { key: "docDate", label: "Tanggal" },
       { key: "kind", label: "Jenis", render: (r) => (r.kind === "advance" ? "Uang muka" : "Pembayaran") },
@@ -142,14 +146,14 @@ export function SalesListScreen({ path }: { path: string }) {
     ], { filters: [statusFilter] }),
 
     "/sales/returns": salesListConfig("returns", "/sales-returns", "retur penjualan", [
-      { key: "number", label: "Nomor" },
+      docNumberColumn,
       { key: "customerName", label: "Pelanggan" },
       { key: "docDate", label: "Tanggal" },
       docStatus,
     ], { filters: [statusFilter] }),
 
     "/sales/credit-notes": salesListConfig("credit-notes", "/credit-notes", "nota kredit/debit", [
-      { key: "number", label: "Nomor" },
+      docNumberColumn,
       { key: "customerName", label: "Pelanggan" },
       { key: "direction", label: "Arah", render: (r) => (r.direction === "debit" ? "Nota Debit" : "Nota Kredit") },
       { key: "kind", label: "Jenis", render: (r) => (r.kind === "return" ? "Retur" : "Koreksi harga") },
@@ -158,7 +162,7 @@ export function SalesListScreen({ path }: { path: string }) {
     ], { filters: [statusFilter] }),
 
     "/sales/offsets": salesListConfig("offsets", "/ar-ap-offsets", "kompensasi", [
-      { key: "number", label: "Nomor" },
+      docNumberColumn,
       { key: "partyName", label: "Kontak" },
       { key: "kind", label: "Jenis", render: (r) => (r.kind === "small_diff" ? "Selisih kecil" : "Kompensasi") },
       { key: "postingDate", label: "Tanggal" },
@@ -167,8 +171,8 @@ export function SalesListScreen({ path }: { path: string }) {
     ], { filters: [statusFilter] }),
 
     "/sales/disposals": salesListConfig("disposals", "/stock-disposals", "pemusnahan stok", [
-      { key: "number", label: "Nomor" },
-      { key: "docDate", label: "Tanggal" },
+      docNumberColumn,
+      { key: "postingDate", label: "Tanggal" },
       { key: "reason", label: "Alasan" },
       docStatus,
     ], { filters: [statusFilter] }),
@@ -184,8 +188,8 @@ export function PriceListsScreen({ path }: { path: string }) {
   const [parties, setParties] = useState<{ value: string; label: string }[]>([]);
   const [groups, setGroups] = useState<{ value: string; label: string }[]>([]);
   useEffect(() => {
-    api<{ data: { id: string; name: string }[] }>("/parties?kind=customer&limit=500")
-      .then((r) => setParties((r.data ?? []).map((p) => ({ value: p.id, label: p.name }))))
+    loadAll<{ id: string; name: string }>("/parties?kind=customer")
+      .then((r) => setParties(r.map((p) => ({ value: p.id, label: p.name }))))
       .catch(() => undefined);
     api<{ data: { id: string; name: string }[] }>("/party-groups")
       .then((r) => setGroups((r.data ?? []).map((g) => ({ value: g.id, label: g.name }))))
@@ -249,18 +253,19 @@ export function PriceListsScreen({ path }: { path: string }) {
 
 export function TaxWithholdingSlipsScreen({ path }: { path: string }) {
   const screen = findScreen(path);
+  const user = useSession();
   const [parties, setParties] = useState<{ value: string; label: string }[]>([]);
   const [types, setTypes] = useState<{ value: string; label: string }[]>([]);
   const [invoices, setInvoices] = useState<{ value: string; label: string }[]>([]);
   useEffect(() => {
-    api<{ data: { id: string; name: string }[] }>("/parties?kind=customer&limit=500")
-      .then((r) => setParties((r.data ?? []).map((p) => ({ value: p.id, label: p.name }))))
+    loadAll<{ id: string; name: string }>("/parties?kind=customer")
+      .then((r) => setParties(r.map((p) => ({ value: p.id, label: p.name }))))
       .catch(() => undefined);
     api<{ data: { id: string; code: string; name: string }[] }>("/withholding-types")
       .then((r) => setTypes((r.data ?? []).map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` }))))
       .catch(() => undefined);
-    api<{ data: { id: string; number?: string }[] }>("/sales-invoices?limit=200")
-      .then((r) => setInvoices((r.data ?? []).map((i) => ({ value: i.id, label: i.number || i.id }))))
+    loadAll<{ id: string; docNumber?: string; customerName?: string }>("/sales-invoices?status=posted")
+      .then((r) => setInvoices(r.map((i) => ({ value: i.id, label: [i.docNumber || "Draft", i.customerName].filter(Boolean).join(" — ") }))))
       .catch(() => undefined);
   }, []);
 
@@ -281,6 +286,7 @@ export function TaxWithholdingSlipsScreen({ path }: { path: string }) {
       method: "POST",
       label: "Simpan",
       fields: [
+        { name: "branchId", label: "Cabang", kind: "select", required: true, value: user.branches[0]?.id ?? "", options: user.branches.map((b) => ({ value: b.id, label: b.name })) },
         { name: "partyId", label: "Pelanggan", kind: "select", options: parties, required: true },
         { name: "invoiceId", label: "Faktur penjualan", kind: "select", options: invoices },
         { name: "withholdingTypeId", label: "Jenis PPh", kind: "select", options: types, required: true },
@@ -302,10 +308,10 @@ export function StockReservationsScreen({ path }: { path: string }) {
     endpoint: "/stock-reservations",
     item: "reservasi stok",
     columns: [
-      { key: "salesOrderNumber", label: "Pesanan" },
+      { key: "orderDocNumber", label: "Pesanan" },
       { key: "itemName", label: "Barang" },
       { key: "warehouseName", label: "Gudang" },
-      money("reservedQty", "Qty reservasi"),
+      money("qty", "Qty reservasi"),
       money("remainingQty", "Sisa aktif"),
       statusColumn("status", "Status", { aktif: "Aktif", terpenuhi: "Terpenuhi", dilepas: "Dilepas" }, ["aktif"], [], ["terpenuhi"]),
     ],
@@ -377,7 +383,7 @@ export function SalesSettingsScreen({ path }: { path: string }) {
             { name: "requireSoBeforeInvoice", label: "Wajib SO sebelum faktur", kind: "check", value: data.requireSoBeforeInvoice !== false },
             { name: "requireDeliveryBeforeInvoice", label: "Wajib surat jalan sebelum faktur", kind: "check", value: data.requireDeliveryBeforeInvoice !== false },
             { name: "defaultCreditLimit", label: "Limit kredit bawaan (Rp)", kind: "decimal", value: String(data.defaultCreditLimit ?? "0.00") },
-            { name: "overdueDaysBlock", label: "Blokir tunggakan (hari)", kind: "text", value: String(data.overdueDaysBlock ?? 0) },
+            { name: "overdueDaysBlock", label: "Blokir tunggakan (hari)", kind: "integer", value: String(data.overdueDaysBlock ?? 0) },
             {
               name: "belowCostPolicy",
               label: "Kebijakan jual di bawah HPP",
@@ -439,10 +445,10 @@ export function BatchTraceScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: { id: string; batchNo?: string; itemName?: string; expiryDate?: string }[] }>("/inventory/batches")
-      .then((r) => setBatches((r.data ?? []).map((b) => ({ value: b.id, label: `${b.batchNo ?? b.id} — ${b.itemName ?? ""}` }))))
+      .then((r) => setBatches((r.data ?? []).map((b) => ({ value: b.id, label: `${b.batchNo ?? "Batch"} — ${b.itemName ?? ""}` }))))
       .catch(() => undefined);
     api<{ data: { id: string; serialNo?: string; itemName?: string }[] }>("/inventory/serials")
-      .then((r) => setSerials((r.data ?? []).map((s) => ({ value: s.id, label: `${s.serialNo ?? s.id} — ${s.itemName ?? ""}` }))))
+      .then((r) => setSerials((r.data ?? []).map((s) => ({ value: s.id, label: `${s.serialNo ?? "Seri"} — ${s.itemName ?? ""}` }))))
       .catch(() => undefined);
   }, []);
 
@@ -463,12 +469,6 @@ export function BatchTraceScreen({ path }: { path: string }) {
   }
 
   if (!screen) return null;
-  const rows = Array.isArray(result?.movements)
-    ? (result!.movements as Rec[])
-    : Array.isArray(result?.deliveries)
-      ? (result!.deliveries as Rec[])
-      : [];
-
   return (
     <>
       <PageHeader title={screen.title} />
@@ -499,26 +499,7 @@ export function BatchTraceScreen({ path }: { path: string }) {
         </div>
         {err && <div className="form-message" role="alert"><CircleAlert size={16} /><p>{err}</p></div>}
         {notice && <p className="notice" role="status">{notice}</p>}
-        {result && (
-          <>
-            <pre className="notice" style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>
-              {JSON.stringify(result, null, 2)}
-            </pre>
-            {rows.length > 0 && (
-              <DataTable
-                title="Riwayat pergerakan"
-                rows={rows.map((r, i) => ({ ...r, id: String(r.id ?? i) }))}
-                columns={[
-                  textCol("date", "Tanggal"),
-                  textCol("docNumber", "Dokumen"),
-                  textCol("partyName", "Pelanggan / Pemasok"),
-                  textCol("warehouseName", "Gudang"),
-                  { key: "qty", label: "Qty", numeric: true, render: (r: Rec) => formatDecimal(str(r, "qty") || "0") },
-                ]}
-              />
-            )}
-          </>
-        )}
+        {result && <BatchTraceResult result={result} />}
       </div>
       {holdOpen && (
         <DocumentForm
@@ -532,7 +513,8 @@ export function BatchTraceScreen({ path }: { path: string }) {
               method: "POST",
               body: JSON.stringify({ reason: String(values.reason ?? "") }),
             });
-            setResult(res.data);
+            // Respons recall hanya memuat batch dan pelanggan terdampak.
+            setResult((previous) => ({ ...previous, ...res.data }));
             setHoldOpen(false);
             setNotice("Batch berhasil ditahan untuk recall.");
           }}
@@ -597,10 +579,10 @@ export function ARAgingScreen({ path }: { path: string }) {
               ),
             },
             { ...money("current", "Belum jatuh tempo"), sum: true },
-            { ...money("bucket1_30", "1–30 hari"), sum: true },
-            { ...money("bucket31_60", "31–60 hari"), sum: true },
-            { ...money("bucket61_90", "61–90 hari"), sum: true },
-            { ...money("bucketOver90", ">90 hari"), sum: true },
+            { ...money("days1To30", "1–30 hari"), sum: true },
+            { ...money("days31To60", "31–60 hari"), sum: true },
+            { ...money("days61To90", "61–90 hari"), sum: true },
+            { ...money("over90", ">90 hari"), sum: true },
             { ...money("total", "Total"), sum: true },
           ]}
         />
@@ -621,9 +603,15 @@ export function CustomerStatementScreen({ path }: { path: string }) {
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    api<{ data: { id: string; name: string }[] }>("/parties?kind=customer&limit=500")
-      .then((r) => setCustomers((r.data ?? []).map((p) => ({ value: p.id, label: p.name }))))
+    loadAll<{ id: string; name: string }>("/parties?kind=customer")
+      .then((r) => setCustomers(r.map((p) => ({ value: p.id, label: p.name }))))
       .catch(() => undefined);
+  }, []);
+
+  // Tautan dari umur piutang membawa ?customerId=.
+  useEffect(() => {
+    const preset = new URLSearchParams(window.location.search).get("customerId");
+    if (preset) setCustomerId(preset);
   }, []);
 
   async function load() {
@@ -632,9 +620,8 @@ export function CustomerStatementScreen({ path }: { path: string }) {
     const params = new URLSearchParams({ customerId, from, to });
     if (branchId) params.set("branchId", branchId);
     try {
-      const res = await api<{ data: Rec[] | { rows?: Rec[] } }>(`/reports/customer-statement?${params.toString()}`);
-      const list = Array.isArray(res.data) ? res.data : res.data?.rows ?? [];
-      setRows(list.map((r, i) => ({ ...r, id: String(r.id ?? i) })));
+      const res = await api<{ data: Record<string, unknown> }>(`/reports/customer-statement?${params.toString()}`);
+      setRows(statementRows(res.data ?? {}));
     } catch (e: unknown) {
       setErr(e instanceof ApiError ? e.message : "Gagal memuat rekening pelanggan.");
     }
@@ -684,7 +671,7 @@ export function CustomerStatementScreen({ path }: { path: string }) {
             textCol("description", "Uraian"),
             money("debit", "Debit"),
             money("credit", "Kredit"),
-            money("balance", "Saldo"),
+            money("runningBalance", "Saldo"),
           ]}
         />
       </div>
@@ -720,14 +707,15 @@ export function SalesReportScreen({ path }: { path: string }) {
 
   if (!screen) return null;
   const cols = [
-    { key: "label", label: "Kelompok", render: (r: Rec) => str(r, "label") || str(r, "name") || str(r, "key") },
-    money("qty", "Qty"),
-    { ...money("salesTotal", "Penjualan bersih"), sum: true },
+    { key: "label", label: "Kelompok", render: (r: Rec) => str(r, "label") || "—" },
+    { ...money("grossSales", "Penjualan"), sum: true },
+    { ...money("returns", "Retur & nota kredit"), sum: true },
+    { ...money("netSales", "Penjualan bersih"), sum: true },
     ...(canCost
       ? [
-          { ...money("cogsTotal", "HPP bersih"), sum: true },
-          { ...money("margin", "Margin"), sum: true },
-          { key: "marginPercent", label: "Margin %", numeric: true, render: (r: Rec) => str(r, "marginPercent") || "0" },
+          { ...money("cogs", "HPP bersih"), sum: true },
+          { ...money("grossMargin", "Margin"), sum: true },
+          { key: "marginPercent", label: "Margin %", numeric: true, render: (r: Rec) => formatDecimal(str(r, "marginPercent") || "0") },
         ]
       : []),
   ];
@@ -771,7 +759,7 @@ export function DeliveredNotInvoicedScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: Rec[] }>("/reports/delivered-not-invoiced")
-      .then((r) => setRows((r.data ?? []).map((x, i) => ({ ...x, id: String(x.id ?? x.deliveryNoteLineId ?? i) }))))
+      .then((r) => setRows((r.data ?? []).map((x, i) => ({ ...x, id: String(i) }))))
       .catch((e: unknown) => setErr(e instanceof ApiError ? e.message : "Gagal memuat laporan."));
   }, []);
 
@@ -785,12 +773,14 @@ export function DeliveredNotInvoicedScreen({ path }: { path: string }) {
           title="Dikirim belum difaktur"
           rows={rows}
           columns={[
-            textCol("deliveryNumber", "Surat jalan"),
+            textCol("docNumber", "Surat jalan"),
             textCol("customerName", "Pelanggan"),
             textCol("itemName", "Barang"),
-            money("deliveredQty", "Qty kirim"),
-            money("invoicedQty", "Qty faktur"),
-            money("remainingQty", "Sisa belum faktur"),
+            textCol("uomName", "Satuan"),
+            money("deliveredBaseQty", "Qty kirim"),
+            money("invoicedBaseQty", "Qty faktur"),
+            money("returnedBaseQty", "Qty retur"),
+            money("pendingBaseQty", "Sisa belum faktur"),
           ]}
         />
       </div>

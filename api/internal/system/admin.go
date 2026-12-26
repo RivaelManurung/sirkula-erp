@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"time"
 
@@ -554,6 +555,82 @@ func (s *Service) RenderBranchPrintHTML(ctx context.Context, actor *auth.Actor, 
 
 // --- Roles & Users (ADM-02, ADM-03) ---
 
+// Account administration never hands out more than the admin holds where it matters.
+// A role is privileged when it is pemilik or can change users and settings; only
+// someone holding all of its permissions may grant it, edit it, or take over an
+// account that has it. Ordinary business roles stay administrable by Admin Sistem,
+// which by design holds no transaction permissions (PRD section 2).
+
+type rowsQuerier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func isAdminPermission(resource, action string) bool {
+	return resource == "admin_settings" && action != auth.ActionView
+}
+
+// checkRolesGrantable rejects privileged roles that exceed the actor's own permissions.
+func checkRolesGrantable(ctx context.Context, q rowsQuerier, actor *auth.Actor, roleIDs []string) error {
+	rows, err := q.Query(ctx, `
+		SELECT r.id, r.code, COALESCE(p.resource, ''), COALESCE(p.action, '')
+		FROM role r LEFT JOIN role_permission p ON p.role_id = r.id
+		WHERE r.id = ANY($1)
+	`, roleIDs)
+	if err != nil {
+		return shared.Internal("Gagal memeriksa izin peran.", err)
+	}
+	defer rows.Close()
+	privileged, missing := map[string]bool{}, map[string]bool{}
+	for rows.Next() {
+		var id, code, res, act string
+		if err := rows.Scan(&id, &code, &res, &act); err != nil {
+			return shared.Internal("Gagal memeriksa izin peran.", err)
+		}
+		if code == "pemilik" || isAdminPermission(res, act) {
+			privileged[id] = true
+		}
+		if res != "" && !actor.HasPermission(res+":"+act) {
+			missing[id] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return shared.Internal("Gagal memeriksa izin peran.", err)
+	}
+	for id := range privileged {
+		if missing[id] {
+			return shared.Forbidden("Peran ini memiliki wewenang di atas wewenang Anda.")
+		}
+	}
+	return nil
+}
+
+func queryIDs(ctx context.Context, q rowsQuerier, query, arg string) ([]string, error) {
+	rows, err := q.Query(ctx, query, arg)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// CheckAdminOverUser rejects taking over an account that outranks the actor or
+// reaches branches the actor does not hold.
+func CheckAdminOverUser(ctx context.Context, q rowsQuerier, actor *auth.Actor, targetUserID string) error {
+	roleIDs, err := queryIDs(ctx, q, `SELECT role_id FROM user_role WHERE user_id = $1`, targetUserID)
+	if err != nil {
+		return shared.Internal("Gagal membaca peran pengguna.", err)
+	}
+	branchIDs, err := queryIDs(ctx, q, `SELECT branch_id FROM user_branch WHERE user_id = $1`, targetUserID)
+	if err != nil {
+		return shared.Internal("Gagal membaca cabang pengguna.", err)
+	}
+	for _, b := range branchIDs {
+		if !actor.HasBranch(b) {
+			return shared.Forbidden("Pengguna ini memiliki cabang di luar akses Anda.")
+		}
+	}
+	return checkRolesGrantable(ctx, q, actor, roleIDs)
+}
+
 type RoleDTO struct {
 	ID          string                     `json:"id"`
 	Code        string                     `json:"code"`
@@ -683,6 +760,12 @@ func (s *Service) CreateRole(ctx context.Context, actor *auth.Actor, in RoleInpu
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	for _, p := range perms {
+		if isAdminPermission(p.Resource, p.Action) && !actor.HasPermission(p.Resource+":"+p.Action) {
+			return nil, nil, shared.Forbidden("Anda tidak dapat memberikan izin administrasi yang tidak Anda miliki.")
+		}
+	}
+
 	roleID := shared.NewID("role")
 	var r RoleDTO
 	err = tx.QueryRow(ctx, `
@@ -771,6 +854,28 @@ func (s *Service) UpdateRole(ctx context.Context, actor *auth.Actor, roleID stri
 	prev.RiskyPairs = auth.DetectRiskyPairs(prev.Permissions)
 	if prev.RiskyPairs == nil {
 		prev.RiskyPairs = []auth.RiskyPermissionPair{}
+	}
+
+	if err := checkRolesGrantable(ctx, tx, actor, []string{roleID}); err != nil {
+		return nil, nil, err
+	}
+	if in.Permissions != nil {
+		held, err := queryIDs(ctx, tx, `SELECT role_id FROM user_role WHERE user_id = $1`, actor.ID)
+		if err != nil {
+			return nil, nil, shared.Internal("Gagal membaca peran Anda.", err)
+		}
+		had := make(map[auth.PermissionPair]bool, len(prev.Permissions))
+		for _, p := range prev.Permissions {
+			had[p] = true
+		}
+		for _, p := range perms {
+			if had[p] || actor.HasPermission(p.Resource+":"+p.Action) {
+				continue
+			}
+			if isAdminPermission(p.Resource, p.Action) || slices.Contains(held, roleID) {
+				return nil, nil, shared.Forbidden("Anda tidak dapat menambah izin untuk diri sendiri atau di atas wewenang Anda.")
+			}
+		}
 	}
 
 	name := prev.Name
@@ -975,6 +1080,9 @@ func (s *Service) CreateUser(ctx context.Context, actor *auth.Actor, in CreateUs
 		return nil, nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := checkRolesGrantable(ctx, tx, actor, in.RoleIDs); err != nil {
+		return nil, nil, err
+	}
 
 	userID := shared.NewID("user")
 	var createdAt time.Time
@@ -1084,6 +1192,34 @@ func (s *Service) UpdateUserAccess(ctx context.Context, actor *auth.Actor, targe
 		prevBranchIDs = append(prevBranchIDs, bid)
 	}
 	bRows.Close()
+
+	rolesChanged := false
+	if in.RoleIDs != nil {
+		next := slices.Compact(slices.Sorted(slices.Values(in.RoleIDs)))
+		prev := slices.Sorted(slices.Values(prevRoleIDs))
+		rolesChanged = !slices.Equal(prev, next)
+	}
+	if targetUserID == actor.ID {
+		if rolesChanged {
+			return nil, nil, shared.Forbidden("Anda tidak dapat mengubah peran Anda sendiri.")
+		}
+	} else {
+		// Privileged targets need full authority; a role change also needs every
+		// target branch, since the new permissions apply there.
+		if err := checkRolesGrantable(ctx, tx, actor, prevRoleIDs); err != nil {
+			return nil, nil, err
+		}
+		if rolesChanged {
+			for _, b := range prevBranchIDs {
+				if !actor.HasBranch(b) {
+					return nil, nil, shared.Forbidden("Pengguna ini memiliki cabang di luar akses Anda.")
+				}
+			}
+			if err := checkRolesGrantable(ctx, tx, actor, in.RoleIDs); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 
 	newActive := prevActive
 	if in.Active != nil {

@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { EmptyState, Status } from "@/components/table";
 import { Select } from "@/components/select";
 import { api, ApiError } from "@/lib/api";
+import { loadAll } from "../catalog-f5/options";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 
@@ -26,8 +27,7 @@ export function AtpScreen({ path }: { path: string }) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    api<{ data: Option[] }>("/items").then((r) => {
-      const list = r.data ?? [];
+    loadAll<Option>("/items").then((list) => {
       setItems(list);
       if (list[0]?.id) setItemId(list[0].id);
     }).catch(() => undefined);

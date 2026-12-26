@@ -12,11 +12,11 @@ import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
-import { api, ApiError, has } from "@/lib/api";
+import { api, apiAll, ApiError, has } from "@/lib/api";
 import { formatDecimal, groupTyping, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
-import { chainTypeToHref, docSlugToChainType, isZeroDecimalString, remainingQtyString } from "@/lib/purchasing";
+import { chainTypeToHref, docSlugToChainType, isZeroDecimalString, keptFields, parseJson, remainingQtyString } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
-import { docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
+import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
 import "@/components/document-page.css";
 import { Select } from "@/components/select";
 
@@ -118,24 +118,25 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         itemId: String(l.itemId),
         uomId: String(l.uomId),
         unitPrice: l.unitPrice !== undefined ? String(l.unitPrice) : undefined,
-        label: `${String(l.itemName ?? l.itemId)} (${formatDecimal(String(l.qty ?? "0"))})`,
+        conversionFactor: String(l.conversionFactor ?? "1"),
+        label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})`,
         remaining: formatDecimal(remainingQtyString(String(l.qty ?? "0"), String(l.conversionFactor ?? "1"), String(l.qtyReceived ?? "0"))),
       })) }));
     }).catch(() => undefined);
     if (cfg.slug === "vendor-bills") {
-      api<{ data: Row[] }>(`/goods-receipts?status=posted&limit=100`).then(({ data }) => {
-        const matched = (data ?? []).filter((gr) => String(gr.poId ?? "") === poId);
+      apiAll<Row & { id?: string }>(`/goods-receipts?status=posted`).then(({ data }) => {
+        const matched = data.filter((gr) => String(gr.poId ?? "") === poId);
         return Promise.all(matched.map((gr) => api<{ data: Row }>(`/goods-receipts/${encodeURIComponent(String(gr.id))}`).then((r) => r.data).catch(() => null)));
       }).then((details) => {
         const recLines: Ctx["receiptLines"] = [];
         for (const gr of details) {
           if (!gr) continue;
-          const grNum = String(gr.number ?? gr.id);
+          const grNum = String(gr.number ?? "Belum bernomor");
           for (const l of (gr.lines as Row[] | undefined) ?? []) {
             recLines.push({
               id: String(l.id),
               itemId: String(l.itemId ?? ""),
-              label: `${grNum} · ${String(l.itemName ?? l.itemId)}`,
+              label: `${grNum} · ${String(l.itemName ?? "Barang")}`,
               remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyBilled ?? "0"))),
             });
           }
@@ -153,11 +154,33 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       setCtx((c) => ({ ...c, receiptLines: lines.map((l) => ({
         id: String(l.id),
         itemId: String(l.itemId ?? ""),
-        label: `${String(l.itemName ?? l.itemId)} (${formatDecimal(String(l.qtyReceived ?? "0"))})`,
+        label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qtyReceived ?? "0"))})`,
         remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyReturned ?? "0"))),
       })) }));
     }).catch(() => undefined);
   }, [cfg.slug, receiptId]);
+
+  // PO dari permintaan pembelian: isi baris dari sisa permintaan, lengkap dengan sourceLineId (PUR-03).
+  const prId = cfg.slug === "purchase-orders" && editing ? header.purchaseRequestId ?? "" : "";
+  const appliedPr = useRef("");
+  useEffect(() => {
+    if (!prId || prId === appliedPr.current) return;
+    let live = true;
+    api<{ data: Row }>(`/purchase-requests/${encodeURIComponent(prId)}`).then(({ data }) => {
+      if (!live) return;
+      appliedPr.current = prId;
+      const lines = ((data.lines as Row[] | undefined) ?? []).flatMap((l) => {
+        const remaining = remainingQtyString(String(l.qty ?? "0"), "1", String(l.qtyOrdered ?? "0"));
+        if (!l.itemId || isZeroDecimalString(remaining) || remaining.startsWith("-")) return [];
+        return [{
+          itemId: String(l.itemId), uomId: String(l.uomId ?? ""), qty: remaining, unitPrice: "", discountPercent: "", taxCodeId: "",
+          _keep: keptFields({ ...l, sourceLineId: l.id, id: "" }, ["itemId", "sourceLineId", "description", "notes"]),
+        }];
+      });
+      if (lines.length) setRows(lines);
+    }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Gagal memuat permintaan pembelian."));
+    return () => { live = false; };
+  }, [prId]);
 
   useEffect(() => {
     if (!id) return;
@@ -185,7 +208,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     }
     setHeader(h);
     setRows([cfg.emptyRow ? cfg.emptyRow() : {}]);
-    setCharges(cfg.chargeColumns ? [emptyChargeRow()] : []);
+    setCharges(cfg.chargeColumns ? [newCharge(cfg)] : []);
     setReady(true);
   }, [opts, creating, cfg, user.branches]);
 
@@ -203,7 +226,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
 
   function buildPayload(): Record<string, unknown> {
     if (!opts) return {};
-    if (cfg.buildBody) return cfg.buildBody(header, opts);
+    if (cfg.buildBody) return { ...cfg.buildBody(header, opts), ...cfg.extraBody?.(header, rows, charges) };
     const lines = rows.filter((r) => Object.values(r).some((v) => v !== "")).map((r) => (cfg.lineToApi ? cfg.lineToApi(r, opts, header, ctx) : r));
     const body: Record<string, unknown> = {};
     for (const f of fields) {
@@ -250,7 +273,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       return;
     }
     if (action.key === "create-transfer") {
-      setNotice(`Transfer stok ${String(data?.number ?? data?.id ?? "")} dibuat sebagai draft.`);
+      setNotice(`Transfer stok ${String(data?.number ?? "")} dibuat sebagai draft.`);
       return;
     }
     setDoc(data);
@@ -262,19 +285,21 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     const h: Dict = {};
     for (const f of fields) { const v = doc[f.name]; h[f.name] = v === null || v === undefined ? "" : String(v); }
     setHeader(h);
-    const lines = ((doc.lines as Row[] | undefined) ?? []).map((l) => {
-      const r: Dict = {};
-      for (const c of cfg.columns) { const v = l[c.key]; r[c.key] = v === null || v === undefined ? "" : String(v); }
-      if (cfg.slug === "goods-receipts") { r.qtyReceived = String(l.qtyReceived ?? ""); r.qtyRejected = String(l.qtyRejected ?? ""); r.poLineId = String(l.poLineId ?? ""); }
+    appliedPr.current = String(doc.purchaseRequestId ?? "");
+    const stored = cfg.fromDoc?.(doc);
+    const lines = stored?.rows ?? ((doc.lines as Row[] | undefined) ?? []).map((l) => {
+      let r: Dict = cfg.rowFromLine?.(l) ?? {};
+      if (!cfg.rowFromLine) for (const c of cfg.columns) { const v = l[c.key]; r[c.key] = v === null || v === undefined ? "" : String(v); }
+      if (cfg.keep) r = { ...r, _keep: keptFields(l, cfg.keep) };
       return r;
     });
     setRows(lines.length ? lines : [cfg.emptyRow ? cfg.emptyRow() : {}]);
     if (cfg.chargeColumns) {
-      const cs = ((doc.charges as Row[] | undefined) ?? []).map((c) => ({
+      const cs = stored?.charges ?? ((doc.charges as Row[] | undefined) ?? []).map((c) => ({
         description: String(c.description ?? ""), amount: String(c.amount ?? ""),
         addsToStock: c.addsToStock ? "true" : "false", addsToPayable: c.addsToPayable ? "true" : "false", accountId: String(c.accountId ?? ""),
       }));
-      setCharges(cs.length ? cs : [emptyChargeRow()]);
+      setCharges(cs.length ? cs : [newCharge(cfg)]);
     }
     setEditing(true);
   }
@@ -302,6 +327,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     setRows((prev) => prev.map((r, i) => {
       if (i !== idx) return r;
       const next = { ...r, [key]: value };
+      if (key === "billId" && !next.amount) next.amount = opts?.billInfo[value]?.outstandingAmount ?? "";
       if (key === "poLineId" && cfg.slug === "vendor-bills") {
         const pl = ctx.poLines.find((x) => x.id === value);
         if (pl) {
@@ -318,6 +344,12 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   }
 
   function cellEditor(c: DocConfig["columns"][number], row: Dict, idx: number) {
+    const stored = cfg.slug === "goods-receipts" ? parseJson<Row[]>(row.allocations, []) : [];
+    if (stored.length > 1 && (c.key === "batchNo" || c.key === "serialNo" || c.key === "expiryDate")) {
+      const values = [...new Set(stored.map((a) => String(a[c.key] ?? "")).filter(Boolean))];
+      return <span title="Beberapa alokasi tersimpan dan dikirim ulang apa adanya">{values.join(", ") || "—"}
+        {c.key === "batchNo" && <button type="button" className="button" onClick={() => updateRow(idx, "allocations", "")}>Ganti alokasi</button>}</span>;
+    }
     if (c.kind === "select") return <Select value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)}>
       <option value="">—</option>
       {(c.options?.(opts!, header, ctx) ?? []).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
@@ -344,21 +376,24 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       {opts!.uoms.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
     </Select>;
     if (c.kind === "qty" || c.kind === "price") return <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty"} label={c.label} onChange={(v) => updateRow(idx, c.key, v)} />;
-    return <input type={c.kind === "date" ? "date" : "text"} value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)} />;
+    if (c.kind === "date") return <DateInput aria-label={c.label} value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)} />;
+    return <input aria-label={c.label} value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)} />;
   }
 
   function cellDisplay(c: DocConfig["columns"][number], l: Row) {
+    if (cfg.slug === "goods-receipts" && (c.key === "batchNo" || c.key === "serialNo" || c.key === "expiryDate")) {
+      const allocations = (l.allocations as Row[] | undefined) ?? [];
+      return [...new Set(allocations.map((a) => String(a[c.key] ?? "")).filter(Boolean))].join(", ") || "—";
+    }
     const raw = l[c.key];
-    if (c.key === "itemId") return String(l.itemName ?? l.itemSku ?? opts!.itemById[String(raw)]?.name ?? raw ?? "—");
+    if (c.key === "itemId") return String(l.itemName ?? l.itemSku ?? opts!.itemById[String(raw)]?.name ?? "—");
     if (c.kind === "select") {
       const opt = (c.options?.(opts!, h, ctx) ?? []).find((o) => o.value === String(raw));
       if (opt) return opt.label;
-      if (c.key === "accountId") return opts!.accounts.find((a) => a.value === String(raw))?.label ?? String(raw ?? "—");
-      if (c.key === "poLineId") return raw ? String(l.itemName ?? l.itemSku ?? `Baris PO ${raw}`) : "—";
-      if (c.key === "receiptLineId") return raw ? String(l.itemName ?? l.itemSku ?? `Baris penerimaan ${raw}`) : "—";
-      return raw === null || raw === undefined ? "—" : String(raw);
+      if (c.key === "poLineId" || c.key === "receiptLineId") return raw ? String(l.itemName ?? l.itemSku ?? "Baris tertaut") : "—";
+      return "—";
     }
-    if (c.kind === "uom") return opts!.uoms.find((u) => u.value === String(raw))?.label ?? String(raw ?? "—");
+    if (c.kind === "uom") return opts!.uoms.find((u) => u.value === String(raw))?.label ?? "—";
     if (c.kind === "qty" || c.kind === "price") return raw === null || raw === undefined || raw === "" ? "—" : formatDecimal(String(raw));
     return raw === null || raw === undefined || raw === "" ? "—" : String(raw);
   }
@@ -388,7 +423,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       <span className="muted">Dokumen terkait:</span>
       {chain.map((item, idx) => {
         const href = chainTypeToHref(String(item.type ?? ""), String(item.id ?? ""));
-        const label = `${String(item.number ?? item.id ?? "")} (${statusLabel[String(item.status ?? "")] ?? String(item.status ?? "")})`;
+        const label = `${String(item.number || "Belum bernomor")} (${statusLabel[String(item.status ?? "")] ?? String(item.status ?? "")})`;
         return href ? <Link key={`${String(item.type)}-${String(item.id)}-${idx}`} href={href} className="button outline" style={{ height: 24, padding: "0 8px", fontSize: 12 }}>{label}</Link>
           : <span key={`${String(item.type)}-${String(item.id)}-${idx}`} className="muted">{label}</span>;
       })}
@@ -414,7 +449,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             <button type="button" className="button" style={{ marginTop: 8 }} onClick={() => setRows([...rows, cfg.emptyRow ? cfg.emptyRow() : {}])}><Plus /> Tambah baris</button>
           </div>}
           {cfg.chargeColumns && <div style={{ marginTop: 16 }}>
-            <h2>Biaya tambahan</h2>
+            <h2>{cfg.chargeTitle ?? "Biaya tambahan"}</h2>
             <div className="table-wrap">
               <table className="data-table">
                 <thead><tr><th>#</th>{cfg.chargeColumns.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead>
@@ -430,11 +465,11 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                           : c.kind === "date" ? <DateInput value={row[c.key] ?? ""} onChange={(e) => updateCharge(idx, c.key, e.target.value)} />
                             : <input value={row[c.key] ?? ""} onChange={(e) => updateCharge(idx, c.key, e.target.value)} />}
                     </td>)}
-                    <td><button type="button" className="button icon-button" aria-label="Hapus biaya" onClick={() => setCharges(charges.length > 1 ? charges.filter((_, i) => i !== idx) : [emptyChargeRow()])}><Trash2 /></button></td>
+                    <td><button type="button" className="button icon-button" aria-label="Hapus baris biaya" onClick={() => setCharges(charges.length > 1 ? charges.filter((_, i) => i !== idx) : [newCharge(cfg)])}><Trash2 /></button></td>
                   </tr>)}
                 </tbody>
               </table>
-              <button type="button" className="button" style={{ marginTop: 8 }} onClick={() => setCharges([...charges, emptyChargeRow()])}><Plus /> Tambah biaya</button>
+              <button type="button" className="button" style={{ marginTop: 8 }} onClick={() => setCharges([...charges, newCharge(cfg)])}><Plus /> {cfg.chargeTitle ? "Tambah potongan" : "Tambah biaya"}</button>
             </div>
           </div>}
           <CustomFields state={custom} />
@@ -442,8 +477,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         </> : doc && <>
           <CustomFieldsView state={custom} />
           <dl className="detail-grid document-fields">
-            {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? h[f.name]) : f.kind === "decimal" ? formatDecimal(h[f.name]) : h[f.name]}</dd></div>)}
-            {!fields.some((f) => f.name === "branchId" && h[f.name]) && <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? String(doc.branchId ?? doc.requesterBranchId ?? "—")}</dd></div>}
+            {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? linkedName(f.name, doc)) : f.kind === "decimal" ? formatDecimal(h[f.name]) : h[f.name]}</dd></div>)}
+            {!fields.some((f) => f.name === "branchId" && h[f.name]) && <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? "—"}</dd></div>}
             {doc.vendorName !== undefined && doc.vendorName !== "" && !fields.some((f) => f.label === "Pemasok" && h[f.name]) && <div><dt>Pemasok</dt><dd>{String(doc.vendorName)}</dd></div>}
             {doc.receiveStatus !== undefined && <div><dt>Status diterima</dt><dd>{statusLabel[String(doc.receiveStatus)] ?? String(doc.receiveStatus)}</dd></div>}
             {doc.billStatus !== undefined && <div><dt>Status ditagih</dt><dd>{statusLabel[String(doc.billStatus)] ?? String(doc.billStatus)}</dd></div>}
@@ -458,10 +493,10 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             {doc.grandTotal !== undefined && <div><dt>Total</dt><dd className="numeric">{formatDecimal(String(doc.grandTotal))}</dd></div>}
             {doc.withholdingAmount !== undefined && <div><dt>Potongan PPh</dt><dd className="numeric">{formatDecimal(String(doc.withholdingAmount))}</dd></div>}
             {doc.amountPayable !== undefined && <div><dt>Jumlah dibayar</dt><dd className="numeric">{formatDecimal(String(doc.amountPayable))}</dd></div>}
-            {doc.paidAmount !== undefined && <div><dt>Sudah dibayar</dt><dd className="numeric">{formatDecimal(String(doc.paidAmount))}</dd></div>}
-            {doc.outstandingAmount !== undefined && <div><dt>Sisa utang</dt><dd className="numeric">{formatDecimal(String(doc.outstandingAmount))}</dd></div>}
+            {Boolean(doc.paidAmount) && <div><dt>Sudah dibayar</dt><dd className="numeric">{formatDecimal(String(doc.paidAmount))}</dd></div>}
+            {Boolean(doc.outstandingAmount) && <div><dt>Sisa utang</dt><dd className="numeric">{formatDecimal(String(doc.outstandingAmount))}</dd></div>}
             {doc.bankAmount !== undefined && <div><dt>Kas/bank keluar</dt><dd className="numeric">{formatDecimal(String(doc.bankAmount))}</dd></div>}
-            {doc.unallocatedAmount !== undefined && <div><dt>Belum dialokasikan</dt><dd className="numeric">{formatDecimal(String(doc.unallocatedAmount))}</dd></div>}
+            {Boolean(doc.unallocatedAmount) && <div><dt>Belum dialokasikan</dt><dd className="numeric">{formatDecimal(String(doc.unallocatedAmount))}</dd></div>}
             {doc.dispatchStatus !== undefined && <div><dt>Status pengiriman</dt><dd>{statusLabel[String(doc.dispatchStatus)] ?? String(doc.dispatchStatus)}</dd></div>}
             {approval && approval.requiredRole ? <div><dt>Persetujuan</dt><dd>{statusLabel[String(approval.status)] ?? String(approval.status)} — peran {String(approval.requiredRole)}</dd></div> : null}
             {Boolean(doc.termsSnapshot || doc.termsContent) && <div className="wide"><dt>Syarat & ketentuan (snapshot)</dt><dd style={{ whiteSpace: "pre-wrap" }}>{String(doc.termsSnapshot ?? doc.termsContent)}</dd></div>}
@@ -491,6 +526,17 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                 {docCharges.map((c, i) => <tr key={String(c.id ?? i)}>
                   <td>{String(c.description ?? "—")}</td><td className="numeric">{formatDecimal(String(c.amount ?? "0"))}</td>
                   <td>{c.addsToStock ? "Ya" : "Tidak"}</td><td>{c.addsToPayable ? "Ya" : "Tidak"}</td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>}
+          {cfg.slug === "payments" && ((doc.deductions as Row[] | undefined) ?? []).length > 0 && <div className="table-wrap" style={{ marginTop: 12 }}>
+            <table className="data-table">
+              <thead><tr><th>Potongan</th><th>Nilai</th><th>Akun</th><th>Keterangan</th></tr></thead>
+              <tbody>
+                {(doc.deductions as Row[]).map((d, i) => <tr key={String(d.id ?? i)}>
+                  <td>{deductionTypes.find((t) => t.value === d.type)?.label ?? "—"}</td><td className="numeric">{formatDecimal(String(d.amount ?? "0"))}</td>
+                  <td>{opts.accounts.find((a) => a.value === d.accountId)?.label ?? "—"}</td><td>{String(d.description ?? "—")}</td>
                 </tr>)}
               </tbody>
             </table>
@@ -536,7 +582,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       }} />}
     {reviseOpen && doc && <DocumentForm title="Revisi baris PO" description="Qty tidak boleh di bawah yang sudah diterima atau ditagih. Jika melewati ambang, persetujuan diulang." submitLabel="Simpan revisi"
       fields={[
-        { name: "lineId", label: "Baris PO", kind: "select", required: true, value: String(docLines[0]?.id ?? ""), options: docLines.map((l, i) => ({ value: String(l.id), label: `${i + 1}. ${String(l.itemName ?? l.itemId)} (${formatDecimal(String(l.qty ?? "0"))})` })) },
+        { name: "lineId", label: "Baris PO", kind: "select", required: true, value: String(docLines[0]?.id ?? ""), options: docLines.map((l, i) => ({ value: String(l.id), label: `${i + 1}. ${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})` })) },
         { name: "qty", label: "Qty baru", kind: "decimal", required: true, value: String(docLines[0]?.qty ?? "") },
         { name: "unitPrice", label: "Harga satuan baru", kind: "decimal", required: true, value: String(docLines[0]?.unitPrice ?? "") },
         reasonField(true),
@@ -564,8 +610,14 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   </>;
 }
 
-function emptyChargeRow(): Dict {
-  return { description: "", amount: "", addsToStock: "false", addsToPayable: "false", accountId: "" };
+function newCharge(cfg: DocConfig): Dict {
+  return cfg.emptyCharge?.() ?? { description: "", amount: "", addsToStock: "false", addsToPayable: "false", accountId: "" };
+}
+
+// Dokumen tertaut yang tidak ada di daftar pilihan (mis. sudah ditutup): pakai nama dari respons.
+function linkedName(field: string, doc: Row) {
+  const key = ({ poId: "poNumber", receiptId: "receiptNumber", billId: "billNumber", vendorId: "vendorName", warehouseId: "warehouseName", fromWarehouseId: "fromWarehouseName", toWarehouseId: "toWarehouseName" } as Record<string, string>)[field];
+  return String((key && doc[key]) || "—");
 }
 
 function PaymentAllocations({ doc, opts, onDone }: { doc: Row; opts: Opts; onDone: (msg: string) => void }) {

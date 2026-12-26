@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Download, KeyRound, ShieldCheck, Upload } from "lucide-react";
 import { api, has } from "@/lib/api";
 import { settings } from "@/lib/navigation";
-import { field, names, options, pairs, reason, withValues } from "@/lib/screen-fields";
+import { field, names, pairs, reason, withValues } from "@/lib/screen-fields";
 import { PageHeader } from "@/components/page-header";
 import { ResourceList, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
@@ -282,14 +282,19 @@ const importKinds = [
   { value: "finance_opening", label: "Saldo awal keuangan (draft)" },
 ];
 
+// Mirrors imports.ImportBatch: previewData is the parsed CSV rows, errors lists the failures per line.
 type ImportPreview = {
-  batchId: string;
+  id: string;
   kind: string;
-  validCount: number;
-  errorCount: number;
-  duplicate?: boolean;
-  rows: { rowNumber: number; valid: boolean; error?: string }[];
+  status: string;
+  totalRows: number;
+  validRows: number;
+  errorRows: number;
+  previewData: Record<string, string>[] | null;
+  errors?: { row: number; field?: string; message: string }[] | null;
 };
+
+const importStatus: Record<string, string> = { preview: "Pratinjau", committed: "Sudah disimpan", failed: "Gagal" };
 
 export function ImportsScreen() {
   const screen = findSetting("/pengaturan/impor");
@@ -298,12 +303,13 @@ export function ImportsScreen() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0);
 
   async function handlePreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
     const file = input?.files?.[0];
-    if (!file) { setError("Pilih file CSV atau Excel terlebih dahulu."); return; }
+    if (!file) { setError("Pilih file CSV terlebih dahulu."); return; }
     setBusy(true);
     setError("");
     setNotice("");
@@ -316,6 +322,7 @@ export function ImportsScreen() {
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.error?.message ?? "Pratinjau impor gagal.");
       setPreview(payload?.data ?? payload);
+      setVersion((value) => value + 1);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -329,9 +336,10 @@ export function ImportsScreen() {
     setError("");
     setNotice("");
     try {
-      await api(`/imports/${encodeURIComponent(preview.batchId)}/commit`, { method: "POST", body: JSON.stringify({}) });
+      await api(`/imports/${encodeURIComponent(preview.id)}/commit`, { method: "POST", body: JSON.stringify({}) });
       setNotice("Impor selesai. Semua baris valid telah disimpan.");
       setPreview(undefined);
+      setVersion((value) => value + 1);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -356,8 +364,8 @@ export function ImportsScreen() {
           </Select>
         </label>
         <label className="form-field">
-          <span>File CSV / Excel</span>
-          <input type="file" accept=".csv,.xlsx,.xls" />
+          <span>File CSV</span>
+          <input type="file" accept=".csv,text/csv" />
         </label>
         <div className="wide inline-actions" style={{ justifyContent: "flex-end" }}>
           <button type="submit" className="button primary" disabled={busy}>
@@ -369,37 +377,45 @@ export function ImportsScreen() {
         <div style={{ padding: "0 16px 16px", borderTop: "1px solid var(--border)" }}>
           <div className="inline-actions" style={{ justifyContent: "space-between", padding: "12px 0" }}>
             <span>
-              <strong>{preview.validCount}</strong> valid · <strong>{preview.errorCount}</strong> galat
-              {preview.duplicate ? " · File ini sudah pernah diimpor" : ""}
+              <strong>{preview.validRows}</strong> valid · <strong>{preview.errorRows}</strong> galat · {preview.totalRows} baris
             </span>
-            <button type="button" className="button primary" disabled={busy || preview.errorCount > 0 || preview.validCount === 0}
+            <button type="button" className="button primary" disabled={busy || preview.errorRows > 0 || preview.validRows === 0}
               onClick={handleCommit}>
               Commit impor
             </button>
           </div>
-          {preview.rows?.length > 0 && (
+          {!!preview.errors?.length && (
             <DataTable
-              title="Hasil validasi impor"
-              rows={preview.rows.map((r) => ({ id: String(r.rowNumber), ...r }))}
+              title="Baris yang galat"
+              rows={preview.errors.map((item, index) => ({ id: String(index), ...item }))}
               columns={[
-                { key: "rowNumber", label: "Baris", numeric: true, render: (r) => r.rowNumber },
-                { key: "valid", label: "Status", render: (r) => <Status tone={r.valid ? "good" : "bad"}>{r.valid ? "Valid" : "Galat"}</Status> },
-                { key: "error", label: "Keterangan", render: (r) => r.error || "—" },
+                { key: "row", label: "Baris", numeric: true, render: (r) => r.row },
+                { key: "field", label: "Kolom", render: (r) => r.field || "—" },
+                { key: "message", label: "Keterangan", render: (r) => r.message },
               ]}
+            />
+          )}
+          {!!preview.previewData?.length && (
+            <DataTable
+              title="Pratinjau isi berkas"
+              rows={preview.previewData.map((item, index) => ({ ...item, id: String(index) }))}
+              columns={Object.keys(preview.previewData[0]).map((key) => ({ key, label: key, render: (r) => (r as Record<string, string>)[key] || "—" }))}
             />
           )}
         </div>
       )}
     </div>
-    <ResourceList screen={{ ...screen, title: "Riwayat impor", description: "Riwayat unggahan dan commit impor." }} config={{
+    <ResourceList key={version} screen={{ ...screen, title: "Riwayat impor", description: "Riwayat unggahan dan commit impor." }} config={{
       endpoint: "/imports",
       item: "Batch impor",
       columns: [
-        ...pairs({ kind: "Jenis", fileName: "Nama file", status: "Status" }),
-        { key: "validCount", label: "Valid", numeric: true, render: (r: Row) => String(r.validCount ?? 0) },
-        { key: "errorCount", label: "Galat", numeric: true, render: (r: Row) => String(r.errorCount ?? 0) },
+        { key: "kind", label: "Jenis", render: (r: Row) => importKinds.find((i) => i.value === r.kind)?.label ?? "—" },
+        ...pairs({ fileName: "Nama file" }),
+        { key: "status", label: "Status", render: (r: Row) => importStatus[String(r.status)] ?? "—" },
+        { key: "validRows", label: "Valid", numeric: true, render: (r: Row) => String(r.validRows ?? 0) },
+        { key: "errorRows", label: "Galat", numeric: true, render: (r: Row) => String(r.errorRows ?? 0) },
       ],
-      filters: [{ key: "kind", label: "Semua jenis", options: options(importKinds.map((i) => ({ id: i.value, code: i.value, name: i.label }))) }],
+      filters: [{ key: "kind", label: "Semua jenis", options: importKinds.map((i) => ({ value: i.value, label: i.label })) }],
     }} />
   </>;
 }

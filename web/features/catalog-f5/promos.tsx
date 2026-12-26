@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
+import { loadAll } from "./options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
@@ -27,7 +28,7 @@ export function PromosScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    api<{ data: Option[] }>("/items").then((r) => setItems(r.data ?? [])).catch(() => undefined);
+    loadAll<Option>("/items").then(setItems).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -137,15 +138,16 @@ export function PromosScreen({ path }: { path: string }) {
           { name: "date", label: "Tanggal transaksi", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
           { name: "qty", label: "Total qty", kind: "decimal", required: true, value: "10.00" },
           { name: "amount", label: "Subtotal nilai", kind: "decimal", required: true, value: "1000000.00" },
+          { name: "itemId", label: "Barang (opsional)", kind: "select", value: "", options: items.map((i) => ({ value: i.id, label: i.sku ? `${i.sku} — ${i.name}` : i.name })) },
         ]}
         onClose={() => setShowEval(false)}
         onSave={async (v) => {
-          const res = await api<{ data: Rec[] | { applied?: Rec[] } }>("/promos/evaluate", {
+          const res = await api<{ data: { appliedPromos?: Rec[] } }>("/promos/evaluate", {
             method: "POST",
-            body: JSON.stringify({ date: v.date, qty: v.qty, amount: v.amount }),
+            body: JSON.stringify({ date: v.date, qty: v.qty, amount: v.amount, itemId: v.itemId }),
           });
-          const list = Array.isArray(res.data) ? res.data : (res.data?.applied ?? []);
-          setEvalResult(list.map((x, idx) => ({ ...x, id: String(x.id ?? x.code ?? idx) })));
+          const list = res.data?.appliedPromos ?? [];
+          setEvalResult(list.map((x, idx) => ({ ...x, id: String(idx) })));
           setShowEval(false);
         }}
       />

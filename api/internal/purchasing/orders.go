@@ -32,27 +32,27 @@ type PRLine struct {
 }
 
 type PurchaseRequest struct {
-	ID              string   `json:"id"`
-	Number          *string  `json:"number"`
-	BranchID        string   `json:"branchId"`
-	DocDate         string   `json:"docDate"`
-	NeededDate      *string  `json:"neededDate"`
-	RequesterID     string   `json:"requesterId"`
-	RequesterName   string   `json:"requesterName,omitempty"`
-	Status          string   `json:"status"`
-	Version         int      `json:"version"`
-	Notes           *string  `json:"notes"`
-	TermsTemplateID *string  `json:"termsTemplateId"`
-	TermsText       *string  `json:"termsText"`
-	CancelReason    *string  `json:"cancelReason"`
-	CreatedBy       string   `json:"createdBy"`
-	ApprovedBy      *string  `json:"approvedBy"`
-	PostedBy        *string  `json:"postedBy"`
-	PostedAt        *string  `json:"postedAt"`
-	CreatedAt       string   `json:"createdAt"`
-	UpdatedAt       string   `json:"updatedAt"`
-	OrderStatus     string   `json:"orderStatus"`
-	Lines           []PRLine `json:"lines,omitempty"`
+	ID              string        `json:"id"`
+	Number          *string       `json:"number"`
+	BranchID        string        `json:"branchId"`
+	DocDate         string        `json:"docDate"`
+	NeededDate      *string       `json:"neededDate"`
+	RequesterID     string        `json:"requesterId"`
+	RequesterName   string        `json:"requesterName,omitempty"`
+	Status          string        `json:"status"`
+	Version         int           `json:"version"`
+	Notes           *string       `json:"notes"`
+	TermsTemplateID *string       `json:"termsTemplateId"`
+	TermsText       *string       `json:"termsText"`
+	CancelReason    *string       `json:"cancelReason"`
+	CreatedBy       string        `json:"createdBy"`
+	ApprovedBy      *string       `json:"approvedBy"`
+	PostedBy        *string       `json:"postedBy"`
+	PostedAt        *string       `json:"postedAt"`
+	CreatedAt       string        `json:"createdAt"`
+	UpdatedAt       string        `json:"updatedAt"`
+	OrderStatus     string        `json:"orderStatus"`
+	Lines           []PRLine      `json:"lines,omitempty"`
 	Approval        *approvalInfo `json:"approval,omitempty"`
 }
 
@@ -391,6 +391,9 @@ func (s *Service) PostPurchaseRequest(ctx context.Context, actor *auth.Actor, id
 	}
 	if d.Status != "draft" && d.Status != "approved" {
 		return nil, shared.Conflict("Dokumen tidak dapat diposting pada status saat ini.")
+	}
+	if err := requireApprovalTx(ctx, tx, "purchase_request", d.BranchID, d.Status, decimal.Zero); err != nil {
+		return nil, err
 	}
 	number, err := system.NextDocNumberTx(ctx, tx, "PURCHASE_REQUEST", d.BranchID, d.DocDate)
 	if err != nil {
@@ -1199,6 +1202,9 @@ func (s *Service) PostPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 	}
 	if d.Status != "draft" && d.Status != "approved" {
 		return nil, shared.Conflict("PO tidak dapat diposting pada status saat ini.")
+	}
+	if err := requireApprovalTx(ctx, tx, "purchase_order", d.BranchID, d.Status, mustDec(d.GrandTotal)); err != nil {
+		return nil, err
 	}
 	periodID, err := system.RequireOpenPeriodTx(ctx, tx, d.PostingDate)
 	if err != nil {

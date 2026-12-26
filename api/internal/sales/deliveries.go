@@ -223,6 +223,17 @@ func (s *Service) SuggestBatches(ctx context.Context, actor *auth.Actor, itemID,
 	}
 	defer tx.Rollback(ctx)
 
+	var whBranch string
+	if err := tx.QueryRow(ctx, `SELECT branch_id FROM warehouse WHERE id = $1`, warehouseID).Scan(&whBranch); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, shared.NotFound("Gudang tidak ditemukan.")
+		}
+		return nil, shared.Internal("Gagal membaca gudang.", err)
+	}
+	if err := requireBranch(actor, whBranch); err != nil {
+		return nil, err
+	}
+
 	minDays := resolveMinShelfLifeDaysTx(ctx, tx, itemID, customerID)
 	rows, err := tx.Query(ctx, `
 		SELECT b.id, b.batch_no, b.mfg_date::text, b.expiry_date::text, sbb.qty::text, b.quality_status
@@ -291,6 +302,7 @@ func (s *Service) ListStockReservations(ctx context.Context, actor *auth.Actor, 
 	if f.Status != "" {
 		where = append(where, "sr.status = "+add(f.Status))
 	}
+	where = append(where, "sr.warehouse_id IN (SELECT id FROM warehouse WHERE branch_id = ANY("+add(actor.BranchIDs)+"))")
 	cond := strings.Join(where, " AND ")
 
 	var total int

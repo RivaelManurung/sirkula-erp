@@ -157,6 +157,16 @@ type CreateSaleInput struct {
 	Payments    []PaymentInput  `json:"payments"`
 }
 
+// generalPriceSQL memilih harga dari daftar harga umum (tanpa pelanggan/grup) yang berlaku.
+// Argumennya ekspresi SQL dari kode ini, bukan masukan pengguna.
+func generalPriceSQL(item, uom, qty, date string) string {
+	return fmt.Sprintf(`SELECT pli.unit_price FROM price_list pl JOIN price_list_item pli ON pli.price_list_id = pl.id
+		WHERE pl.active AND pl.party_id IS NULL AND pl.party_group_id IS NULL AND pl.currency = 'IDR'
+		  AND pl.effective_from <= %[4]s AND (pl.effective_to IS NULL OR pl.effective_to >= %[4]s)
+		  AND pli.item_id = %[1]s AND pli.uom_id = %[2]s AND pli.min_qty <= %[3]s
+		ORDER BY pl.priority, pli.min_qty DESC, pl.effective_from DESC LIMIT 1`, item, uom, qty, date)
+}
+
 // SearchCatalog provides fast barcode/keyword item lookup with price and available stock (POS-02).
 func (s *Service) SearchCatalog(ctx context.Context, actor *auth.Actor, q, barcode, branchID, warehouseID string) ([]CatalogItem, error) {
 	if actor == nil {
@@ -192,13 +202,14 @@ func (s *Service) SearchCatalog(ctx context.Context, actor *auth.Actor, q, barco
 	query := fmt.Sprintf(`
 		SELECT i.id, i.sku, i.name, ib.barcode,
 		       COALESCE(i.sales_uom_id, i.base_uom_id) AS uom_id, u.code,
-		       i.item_type, i.default_sales_price::text,
+		       i.item_type, COALESCE(pp.unit_price, i.default_sales_price)::text,
 		       COALESCE(sb.qty - sb.reserved_qty, 0)::text AS available_qty,
 		       i.has_batch, i.has_serial
 		FROM item i
 		JOIN uom u ON u.id = COALESCE(i.sales_uom_id, i.base_uom_id)
 		LEFT JOIN item_barcode ib ON ib.item_id = i.id
 		LEFT JOIN stock_balance sb ON sb.item_id = i.id %s
+		LEFT JOIN LATERAL (`+generalPriceSQL("i.id", "COALESCE(i.sales_uom_id, i.base_uom_id)", "1", "current_date")+`) pp ON true
 		%s
 		ORDER BY i.name ASC
 		LIMIT 50
@@ -494,10 +505,16 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 		if !qty.IsPositive() {
 			return nil, shared.BadRequest(fmt.Sprintf("Kuantitas pada baris %d harus lebih dari 0.", i+1))
 		}
+		if uomID == "" {
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(sales_uom_id, base_uom_id) FROM item WHERE id = $1`, itemID).Scan(&uomID); err != nil {
+				return nil, shared.NotFound(fmt.Sprintf("Barang baris %d tidak ditemukan.", i+1))
+			}
+		}
 		var price decimal.Decimal
 		if strings.TrimSpace(l.UnitPrice) == "" {
 			var defPriceStr string
-			if err := tx.QueryRow(ctx, `SELECT default_sales_price::text FROM item WHERE id = $1`, itemID).Scan(&defPriceStr); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT COALESCE((`+generalPriceSQL("i.id", "$2", "$3::numeric", "current_date")+`), i.default_sales_price)::text FROM item i WHERE i.id = $1`,
+				itemID, uomID, qty.StringFixed(6)).Scan(&defPriceStr); err != nil {
 				return nil, shared.NotFound(fmt.Sprintf("Barang baris %d tidak ditemukan.", i+1))
 			}
 			price, _ = decimal.NewFromString(defPriceStr)
@@ -509,11 +526,6 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 		}
 		if price.IsNegative() {
 			return nil, shared.BadRequest(fmt.Sprintf("Harga satuan baris %d tidak boleh negatif.", i+1))
-		}
-		if uomID == "" {
-			if err := tx.QueryRow(ctx, `SELECT COALESCE(sales_uom_id, base_uom_id) FROM item WHERE id = $1`, itemID).Scan(&uomID); err != nil {
-				return nil, shared.NotFound(fmt.Sprintf("Barang baris %d tidak ditemukan.", i+1))
-			}
 		}
 		factor, err := resolveUOMFactorTx(ctx, tx, itemID, uomID)
 		if err != nil {

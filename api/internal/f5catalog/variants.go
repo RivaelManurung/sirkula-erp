@@ -133,26 +133,26 @@ func (s *Service) CreateVariant(ctx context.Context, actor *auth.Actor, parentIt
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var (
-		parentName        string
-		isTemplate        bool
-		categoryID        *string
-		itemType          string
-		baseUOMID         string
-		purchaseUOMID     *string
-		salesUOMID        *string
-		hasBatch          bool
-		hasSerial         bool
-		hasExpiry         bool
-		brand             *string
-		manufacturer      *string
-		parentWeight      *string
-		parentVolume      *string
-		shelfLifeDays     *int
-		leadTimeDays      *int
-		warrantyDays      *int
-		taxCategory       *string
-		minShelfLifeDays  int
-		parentSalesPrice  string
+		parentName       string
+		isTemplate       bool
+		categoryID       *string
+		itemType         string
+		baseUOMID        string
+		purchaseUOMID    *string
+		salesUOMID       *string
+		hasBatch         bool
+		hasSerial        bool
+		hasExpiry        bool
+		brand            *string
+		manufacturer     *string
+		parentWeight     *string
+		parentVolume     *string
+		shelfLifeDays    *int
+		leadTimeDays     *int
+		warrantyDays     *int
+		taxCategory      *string
+		minShelfLifeDays int
+		parentSalesPrice string
 	)
 	err = tx.QueryRow(ctx, `
 		SELECT name, is_template, category_id, item_type, base_uom_id, purchase_uom_id, sales_uom_id,

@@ -485,7 +485,7 @@ func TestPhaseF2_Acceptance(t *testing.T) {
 		f2InvariantsOK(t, env, admin)
 		// Alokasi ulang setelah pelepasan memakai uang muka yang dikembalikan.
 		realloc := f2Post(t, env, "/api/payments/"+f2Field(t, pay, "id")+"/allocate", map[string]any{
-			"version": f2Int(t, payAfter, "version"),
+			"version":     f2Int(t, payAfter, "version"),
 			"allocations": []map[string]any{{"billId": f2Field(t, bill, "id"), "amount": "1000000"}},
 		}, finance)
 		if f2Field(t, realloc, "unallocatedAmount") != "0.00" {

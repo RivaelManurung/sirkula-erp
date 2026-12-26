@@ -3,7 +3,9 @@ package system
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -43,6 +45,11 @@ func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport,
 	if err != nil {
 		return nil, err
 	}
+	ledgerBad, err := countDocLedgerViolations(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	invT08Bad += ledgerBad
 	ok08 := invT08Bad == 0
 	if !ok08 {
 		allOK = false
@@ -67,6 +74,19 @@ func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport,
 	if err != nil {
 		return nil, err
 	}
+	var lateLedger int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM (
+			SELECT e.posting_date, e.created_at FROM journal_entry e WHERE e.source_type <> 'fiscal_year_closing' -- tutup tahun memang menulis ke periode terkunci
+			UNION ALL SELECT s.posting_date, s.created_at FROM stock_ledger s
+			UNION ALL SELECT o.posting_date, o.created_at FROM open_item_entry o
+		) x JOIN accounting_period p ON x.posting_date BETWEEN p.start_date AND p.end_date
+		WHERE p.status = 'locked' AND p.locked_at IS NOT NULL AND x.created_at > p.locked_at
+		  AND (p.reopened_at IS NULL OR x.created_at > p.reopened_at)
+	`).Scan(&lateLedger); err != nil {
+		return nil, err
+	}
+	invT09Bad += lateLedger
 	ok09 := invT09Bad == 0
 	if !ok09 {
 		allOK = false
@@ -83,21 +103,21 @@ func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport,
 		SELECT count(*)
 		FROM pg_trigger t
 		JOIN pg_class c ON c.oid = t.tgrelid
-		WHERE c.relname IN ('audit_log', 'doc_ledger_event')
-		  AND t.tgname IN ('trg_audit_log_append_only', 'trg_doc_ledger_event_append_only')
-		  AND NOT t.tgisinternal
+		WHERE t.tgname = 'trg_' || c.relname || '_append_only'
+		  AND c.relname IN ('audit_log', 'doc_ledger_event', 'journal_entry', 'journal_line', 'stock_ledger', 'open_item_entry')
+		  AND NOT t.tgisinternal AND t.tgenabled <> 'D'
 	`).Scan(&trgCount)
 	if err != nil {
 		return nil, err
 	}
-	ok10 := trgCount == 2
+	ok10 := trgCount == 6
 	if !ok10 {
 		allOK = false
 	}
 	checks = append(checks, InvariantCheckResult{
 		ID:     "INV-T10",
 		OK:     ok10,
-		Detail: fmt.Sprintf("Trigger append-only aktif: %d/2", trgCount),
+		Detail: fmt.Sprintf("Trigger append-only aktif: %d/6", trgCount),
 	})
 
 	// INV-T12: Every doc_record (all statuses) has at least one audit log entry,
@@ -150,6 +170,59 @@ func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport,
 	}
 
 	return &InvariantReport{OK: allOK, Checks: checks}, nil
+}
+
+// countDocLedgerViolations memeriksa INV-T08 pada ledger nyata. Dokumen dikenali dari tabel
+// yang punya kolom status dan posted_by; ledger dicocokkan lewat source_id.
+func countDocLedgerViolations(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT table_name::text FROM information_schema.columns
+		WHERE table_schema = 'public' AND column_name IN ('id', 'status', 'posted_by')
+		GROUP BY table_name HAVING count(*) = 3 ORDER BY table_name
+	`)
+	if err != nil {
+		return 0, err
+	}
+	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(tables) == 0 {
+		return 0, err
+	}
+	parts := make([]string, len(tables))
+	for i, t := range tables {
+		parts[i] = `SELECT id, status::text AS status FROM ` + pgx.Identifier{t}.Sanitize()
+	}
+	var bad int
+	err = pool.QueryRow(ctx, `WITH doc AS (`+strings.Join(parts, " UNION ALL ")+`)
+		SELECT
+			-- belum diposting: tidak boleh punya entri ledger apa pun
+			(SELECT count(*) FROM doc d WHERE d.status IN ('draft', 'pending_approval', 'approved') AND (
+				EXISTS (SELECT 1 FROM journal_entry e WHERE e.source_id = d.id)
+				OR EXISTS (SELECT 1 FROM stock_ledger s WHERE s.source_id = d.id)
+				OR EXISTS (SELECT 1 FROM open_item_entry o WHERE o.source_id = d.id)))
+			-- diposting: jurnal posting tidak boleh sudah dibalik
+			+ (SELECT count(*) FROM doc d WHERE d.status = 'posted' AND EXISTS (
+				SELECT 1 FROM journal_entry e JOIN journal_entry r ON r.reverses_id = e.id
+				WHERE e.source_id = d.id AND e.purpose = 'post'))
+			-- dibatalkan: jurnal posting harus dibalik, open item dan qty stok bernetto nol
+			+ (SELECT count(*) FROM doc d WHERE d.status = 'cancelled' AND EXISTS (
+				SELECT 1 FROM journal_entry e WHERE e.source_id = d.id AND e.purpose = 'post' AND e.reverses_id IS NULL
+					AND NOT EXISTS (SELECT 1 FROM journal_entry r WHERE r.reverses_id = e.id
+						OR (r.source_type = e.source_type AND r.source_id = e.source_id AND r.purpose = 'reverse'))))
+			+ (SELECT count(*) FROM (
+				SELECT o.source_id FROM open_item_entry o JOIN doc d ON d.id = o.source_id AND d.status = 'cancelled'
+				GROUP BY o.source_id, o.target_type, o.target_id, o.kind HAVING sum(o.amount) <> 0) x)
+			+ (SELECT count(*) FROM (
+				SELECT s.source_id FROM stock_ledger s JOIN doc d ON d.id = s.source_id AND d.status = 'cancelled'
+				GROUP BY s.source_id, s.item_id HAVING sum(s.qty_delta) <> 0) y)
+			-- dibatalkan tanpa gerakan stok: jurnalnya harus bernetto nol per akun dan cabang
+			+ (SELECT count(*) FROM (
+				SELECT e.source_id FROM journal_entry e
+				JOIN doc d ON d.id = e.source_id AND d.status = 'cancelled'
+				JOIN journal_line l ON l.entry_id = e.id
+				WHERE NOT EXISTS (SELECT 1 FROM stock_ledger s WHERE s.source_id = e.source_id)
+				GROUP BY e.source_id, l.account_id, l.branch_id HAVING sum(l.debit) <> sum(l.credit)) z)
+	`).Scan(&bad)
+	return bad, err
 }
 
 func runF1Invariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCheckResult, bool, error) {
@@ -341,7 +414,7 @@ func runF1Invariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCheckR
 					), 0)::numeric(20,2) AS gl,
 					COALESCE((SELECT sum(o.amount) FROM open_item_entry o WHERE o.account_id = a.id), 0)::numeric(20,2) AS oi
 				FROM account a
-				WHERE a.account_type IN ('receivable', 'payable', 'advance')
+				WHERE a.account_type IN ('receivable', 'payable', 'advance_customer', 'advance_supplier')
 			) t WHERE t.gl <> t.oi
 		`).Scan(&badT07); err != nil {
 			return nil, false, err

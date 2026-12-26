@@ -230,7 +230,9 @@ func TestF0ReviewFixes(t *testing.T) {
 		if dRec.Code != http.StatusCreated {
 			t.Fatalf("create draft failed: %d %s", dRec.Code, dRec.Body.String())
 		}
-		var docResp struct{ Data system.DocRecord `json:"data"` }
+		var docResp struct {
+			Data system.DocRecord `json:"data"`
+		}
 		_ = json.Unmarshal(dRec.Body.Bytes(), &docResp)
 
 		if r := doJSON(t, env.router, "POST", "/api/periods/period-2026-12/lock", map[string]string{"reason": "Lock test"}, aktJktCookie, nil); r.Code != http.StatusOK {
@@ -253,7 +255,9 @@ func TestF0ReviewFixes(t *testing.T) {
 		if sbyRec.Code != http.StatusCreated {
 			t.Fatalf("create sby doc failed: %d %s", sbyRec.Code, sbyRec.Body.String())
 		}
-		var sbyDoc struct{ Data system.DocRecord `json:"data"` }
+		var sbyDoc struct {
+			Data system.DocRecord `json:"data"`
+		}
 		_ = json.Unmarshal(sbyRec.Body.Bytes(), &sbyDoc)
 
 		idemKey := "idem-shared-sby-key"
@@ -267,7 +271,9 @@ func TestF0ReviewFixes(t *testing.T) {
 				defer wg.Done()
 				r := doJSON(t, env.router, "POST", "/api/documents/"+sbyDoc.Data.ID+"/post", map[string]any{"version": sbyDoc.Data.Version}, adminCookie, map[string]string{"Idempotency-Key": idemKey})
 				codes[idx] = r.Code
-				var pr struct{ Data system.DocRecord `json:"data"` }
+				var pr struct {
+					Data system.DocRecord `json:"data"`
+				}
 				_ = json.Unmarshal(r.Body.Bytes(), &pr)
 				if pr.Data.Number != nil {
 					nums[idx] = *pr.Data.Number
@@ -368,13 +374,17 @@ func TestF0ReviewFixes(t *testing.T) {
 			dRec := doJSON(t, env.router, "POST", "/api/documents", map[string]any{
 				"docType": docType, "branchId": "branch-jkt", "docDate": "2027-02-10", "postingDate": "2027-02-10", "totalAmount": "50000.00",
 			}, aktJktCookie, nil)
-			var dr struct{ Data system.DocRecord `json:"data"` }
+			var dr struct {
+				Data system.DocRecord `json:"data"`
+			}
 			_ = json.Unmarshal(dRec.Body.Bytes(), &dr)
 			pRec := doJSON(t, env.router, "POST", "/api/documents/"+dr.Data.ID+"/post", map[string]any{"version": dr.Data.Version}, aktJktCookie, nil)
 			if pRec.Code != http.StatusOK {
 				t.Fatalf("post %s failed: %d %s", docType, pRec.Code, pRec.Body.String())
 			}
-			var pr struct{ Data system.DocRecord `json:"data"` }
+			var pr struct {
+				Data system.DocRecord `json:"data"`
+			}
 			_ = json.Unmarshal(pRec.Body.Bytes(), &pr)
 			return *pr.Data.Number
 		}
@@ -482,7 +492,9 @@ func TestF0ReviewFixes(t *testing.T) {
 		if b1.Code != http.StatusCreated || b2.Code != http.StatusCreated {
 			t.Fatalf("backups failed: %d %d", b1.Code, b2.Code)
 		}
-		var r1, r2 struct{ Data system.BackupLog `json:"data"` }
+		var r1, r2 struct {
+			Data system.BackupLog `json:"data"`
+		}
 		_ = json.Unmarshal(b1.Body.Bytes(), &r1)
 		_ = json.Unmarshal(b2.Body.Bytes(), &r2)
 		if r1.Data.FileName == r2.Data.FileName {
@@ -530,13 +542,17 @@ func TestF0ReviewFixes(t *testing.T) {
 		dRec := doJSON(t, env.router, "POST", "/api/documents", map[string]any{
 			"docType": "DOC_TEST", "branchId": "branch-jkt", "docDate": "2026-12-22", "postingDate": "2026-12-22", "totalAmount": "321000.00",
 		}, aktJktCookie, nil)
-		var dr struct{ Data system.DocRecord `json:"data"` }
+		var dr struct {
+			Data system.DocRecord `json:"data"`
+		}
 		_ = json.Unmarshal(dRec.Body.Bytes(), &dr)
 		if r := doJSON(t, env.router, "POST", "/api/documents/"+dr.Data.ID+"/submit", map[string]any{"version": 999}, aktJktCookie, nil); r.Code != http.StatusConflict {
 			t.Fatalf("stale version submit expected 409, got %d", r.Code)
 		}
 		pRec := doJSON(t, env.router, "POST", "/api/documents/"+dr.Data.ID+"/post", map[string]any{"version": dr.Data.Version}, aktJktCookie, nil)
-		var pr struct{ Data system.DocRecord `json:"data"` }
+		var pr struct {
+			Data system.DocRecord `json:"data"`
+		}
 		_ = json.Unmarshal(pRec.Body.Bytes(), &pr)
 		cRec := doJSON(t, env.router, "POST", "/api/documents/"+dr.Data.ID+"/cancel", map[string]any{"version": pr.Data.Version, "reason": "Batal uji"}, aktJktCookie, nil)
 		if cRec.Code != http.StatusOK {

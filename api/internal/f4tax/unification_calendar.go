@@ -84,7 +84,7 @@ type stampDutyConfig struct {
 }
 
 // ListUnificationSlips lists PPh unification withholding slips for a YYYY-MM period (TAX-08).
-func (s *Service) ListUnificationSlips(ctx context.Context, period, branchID string) ([]UnificationSlip, error) {
+func (s *Service) ListUnificationSlips(ctx context.Context, period, branchID string, allowedBranchIDs []string) ([]UnificationSlip, error) {
 	start, end, _, err := parsePeriod(period)
 	if err != nil {
 		return nil, err
@@ -96,10 +96,12 @@ func (s *Service) ListUnificationSlips(ctx context.Context, period, branchID str
 	// 1. payment_deduction (type='pph') on posted vendor payments
 	payWhere := `p.status = 'posted' AND pd.deduction_type = 'pph' AND p.posting_date >= $1 AND p.posting_date < $2`
 	payArgs := []any{start, end}
+	branches := append([]string{}, allowedBranchIDs...)
 	if br != "" {
-		payWhere += ` AND p.branch_id = $3`
-		payArgs = append(payArgs, br)
+		branches = []string{br}
 	}
+	payWhere += ` AND p.branch_id = ANY($3)`
+	payArgs = append(payArgs, branches)
 	payQuery := fmt.Sprintf(`
 		SELECT
 			pd.id,
@@ -149,10 +151,8 @@ func (s *Service) ListUnificationSlips(ctx context.Context, period, branchID str
 	// 2. tax_withholding_slip rows (received from customers)
 	slipWhere := `s.slip_date >= $1 AND s.slip_date < $2`
 	slipArgs := []any{start, end}
-	if br != "" {
-		slipWhere += ` AND s.branch_id = $3`
-		slipArgs = append(slipArgs, br)
-	}
+	slipWhere += ` AND s.branch_id = ANY($3)`
+	slipArgs = append(slipArgs, branches)
 	slipQuery := fmt.Sprintf(`
 		SELECT
 			s.id,
@@ -202,8 +202,8 @@ func (s *Service) ListUnificationSlips(ctx context.Context, period, branchID str
 }
 
 // ExportUnificationCSV exports unification PPh slips as a formula-injection-safe CSV (TAX-08).
-func (s *Service) ExportUnificationCSV(ctx context.Context, period, branchID string) ([]byte, error) {
-	slips, err := s.ListUnificationSlips(ctx, period, branchID)
+func (s *Service) ExportUnificationCSV(ctx context.Context, period, branchID string, allowedBranchIDs []string) ([]byte, error) {
+	slips, err := s.ListUnificationSlips(ctx, period, branchID, allowedBranchIDs)
 	if err != nil {
 		return nil, err
 	}

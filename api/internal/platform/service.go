@@ -190,6 +190,9 @@ func (s *Service) AdminResetPassword(ctx context.Context, actor *auth.Actor, tar
 		}
 		return shared.Internal("Gagal membaca data pengguna tujuan.", err)
 	}
+	if err := system.CheckAdminOverUser(ctx, tx, actor, targetUserID); err != nil {
+		return err
+	}
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE app_user

@@ -1,15 +1,15 @@
 "use client";
 
-import { api } from "@/lib/api";
+import { apiAll } from "@/lib/api";
 import type { Field } from "@/components/document-form";
 import type { Option } from "@/components/filter-bar";
-import { buildPaymentAllocations, buildPaymentDeductions } from "@/lib/purchasing";
+import { keptFields, parseJson, paymentLines, paymentRows, receiptAllocations } from "@/lib/purchasing";
 
 export type Dict = Record<string, string>;
 export type Row = Record<string, unknown>;
 
 export type ItemOpt = { id: string; code: string; name: string; itemType: string; baseUomId: string; hasBatch: boolean; hasSerial: boolean };
-export type PoLineOpt = { id: string; itemId: string; uomId: string; unitPrice?: string; label: string; remaining: string };
+export type PoLineOpt = { id: string; itemId: string; uomId: string; unitPrice?: string; conversionFactor?: string; label: string; remaining: string };
 
 export type Ctx = {
   poLines: PoLineOpt[];
@@ -31,6 +31,7 @@ export type Opts = {
   pos: Option[];
   receipts: Option[];
   bills: Option[];
+  billInfo: Record<string, { vendorId: string; outstandingAmount: string }>;
   branchName: Record<string, string>;
   vendorName: Record<string, string>;
   warehouseName: Record<string, string>;
@@ -63,6 +64,14 @@ export type DocConfig = {
   actions?: (doc: Row, o: Opts) => DocAction[];
   print?: string;
   emptyRow?: () => Dict;
+  /** Judul dan baris kedua (biaya tambahan / potongan); default "Biaya tambahan". */
+  chargeTitle?: string;
+  emptyCharge?: () => Dict;
+  /** Field baris tersimpan yang tidak punya kolom isian tetapi harus dikirim ulang. */
+  keep?: string[];
+  rowFromLine?: (line: Row) => Dict;
+  fromDoc?: (doc: Row) => { rows: Dict[]; charges: Dict[] };
+  extraBody?: (header: Dict, rows: Dict[], charges: Dict[]) => Record<string, unknown>;
 };
 
 export type DocPerms = { view: string[]; create: string; post: string; cancel: string };
@@ -85,27 +94,25 @@ export const docPerms: Record<string, DocPerms> = {
   "cash-transactions": payPerms,
 };
 
-function listOf<T = Row>(res: { data?: T[] }): T[] {
-  return Array.isArray(res.data) ? res.data : [];
-}
+const list = <T extends { id?: string }>(path: string) => apiAll<T>(path).then((res) => res.data);
 
 export async function loadOpts(branchList?: { id: string; name: string }[]): Promise<Opts> {
   const [branchRes, parties, warehouses, banks, uoms, taxCodes, terms, termsTemplates, withholding, accounts, items, prs, pos, receipts, bills] = await Promise.all([
-    branchList ? Promise.resolve(branchList) : api<{ data: { id: string; name: string }[] }>("/branches").then(listOf).catch(() => []),
-    api<{ data: { id: string; name: string; isSupplier?: boolean }[] }>("/parties?limit=500").then(listOf).catch(() => []),
-    api<{ data: { id: string; name: string }[] }>("/warehouses").then(listOf).catch(() => []),
-    api<{ data: { id: string; name: string; branchId: string }[] }>("/bank-accounts").then(listOf).catch(() => []),
-    api<{ data: { id: string; name: string }[] }>("/uoms").then(listOf).catch(() => []),
-    api<{ data: { id: string; code: string; name: string }[] }>("/tax-codes").then(listOf).catch(() => []),
-    api<{ data: { id: string; name: string }[] }>("/payment-terms").then(listOf).catch(() => []),
-    api<{ data: { id: string; code: string; name: string; active?: boolean }[] }>("/terms-templates").then(listOf).catch(() => []),
-    api<{ data: { id: string; code: string; name: string }[] }>("/withholding-types").then(listOf).catch(() => []),
-    api<{ data: { id: string; code: string; name: string }[] }>("/accounts").then(listOf).catch(() => []),
-    api<{ data: { id: string; sku: string; name: string; itemType: string; baseUomId: string; hasBatch: boolean; hasSerial: boolean }[] }>("/items?limit=500").then(listOf).catch(() => []),
-    api<{ data: { id: string; number?: string }[] }>("/purchase-requests?status=posted&limit=200").then(listOf).catch(() => []),
-    api<{ data: { id: string; number?: string; vendorName?: string }[] }>("/purchase-orders?status=posted&limit=200").then(listOf).catch(() => []),
-    api<{ data: { id: string; number?: string; vendorName?: string }[] }>("/goods-receipts?status=posted&limit=200").then(listOf).catch(() => []),
-    api<{ data: { id: string; number?: string; vendorBillNo?: string; vendorName?: string }[] }>("/vendor-bills?status=posted&limit=200").then(listOf).catch(() => []),
+    branchList ? Promise.resolve(branchList) : list<{ id: string; name: string }>("/branches").catch(() => []),
+    list<{ id: string; name: string; isSupplier?: boolean }>("/parties").catch(() => []),
+    list<{ id: string; name: string }>("/warehouses").catch(() => []),
+    list<{ id: string; name: string; branchId: string }>("/bank-accounts").catch(() => []),
+    list<{ id: string; name: string }>("/uoms").catch(() => []),
+    list<{ id: string; code: string; name: string }>("/tax-codes").catch(() => []),
+    list<{ id: string; name: string }>("/payment-terms").catch(() => []),
+    list<{ id: string; code: string; name: string; active?: boolean }>("/terms-templates").catch(() => []),
+    list<{ id: string; code: string; name: string }>("/withholding-types").catch(() => []),
+    list<{ id: string; code: string; name: string }>("/accounts").catch(() => []),
+    list<{ id: string; sku: string; name: string; itemType: string; baseUomId: string; hasBatch: boolean; hasSerial: boolean }>("/items").catch(() => []),
+    list<{ id: string; number?: string }>("/purchase-requests?status=posted").catch(() => []),
+    list<{ id: string; number?: string; vendorName?: string }>("/purchase-orders?status=posted").catch(() => []),
+    list<{ id: string; number?: string; vendorName?: string }>("/goods-receipts?status=posted").catch(() => []),
+    list<{ id: string; number?: string; vendorBillNo?: string; vendorName?: string; vendorId: string; outstandingAmount: string }>("/vendor-bills?status=posted").catch(() => []),
   ]);
   const branches = branchRes;
   const vendorRows = parties.filter((p) => p.isSupplier !== false);
@@ -122,10 +129,11 @@ export async function loadOpts(branchList?: { id: string; name: string }[]): Pro
     withholding: withholding.map((w) => ({ value: w.id, label: `${w.code} - ${w.name}` })),
     accounts: accounts.map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` })),
     items: itemOpts,
-    prs: prs.map((p) => ({ value: p.id, label: p.number ?? p.id })),
-    pos: pos.map((p) => ({ value: p.id, label: `${p.number ?? p.id}${p.vendorName ? " - " + p.vendorName : ""}` })),
-    receipts: receipts.map((p) => ({ value: p.id, label: `${p.number ?? p.id}${p.vendorName ? " - " + p.vendorName : ""}` })),
-    bills: bills.map((p) => ({ value: p.id, label: `${p.number ?? p.vendorBillNo ?? p.id}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    prs: prs.map((p) => ({ value: p.id, label: p.number ?? "Belum bernomor" })),
+    pos: pos.map((p) => ({ value: p.id, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    receipts: receipts.map((p) => ({ value: p.id, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    bills: bills.map((p) => ({ value: p.id, label: `${p.number ?? p.vendorBillNo ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    billInfo: Object.fromEntries(bills.map((b) => [b.id, { vendorId: b.vendorId, outstandingAmount: b.outstandingAmount }])),
     branchName: Object.fromEntries(branches.map((b) => [b.id, b.name])),
     vendorName: Object.fromEntries(vendorRows.map((v) => [v.id, v.name])),
     warehouseName: Object.fromEntries(warehouses.map((w) => [w.id, w.name])),
@@ -142,6 +150,9 @@ const postingDateField = (): Field => ({ name: "postingDate", label: "Tanggal po
 const itemCol: Col = { key: "itemId", label: "Barang", kind: "item", width: "260px" };
 const uomCol: Col = { key: "uomId", label: "Satuan", kind: "uom", width: "130px" };
 const yesNo = (label: string): Option[] => [{ value: "true", label: label }, { value: "false", label: "Tidak" }];
+export const deductionTypes: Option[] = [
+  { value: "pph", label: "PPh" }, { value: "bank_fee", label: "Biaya bank" }, { value: "rounding", label: "Pembulatan" }, { value: "other", label: "Lainnya" },
+];
 const chargeCols: Col[] = [
   { key: "description", label: "Keterangan biaya", kind: "text", width: "220px" },
   { key: "amount", label: "Nilai", kind: "price" },
@@ -159,7 +170,8 @@ export const docConfigs: Record<string, DocConfig> = {
     slug: "purchase-requests", route: "permintaan", title: "Permintaan Pembelian", listPath: "/pembelian/permintaan", apiBase: "/purchase-requests",
     header: (o) => [branchField(o), docDateField(), { name: "neededDate", label: "Tanggal dibutuhkan", kind: "date" }, { name: "termsTemplateId", label: "Template syarat & ketentuan", kind: "select", options: o.termsTemplates }, { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }],
-    lineToApi: (r) => ({ itemId: r.itemId, uomId: r.uomId, qty: r.qty }),
+    keep: ["description", "notes"],
+    lineToApi: (r) => ({ ...parseJson(r._keep, {}), itemId: r.itemId, uomId: r.uomId, qty: r.qty }),
   },
   "purchase-orders": {
     slug: "purchase-orders", route: "pesanan", title: "Pesanan Pembelian", listPath: "/pembelian/pesanan", apiBase: "/purchase-orders", print: "purchase-orders",
@@ -168,7 +180,12 @@ export const docConfigs: Record<string, DocConfig> = {
       { name: "paymentTermId", label: "Termin pembayaran", kind: "select", options: o.terms }, { name: "purchaseRequestId", label: "Dari permintaan pembelian", kind: "select", options: o.prs },
       { name: "termsTemplateId", label: "Template syarat & ketentuan", kind: "select", options: o.termsTemplates }, { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "discountPercent", label: "Diskon %", kind: "text", width: "90px" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }],
-    lineToApi: (r) => ({ itemId: r.itemId, uomId: r.uomId, qty: r.qty, unitPrice: r.unitPrice, discountPercent: r.discountPercent || "0", taxCodeId: r.taxCodeId || "" }),
+    keep: ["id", "itemId", "sourceLineId", "warehouseId", "description", "notes"],
+    lineToApi: (r) => {
+      // Barang diganti: keterangan dan asal permintaan baris lama tidak berlaku lagi.
+      const { itemId, ...kept } = parseJson<Record<string, string>>(r._keep, {});
+      return { ...(itemId === r.itemId ? kept : {}), itemId: r.itemId, uomId: r.uomId, qty: r.qty, unitPrice: r.unitPrice, discountPercent: r.discountPercent || "0", taxCodeId: r.taxCodeId || "" };
+    },
     chargeColumns: chargeCols,
     chargeToApi,
     actions: (doc) => doc.status === "posted" ? [
@@ -192,15 +209,23 @@ export const docConfigs: Record<string, DocConfig> = {
       { key: "expiryDate", label: "Kedaluwarsa", kind: "date", width: "140px" },
     ],
     emptyRow: () => ({ poLineId: "", qtyReceived: "", qtyRejected: "", batchNo: "", serialNo: "", expiryDate: "" }),
+    keep: ["description", "notes", "taxCodeId", "inspectionStatus"],
+    rowFromLine: (l) => {
+      const allocations = (l.allocations as Record<string, string>[] | undefined) ?? [];
+      const single = allocations.length === 1 ? allocations[0] : undefined;
+      return {
+        poLineId: String(l.poLineId ?? ""), qtyReceived: String(l.qtyReceived ?? ""), qtyRejected: String(l.qtyRejected ?? ""),
+        qtyStored: String(l.qtyReceived ?? ""), allocations: allocations.length ? JSON.stringify(allocations) : "",
+        batchNo: single?.batchNo ?? "", serialNo: single?.serialNo ?? "", expiryDate: single?.expiryDate ?? "",
+      };
+    },
     lineToApi: (r, o, _h, c) => {
       const pl = c.poLines.find((x) => x.id === r.poLineId);
-      const item = pl ? o.itemById[pl.itemId] : undefined;
-      const allocs: Record<string, string>[] = [];
-      if (item && (item.hasBatch || item.hasSerial)) {
-        const batch = r.batchNo || (item.hasBatch ? "B-" + today() : "");
-        allocs.push({ batchNo: batch, serialNo: r.serialNo || "", expiryDate: r.expiryDate || "", baseQty: r.qtyReceived });
-      }
-      return { poLineId: r.poLineId, itemId: pl?.itemId ?? "", uomId: pl?.uomId ?? "", qtyReceived: r.qtyReceived, qtyRejected: r.qtyRejected || "0", allocations: allocs };
+      return {
+        ...parseJson(r._keep, {}),
+        poLineId: r.poLineId, itemId: pl?.itemId ?? "", uomId: pl?.uomId ?? "", qtyReceived: r.qtyReceived, qtyRejected: r.qtyRejected || "0",
+        allocations: receiptAllocations(r, pl ? o.itemById[pl.itemId] : undefined, pl?.conversionFactor),
+      };
     },
   },
   "vendor-bills": {
@@ -215,7 +240,8 @@ export const docConfigs: Record<string, DocConfig> = {
       { key: "receiptLineId", label: "Baris GR (opsional)", kind: "select", options: (_o, _h, c) => c.receiptLines.map((l) => ({ value: l.id, label: `${l.label} (sisa ${l.remaining})` })), width: "200px" },
       itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }, { key: "accountId", label: "Akun beban (jasa)", kind: "select", options: (o) => o.accounts },
     ],
-    lineToApi: (r) => ({ itemId: r.itemId, uomId: r.uomId, qty: r.qty, unitPrice: r.unitPrice, taxCodeId: r.taxCodeId || "", accountId: r.accountId || "", poLineId: r.poLineId || "", receiptLineId: r.receiptLineId || "" }),
+    keep: ["description", "discountPercent", "notes"],
+    lineToApi: (r) => ({ ...parseJson(r._keep, {}), itemId: r.itemId, uomId: r.uomId, qty: r.qty, unitPrice: r.unitPrice, taxCodeId: r.taxCodeId || "", accountId: r.accountId || "", poLineId: r.poLineId || "", receiptLineId: r.receiptLineId || "" }),
     chargeColumns: chargeCols,
     chargeToApi,
     actions: (doc) => doc.status === "posted" ? [
@@ -227,16 +253,24 @@ export const docConfigs: Record<string, DocConfig> = {
     header: (o) => [branchField(o), docDateField(), postingDateField(),
       { name: "vendorId", label: "Pemasok", kind: "select", options: o.vendors, required: true }, { name: "kind", label: "Jenis", kind: "select", options: [{ value: "payment", label: "Pembayaran tagihan" }, { value: "advance", label: "Uang muka pemasok" }], required: true, value: "payment" },
       { name: "bankAccountId", label: "Rekening kas/bank", kind: "select", options: o.banks, required: true }, { name: "amount", label: "Jumlah dibayar", kind: "decimal", required: true },
-      { name: "billId", label: "Alokasikan ke tagihan", kind: "select", options: o.bills }, { name: "pphAmount", label: "Potongan PPh", kind: "decimal" },
-      { name: "withholdingTypeId", label: "Jenis PPh", kind: "select", options: o.withholding }, { name: "bankFeeAmount", label: "Biaya bank", kind: "decimal" },
-      { name: "bankFeeAccountId", label: "Akun biaya bank", kind: "select", options: o.accounts },
       { name: "reference", label: "Referensi", kind: "text" }, { name: "notes", label: "Catatan", kind: "textarea" }],
-    columns: [],
-    buildBody: (h) => {
-      const deductions = buildPaymentDeductions({ pphAmount: h.pphAmount, withholdingTypeId: h.withholdingTypeId, bankFeeAmount: h.bankFeeAmount, bankFeeAccountId: h.bankFeeAccountId });
-      const allocations = buildPaymentAllocations(h.kind, h.billId, h.amount);
-      return { branchId: h.branchId, docDate: h.docDate, postingDate: h.postingDate, vendorId: h.vendorId, kind: h.kind || "payment", bankAccountId: h.bankAccountId, amount: h.amount, reference: h.reference || "", notes: h.notes || "", deductions, allocations };
-    },
+    columns: [
+      { key: "billId", label: "Alokasi ke tagihan", kind: "select", width: "300px", options: (o, h) => o.bills.filter((b) => !h.vendorId || o.billInfo[b.value]?.vendorId === h.vendorId) },
+      { key: "amount", label: "Jumlah alokasi", kind: "price" },
+    ],
+    emptyRow: () => ({ billId: "", amount: "" }),
+    chargeTitle: "Potongan",
+    emptyCharge: () => ({ type: "pph", amount: "", withholdingTypeId: "", accountId: "", description: "" }),
+    chargeColumns: [
+      { key: "type", label: "Jenis potongan", kind: "select", width: "160px", options: () => deductionTypes },
+      { key: "amount", label: "Nilai", kind: "price" },
+      { key: "withholdingTypeId", label: "Jenis PPh", kind: "select", width: "200px", options: (o) => o.withholding },
+      { key: "accountId", label: "Akun (selain PPh)", kind: "select", width: "220px", options: (o) => o.accounts },
+      { key: "description", label: "Keterangan", kind: "text", width: "200px" },
+    ],
+    fromDoc: paymentRows,
+    buildBody: (h) => ({ branchId: h.branchId, docDate: h.docDate, postingDate: h.postingDate, vendorId: h.vendorId, kind: h.kind || "payment", bankAccountId: h.bankAccountId, amount: h.amount, reference: h.reference || "", notes: h.notes || "" }),
+    extraBody: (h, rows, charges) => paymentLines(h.kind, rows, charges),
   },
   "purchase-returns": {
     slug: "purchase-returns", route: "retur", title: "Retur Pembelian", listPath: "/pembelian/retur", apiBase: "/purchase-returns", print: "purchase-returns",
@@ -244,19 +278,22 @@ export const docConfigs: Record<string, DocConfig> = {
       { name: "billId", label: "Tagihan terkait (opsional)", kind: "select", options: o.bills }, { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [{ key: "receiptLineId", label: "Baris penerimaan", kind: "select", options: (_o, _h, c) => c.receiptLines.map((l) => ({ value: l.id, label: `${l.label} (sisa ${l.remaining})` })), width: "260px" }, { key: "qty", label: "Jumlah diretur", kind: "qty" }],
     emptyRow: () => ({ receiptLineId: "", qty: "" }),
-    lineToApi: (r) => ({ receiptLineId: r.receiptLineId, qty: r.qty }),
+    keep: ["notes"],
+    lineToApi: (r) => ({ ...parseJson(r._keep, {}), receiptLineId: r.receiptLineId, qty: r.qty }),
   },
   "debit-notes": {
     slug: "debit-notes", route: "nota-koreksi", title: "Nota Koreksi Harga", listPath: "/pembelian/nota-koreksi", apiBase: "/debit-notes", print: "debit-notes",
     header: (o) => [branchField(o), { name: "vendorId", label: "Pemasok", kind: "select", options: o.vendors }, { name: "billId", label: "Tagihan pemasok", kind: "select", options: o.bills, required: true }, { name: "direction", label: "Arah", kind: "select", options: [{ value: "debit", label: "Debit (harga turun)" }, { value: "credit", label: "Kredit (harga naik)" }], value: "debit", required: true }, { name: "reason", label: "Alasan koreksi", kind: "textarea", required: true }, docDateField(), postingDateField(), { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [{ key: "description", label: "Keterangan", kind: "text", width: "260px" }, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }],
-    lineToApi: (r) => ({ description: r.description, qty: r.qty, unitPrice: r.unitPrice, taxCodeId: r.taxCodeId || "" }),
+    keep: ["itemId"],
+    lineToApi: (r) => ({ ...parseJson(r._keep, {}), description: r.description, qty: r.qty, unitPrice: r.unitPrice, taxCodeId: r.taxCodeId || "" }),
   },
   "transfer-requests": {
     slug: "transfer-requests", route: "permintaan-transfer", title: "Permintaan Transfer", listPath: "/pembelian/permintaan-transfer", apiBase: "/transfer-requests",
     header: (o) => [branchField(o, "requesterBranchId", "Cabang peminta"), branchField(o, "sourceBranchId", "Cabang sumber"), { name: "fromWarehouseId", label: "Gudang asal", kind: "select", options: o.warehouses, required: true }, { name: "toWarehouseId", label: "Gudang tujuan", kind: "select", options: o.warehouses, required: true }, docDateField(), { name: "neededDate", label: "Tanggal dibutuhkan", kind: "date" }, { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }],
-    lineToApi: (r) => ({ itemId: r.itemId, uomId: r.uomId, qty: r.qty }),
+    keep: ["notes"],
+    lineToApi: (r) => ({ ...parseJson(r._keep, {}), itemId: r.itemId, uomId: r.uomId, qty: r.qty }),
     actions: (doc) => doc.status === "posted" ? [{ key: "create-transfer", label: "Buat transfer stok", path: "/transfer-requests/" + String(doc.id) + "/create-transfer" }] : [],
   },
   "cash-transfers": {

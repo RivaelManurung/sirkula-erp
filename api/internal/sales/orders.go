@@ -1101,6 +1101,9 @@ func (s *Service) PostQuotation(ctx context.Context, actor *auth.Actor, id strin
 	if q.Status != "draft" && q.Status != "approved" {
 		return nil, shared.Conflict("Penawaran tidak dapat diposting pada status " + q.Status + ".")
 	}
+	if err := requireDraftApprovalFreeTx(ctx, tx, q.Status, "quotation", q.BranchID, mustDec(q.GrandTotal)); err != nil {
+		return nil, err
+	}
 	if version > 0 && q.Version != version {
 		return nil, shared.Conflict("Versi dokumen tidak cocok; silakan muat ulang.")
 	}
@@ -2188,6 +2191,9 @@ func (s *Service) PostSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 	}
 	if so.Status != "draft" && so.Status != "approved" {
 		return nil, shared.Conflict("Pesanan penjualan tidak dapat diposting pada status " + so.Status + ".")
+	}
+	if err := requireDraftApprovalFreeTx(ctx, tx, so.Status, "sales_order", so.BranchID, mustDec(so.GrandTotal)); err != nil {
+		return nil, err
 	}
 	if in.Version > 0 && so.Version != in.Version {
 		return nil, shared.Conflict("Versi dokumen tidak cocok; silakan muat ulang.")

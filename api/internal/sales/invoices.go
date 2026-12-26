@@ -384,6 +384,16 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 	return lines, subtotal, docDiscPct, docDiscAmt, discountTotal, taxTotal, grandTotal, nil
 }
 
+func invoiceDeliveryRefs(lines []computedInvoiceLine) []deliveryLineRef {
+	var refs []deliveryLineRef
+	for _, l := range lines {
+		if id := strings.TrimSpace(l.input.DeliveryNoteLineID); id != "" {
+			refs = append(refs, deliveryLineRef{id, l.input.ItemID, l.baseQty})
+		}
+	}
+	return refs
+}
+
 func buildInvoiceScheduleTx(ctx context.Context, tx pgx.Tx, invoiceID, paymentTermID, docDate, explicitDue string, amountReceivable decimal.Decimal) (string, error) {
 	if _, err := tx.Exec(ctx, `DELETE FROM sales_invoice_schedule WHERE sales_invoice_id = $1`, invoiceID); err != nil {
 		return "", shared.Internal("Gagal menghapus jadwal lama faktur.", err)
@@ -775,6 +785,9 @@ func (s *Service) CreateSalesInvoice(ctx context.Context, actor *auth.Actor, in 
 	if err != nil {
 		return nil, err
 	}
+	if err := checkDeliveryInvoiceTx(ctx, tx, in.BranchID, in.CustomerID, invoiceDeliveryRefs(lines)); err != nil {
+		return nil, err
+	}
 	whtAmt, err := parseOptionalMoney(in.WithholdingAmount)
 	if err != nil || whtAmt.IsNegative() || whtAmt.GreaterThan(grandTotal) {
 		return nil, shared.BadRequest("Nominal potongan PPh tidak valid.")
@@ -906,6 +919,9 @@ func (s *Service) UpdateSalesInvoice(ctx context.Context, actor *auth.Actor, id 
 	}
 	lines, subtotal, docDiscPct, docDiscAmt, discTotal, taxTotal, grandTotal, err := prepareSalesInvoiceLinesTx(ctx, tx, in, docDate)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkDeliveryInvoiceTx(ctx, tx, branchID, in.CustomerID, invoiceDeliveryRefs(lines)); err != nil {
 		return nil, err
 	}
 	whtAmt, err := parseOptionalMoney(in.WithholdingAmount)
@@ -1154,6 +1170,16 @@ func (s *Service) PostSalesInvoice(ctx context.Context, actor *auth.Actor, id st
 		litems = append(litems, r)
 	}
 	lrows.Close()
+
+	var dnRefs []deliveryLineRef
+	for _, li := range litems {
+		if li.dnLineID != "" {
+			dnRefs = append(dnRefs, deliveryLineRef{li.dnLineID, li.itemID, li.baseQty})
+		}
+	}
+	if err := checkDeliveryInvoiceTx(ctx, tx, branchID, customerID, dnRefs); err != nil {
+		return nil, err
+	}
 
 	var jLines []accounting.JournalLineInput
 	docDiscAmt := mustDec(docDiscAmtStr)
@@ -1444,6 +1470,16 @@ func (s *Service) CancelSalesInvoice(ctx context.Context, actor *auth.Actor, id 
 		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena piutangnya sudah dihapus. Batalkan penghapusan piutangnya dulu.")
 	}
 
+	var settledStr string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0)::text FROM open_item_entry
+		WHERE kind = 'receivable' AND target_type = 'sales_invoice' AND target_id = $1
+		  AND source_type NOT IN ('sales_invoice', 'sales_invoice_cancel')`, id).Scan(&settledStr); err != nil {
+		return nil, shared.Internal("Gagal memeriksa pelunasan faktur.", err)
+	}
+	if !mustDec(settledStr).IsZero() {
+		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena piutangnya sudah dikurangi dokumen lain (kompensasi, selisih kecil, atau settlement marketplace).")
+	}
+
 	var revJEID *string
 	if status == "posted" {
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, postingDate); err != nil {
@@ -1606,6 +1642,10 @@ func (s *Service) HoldSalesInvoice(ctx context.Context, actor *auth.Actor, id st
 
 // reverseJournalByIDTx reads an existing journal_entry's lines and posts a swapped reversal journal.
 func reverseJournalByIDTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, origJEID, docType, branchID, postingDate, sourceType, sourceID, memo string, meta system.AuditMeta) (string, error) {
+	return reverseJournalPurposeTx(ctx, tx, actor, origJEID, docType, branchID, postingDate, sourceType, sourceID, "reverse", memo, meta)
+}
+
+func reverseJournalPurposeTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, origJEID, docType, branchID, postingDate, sourceType, sourceID, purpose, memo string, meta system.AuditMeta) (string, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT account_id, branch_id, COALESCE(party_id,''), COALESCE(department_id,''), COALESCE(project_id,''),
 		       debit::text, credit::text, COALESCE(memo,'')
@@ -1636,7 +1676,7 @@ func reverseJournalByIDTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, ori
 		PostingDate:   postingDate,
 		SourceType:    sourceType,
 		SourceID:      sourceID,
-		Purpose:       "reverse",
+		Purpose:       purpose,
 		ReversesID:    origJEID,
 		Memo:          memo,
 		Lines:         lines,

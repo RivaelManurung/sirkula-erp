@@ -23,6 +23,7 @@ type Config struct {
 	TrustedProxies      []string
 	GotenbergURL        string
 	BackupPassphrase    string
+	HRDataKey           string
 	BackupDir           string
 	BackupOffsiteDir    string
 	BackupAutoEnabled   bool
@@ -118,6 +119,7 @@ func Load() (*Config, error) {
 		TrustedProxies:      trustedProxies,
 		GotenbergURL:        strings.TrimSpace(os.Getenv("GOTENBERG_URL")),
 		BackupPassphrase:    strings.TrimSpace(os.Getenv("BACKUP_PASSPHRASE")),
+		HRDataKey:           strings.TrimSpace(os.Getenv("HR_DATA_KEY")),
 		BackupDir:           getEnv("BACKUP_DIR", "./backups"),
 		BackupOffsiteDir:    strings.TrimSpace(os.Getenv("BACKUP_OFFSITE_DIR")),
 		BackupAutoEnabled:   backupAutoEnabled,
@@ -160,6 +162,11 @@ func (c *Config) ValidateForServer() error {
 		if err := ValidateSecret("SESSION_SECRET", c.SessionSecret, true); err != nil {
 			return err
 		}
+		if c.HRDataKey != "" {
+			if err := ValidateSecret("HR_DATA_KEY", c.HRDataKey, true); err != nil {
+				return err
+			}
+		}
 		if c.BackupPassphrase != "" {
 			if err := ValidateSecret("BACKUP_PASSPHRASE", c.BackupPassphrase, true); err != nil {
 				return err
@@ -190,4 +197,13 @@ func getEnv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// HRSecrets adalah rahasia penurun kunci enkripsi data pribadi karyawan. HR_DATA_KEY harus
+// diisi sebelum data karyawan pertama; menggantinya membuat data lama tidak terbaca.
+func (c *Config) HRSecrets() []string {
+	if c.HRDataKey != "" {
+		return []string{c.HRDataKey}
+	}
+	return []string{c.SessionSecret, c.BackupPassphrase}
 }

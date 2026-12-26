@@ -25,13 +25,13 @@ type AgingRow struct {
 }
 
 type AgingBillLine struct {
-	BillID      string `json:"billId"`
-	Number      string `json:"number"`
+	BillID       string `json:"billId"`
+	Number       string `json:"number"`
 	VendorBillNo string `json:"vendorBillNo"`
-	DueDate     string `json:"dueDate"`
-	Outstanding string `json:"outstanding"`
-	DaysOverdue int    `json:"daysOverdue"`
-	Bucket      string `json:"bucket"`
+	DueDate      string `json:"dueDate"`
+	Outstanding  string `json:"outstanding"`
+	DaysOverdue  int    `json:"daysOverdue"`
+	Bucket       string `json:"bucket"`
 }
 
 // APAgingReport lists outstanding payables grouped by supplier and overdue bucket as of a date (FIN-07).
@@ -118,13 +118,13 @@ func (s *Service) APAgingReport(ctx context.Context, actor *auth.Actor, asOf, br
 
 // PurchasingSummary is the purchasing report by supplier (RPT-03).
 type PurchasingSummary struct {
-	VendorID     string `json:"vendorId"`
-	VendorName   string `json:"vendorName"`
-	BillCount    int    `json:"billCount"`
-	BillTotal    string `json:"billTotal"`
-	TaxTotal     string `json:"taxTotal"`
-	ReturnTotal  string `json:"returnTotal"`
-	PaidTotal    string `json:"paidTotal"`
+	VendorID    string `json:"vendorId"`
+	VendorName  string `json:"vendorName"`
+	BillCount   int    `json:"billCount"`
+	BillTotal   string `json:"billTotal"`
+	TaxTotal    string `json:"taxTotal"`
+	ReturnTotal string `json:"returnTotal"`
+	PaidTotal   string `json:"paidTotal"`
 }
 
 func (s *Service) PurchasingReport(ctx context.Context, actor *auth.Actor, from, to, branchID string) ([]PurchasingSummary, error) {
@@ -187,17 +187,17 @@ func (s *Service) PurchasingReport(ctx context.Context, actor *auth.Actor, from,
 
 // RegisterRow is a line in the received-not-billed or ordered-not-received register (RPT-11).
 type RegisterRow struct {
-	DocID       string `json:"docId"`
-	DocNumber   string `json:"docNumber"`
-	DocDate     string `json:"docDate"`
-	VendorID    string `json:"vendorId"`
-	VendorName  string `json:"vendorName"`
-	ItemID      string `json:"itemId"`
-	ItemName    string `json:"itemName"`
-	UomName     string `json:"uomName"`
-	Qty         string `json:"qty"`
-	BaseQty     string `json:"baseQty"`
-	Value       string `json:"value"`
+	DocID      string `json:"docId"`
+	DocNumber  string `json:"docNumber"`
+	DocDate    string `json:"docDate"`
+	VendorID   string `json:"vendorId"`
+	VendorName string `json:"vendorName"`
+	ItemID     string `json:"itemId"`
+	ItemName   string `json:"itemName"`
+	UomName    string `json:"uomName"`
+	Qty        string `json:"qty"`
+	BaseQty    string `json:"baseQty"`
+	Value      string `json:"value"`
 }
 
 func (s *Service) ReceivedNotBilledRegister(ctx context.Context, actor *auth.Actor, branchID, vendorID string) ([]RegisterRow, error) {

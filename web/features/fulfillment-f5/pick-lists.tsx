@@ -6,12 +6,16 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
+import { loadAll } from "../catalog-f5/options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { makeF5IdempotencyKey, pickListStatusLabels } from "@/lib/f5";
 
+// API memakai status "picked" setelah konfirmasi.
+const statusLabels = { ...pickListStatusLabels, picked: { label: "Diambil", tone: "warn" as const } };
+
 type Rec = Record<string, unknown> & { id: string };
-type Option = { id: string; code?: string; name?: string; number?: string };
+type Option = { id: string; code?: string; name?: string; docNumber?: string; customerName?: string; branchId?: string; status?: string };
 
 export function PickListsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -26,7 +30,7 @@ export function PickListsScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    api<{ data: Option[] }>("/sales-orders").then((r) => setOrders(r.data ?? [])).catch(() => undefined);
+    loadAll<Option>("/sales-orders?status=posted").then(setOrders).catch(() => undefined);
     api<{ data: Option[] }>("/warehouses").then((r) => setWarehouses(r.data ?? [])).catch(() => undefined);
   }, []);
 
@@ -70,9 +74,8 @@ export function PickListsScreen({ path }: { path: string }) {
           { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
           { key: "salesOrderNumber", label: "Pesanan penjualan", render: (r) => String(r.salesOrderNumber ?? "—") },
           { key: "warehouseName", label: "Gudang", render: (r) => String(r.warehouseName ?? "—") },
-          { key: "packageCount", label: "Koli", numeric: true, render: (r) => String(r.packageCount ?? (Array.isArray(r.packages) ? r.packages.length : 0)) },
           { key: "status", label: "Status", render: (r) => {
-            const st = pickListStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
+            const st = statusLabels[String(r.status ?? "draft") as keyof typeof statusLabels] ?? { label: String(r.status ?? "draft") };
             return <Status tone={st.tone}>{st.label}</Status>;
           } },
           { key: "id", label: "Aksi", render: (r) => (
@@ -80,7 +83,7 @@ export function PickListsScreen({ path }: { path: string }) {
               {canPost && r.status === "draft" && (
                 <button type="button" className="button" onClick={() => void confirmPick(r)}><PackageCheck size={13} /> Konfirmasi ambil</button>
               )}
-              {canPost && r.status === "confirmed" && (
+              {canPost && r.status === "picked" && (
                 <button type="button" className="button primary" onClick={() => setPackTarget(r)}>Kemas (Packing)</button>
               )}
               <a className="button" href={`/api/pick-lists/${encodeURIComponent(r.id)}/label`} target="_blank" rel="noreferrer">
@@ -95,13 +98,17 @@ export function PickListsScreen({ path }: { path: string }) {
         title="Buat Daftar Ambil (Pick List)"
         submitLabel="Simpan"
         fields={[
-          { name: "salesOrderId", label: "Pesanan penjualan", kind: "select", required: true, value: orders[0]?.id ?? "", options: orders.map((o) => ({ value: o.id, label: String(o.number ?? o.code ?? o.name ?? "SO") })) },
+          { name: "salesOrderId", label: "Pesanan penjualan", kind: "select", required: true, value: orders[0]?.id ?? "", options: orders.map((o) => ({ value: o.id, label: [o.docNumber || "Draft", o.customerName].filter(Boolean).join(" — ") })) },
           { name: "warehouseId", label: "Gudang", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: String(w.name ?? w.code ?? "") })) },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}
         onClose={() => setShowCreate(false)}
         onSave={async (v) => {
-          await api("/pick-lists", { method: "POST", body: JSON.stringify(v) });
+          const branchId = orders.find((o) => o.id === v.salesOrderId)?.branchId;
+          const warehouse = warehouses.find((w) => w.id === v.warehouseId);
+          if (!branchId || !warehouse) throw new Error("Pilih pesanan penjualan dan gudang.");
+          if (warehouse.branchId !== branchId) throw new Error("Gudang harus berada di cabang yang sama dengan pesanan.");
+          await api("/pick-lists", { method: "POST", body: JSON.stringify({ ...v, branchId }) });
           setShowCreate(false);
           setNotice("Daftar ambil berhasil dibuat.");
           setRevision((x) => x + 1);

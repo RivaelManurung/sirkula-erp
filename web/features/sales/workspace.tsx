@@ -33,6 +33,7 @@ import {
   type SalesDocConfig,
   type SalesOpts,
 } from "./model";
+import { invoiceRowsFromDelivery, receiptFormFromDoc, remainingQty, scalarFields, trimDecimal } from "./payload";
 import "@/components/document-page.css";
 import { Select } from "@/components/select";
 
@@ -136,11 +137,7 @@ export function SalesDocPage({ slug, id }: { slug: string; id?: string }) {
 function rowFromDocLine(line: Row): Dict {
   const allocs = Array.isArray(line.allocations) ? (line.allocations as Row[]) : [];
   const firstAlloc = allocs[0] ?? {};
-  const out: Dict = {};
-  for (const [k, v] of Object.entries(line)) {
-    if (v === null || v === undefined) out[k] = "";
-    else if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = String(v);
-  }
+  const out: Dict = scalarFields(line);
   if (!out.batchNo && firstAlloc.batchNo) out.batchNo = String(firstAlloc.batchNo);
   if (!out.serialNo && firstAlloc.serialNo) out.serialNo = String(firstAlloc.serialNo);
   if (!out.overrideReason && firstAlloc.overrideReason) out.overrideReason = String(firstAlloc.overrideReason);
@@ -171,13 +168,77 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const [orderLines, setOrderLines] = useState<SalesCtx["orderLines"]>([]);
   const [deliveryLines, setDeliveryLines] = useState<SalesCtx["deliveryLines"]>([]);
   const readyRef = useRef(false);
+  const [addresses, setAddresses] = useState<SalesCtx["addresses"]>([]);
   const creating = !id;
   const custom = useCustomFields(cfg.slug === "sales-orders" ? "sales_order" : undefined, id);
 
-  const ctx = useMemo<SalesCtx>(() => {
-    const addresses = opts && header.customerId ? opts.addressesByParty[header.customerId] ?? [] : [];
-    return { orderLines, deliveryLines, invoiceLines: [], addresses };
-  }, [opts, header.customerId, orderLines, deliveryLines]);
+  const ctx = useMemo<SalesCtx>(
+    () => ({ orderLines, deliveryLines, invoiceLines: [], addresses }),
+    [addresses, orderLines, deliveryLines],
+  );
+
+  // Daftar /parties tidak memuat alamat; ambil dari detail pelanggan terpilih.
+  useEffect(() => {
+    setAddresses([]);
+    if (!header.customerId) return;
+    let alive = true;
+    api<{ data: Row }>(`/parties/${encodeURIComponent(header.customerId)}`)
+      .then((r) => {
+        if (!alive) return;
+        const list = Array.isArray(r.data.addresses) ? (r.data.addresses as Row[]) : [];
+        setAddresses(list.map((a) => ({
+          value: String(a.id ?? ""),
+          label: [a.label, a.address, a.city].filter(Boolean).join(" — ") || "Alamat",
+        })));
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [header.customerId]);
+
+  async function addFromDelivery(deliveryId: string) {
+    setProblem("");
+    setNotice("");
+    try {
+      const dn = (await api<{ data: Row }>(`/delivery-notes/${encodeURIComponent(deliveryId)}`)).data;
+      const orderId = String(dn.salesOrderId ?? "");
+      const order = orderId ? (await api<{ data: Row }>(`/sales-orders/${encodeURIComponent(orderId)}`)).data : undefined;
+      const added = invoiceRowsFromDelivery(dn, Array.isArray(order?.lines) ? (order.lines as Row[]) : []);
+      if (!added.length) {
+        setProblem("Semua barang pada surat jalan ini sudah difaktur atau diretur.");
+        return;
+      }
+      for (const row of added) {
+        if (row.unitPrice) continue;
+        const params = new URLSearchParams({ customerId: String(dn.customerId), itemId: row.itemId, uomId: row.uomId, qty: row.qty });
+        const price = await api<{ data: { unitPrice?: string } }>(`/price-lists/resolve?${params}`).catch(() => undefined);
+        row.unitPrice = trimDecimal(String(price?.data?.unitPrice ?? ""));
+      }
+      setHeader((h) => ({
+        ...h,
+        branchId: String(dn.branchId ?? ""),
+        customerId: String(dn.customerId ?? ""),
+        salesOrderId: h.salesOrderId || orderId,
+        salespersonId: h.salespersonId || String(order?.salespersonId ?? ""),
+        paymentTermId: h.paymentTermId || String(order?.paymentTermId ?? ""),
+        updateStock: "false",
+      }));
+      setRows((prev) => [
+        ...prev.filter((r) => r.itemId && !added.some((a) => a.deliveryNoteLineId === r.deliveryNoteLineId)),
+        ...added,
+      ]);
+      setNotice(`Baris dari surat jalan ${String(dn.docNumber ?? "")} ditambahkan.`);
+    } catch (e: unknown) {
+      setProblem(e instanceof ApiError ? e.message : "Gagal memuat surat jalan.");
+    }
+  }
+
+  // Tombol "Buat faktur" di surat jalan membuka /sales/invoices/new?deliveryNoteId=…
+  useEffect(() => {
+    if (!ready || !creating || cfg.slug !== "sales-invoices") return;
+    const deliveryId = new URLSearchParams(window.location.search).get("deliveryNoteId");
+    if (deliveryId) void addFromDelivery(deliveryId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   useEffect(() => {
     loadSalesOpts(user.branches)
@@ -202,10 +263,12 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         if (!alive) return;
         const d = res.data;
         setDoc(d);
-        const h: Dict = {};
-        for (const [k, v] of Object.entries(d)) {
-          if (v === null || v === undefined) h[k] = "";
-          else if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") h[k] = String(v);
+        const h: Dict = scalarFields(d);
+        if (cfg.slug === "customer-receipts") Object.assign(h, receiptFormFromDoc(d));
+        if (cfg.slug === "sales-orders") {
+          h.overrideCreditReason = h.creditOverrideReason ?? "";
+          h.overrideDiscountReason = h.discountOverrideReason ?? "";
+          h.overridePriceReason = h.priceOverrideReason ?? "";
         }
         setHeader(h);
         const docLines = Array.isArray(d.lines) ? (d.lines as Row[]) : [];
@@ -267,8 +330,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             itemId: String(l.itemId ?? ""),
             uomId: String(l.uomId ?? ""),
             warehouseId: String(l.warehouseId ?? ""),
-            label: `${String(l.itemName ?? l.itemId)} (sisa ${String(l.remainingQty ?? l.qty ?? "0")})`,
-            remaining: String(l.remainingQty ?? l.qty ?? "0"),
+            label: `${String(l.itemName ?? "Barang")} (sisa ${formatDecimal(remainingQty(l, "qtyDeliveredBase", "qtyShortClosedBase"))})`,
+            remaining: remainingQty(l, "qtyDeliveredBase", "qtyShortClosedBase"),
           })),
         );
       })
@@ -289,7 +352,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             id: String(l.id ?? ""),
             itemId: String(l.itemId ?? ""),
             uomId: String(l.uomId ?? ""),
-            label: `${String(l.itemName ?? l.itemId)} (kirim ${String(l.qty ?? "0")})`,
+            label: `${String(l.itemName ?? "Barang")} (kirim ${formatDecimal(String(l.qty ?? "0"))})`,
             remaining: String(l.qty ?? "0"),
           })),
         );
@@ -311,12 +374,16 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
     setNotice("");
     setSaving(true);
     try {
-      const baseBody = cfg.buildBody ? cfg.buildBody(header, opts) : { ...header };
+      const baseBody = cfg.buildBody ? cfg.buildBody(header, opts, doc) : { ...header };
       const body: Record<string, unknown> = { ...baseBody };
       if (cfg.columns.length && cfg.lineToApi) {
         body.lines = rows
           .filter((r) => Object.values(r).some((v) => String(v ?? "").trim() !== ""))
           .map((r) => cfg.lineToApi!(r, opts, header, ctx));
+      }
+      if (cfg.slug === "sales-invoices" && header.updateStock !== "true") {
+        const ids = [header.deliveryNoteId, ...rows.map((r) => r.deliveryNoteId)].filter(Boolean);
+        body.deliveryNoteIds = [...new Set(ids)];
       }
       if (custom.payload) body.custom = custom.payload;
       if (!creating && doc?.version !== undefined) {
@@ -435,8 +502,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
 
   const status = String(doc?.status ?? "draft");
   const version = Number(doc?.version ?? 1);
-  const docLines = Array.isArray(doc?.lines) ? (doc.lines as Row[]) : [];
-  const docNumber = String(doc?.number ?? (creating ? `${cfg.title} baru` : id));
+  const docLines: Row[] = Array.isArray(doc?.lines) ? (doc.lines as Row[]).map(scalarFields) : [];
+  const docNumber = String(doc?.docNumber || (creating ? `${cfg.title} baru` : "Draft"));
   const canCreate = has(user, [perms.create]);
   const canPost = has(user, [perms.post]);
   const canCancel = has(user, [perms.cancel]);
@@ -520,6 +587,11 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               Batalkan
             </button>
           )}
+          {!creating && id && cfg.slug === "delivery-notes" && status === "posted" && has(user, ["invoices_payments:create"]) && (
+            <Link className="button primary" href={`/sales/invoices/new?deliveryNoteId=${encodeURIComponent(id)}`}>
+              Buat faktur dari surat jalan
+            </Link>
+          )}
           {!creating && cfg.slug === "sales-orders" && status === "posted" && canCreate && (
             <>
               <button type="button" className="button" onClick={() => setReviseOpen(true)}>
@@ -566,7 +638,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             <strong>Terkait:</strong>{" "}
             {chain.map((c, idx) => {
               const href = salesChainTypeToHref(String(c.type ?? ""), String(c.id ?? ""));
-              const label = `${String(c.relation || c.type)}: ${String(c.number || c.id)}`;
+              const label = `${String(c.relation || "terkait")}: ${String(c.number || "Draft")}`;
               return (
                 <span key={`${String(c.type)}-${String(c.id)}-${idx}`} style={{ marginRight: 12 }}>
                   {href ? <Link href={href}>{label}</Link> : label}
@@ -594,6 +666,25 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}
         >
         <CustomFields state={custom} disabled={!editing} />
+        {cfg.slug === "sales-invoices" && editing && (
+          <div className="form-fields" style={{ marginTop: 20, maxWidth: 420 }}>
+            <label className="form-field">
+              <span>Buat faktur dari surat jalan</span>
+              <Select value="" aria-label="Buat faktur dari surat jalan" onChange={(e) => { if (e.target.value) void addFromDelivery(e.target.value); }}>
+                <option value="">Pilih surat jalan</option>
+                {opts.deliveryRows
+                  .filter((d) => d.status === "posted"
+                    && (!header.customerId || d.customerId === header.customerId)
+                    && (!header.branchId || d.branchId === header.branchId))
+                  .map((d) => (
+                    <option key={String(d.id)} value={String(d.id)}>
+                      {[d.docNumber || "Draft", d.customerName, d.docDate].filter(Boolean).join(" — ")}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+          </div>
+        )}
         {cfg.columns.length > 0 && (
           <section style={{ marginTop: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -852,7 +943,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               value: String(docLines[0]?.id ?? ""),
               options: docLines.map((l, i) => ({
                 value: String(l.id),
-                label: `${i + 1}. ${String(l.itemName ?? l.itemId)} (${formatDecimal(String(l.qty ?? "0"))})`,
+                label: `${i + 1}. ${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})`,
               })),
             },
             { name: "qty", label: "Qty baru", kind: "decimal", required: true, value: String(docLines[0]?.qty ?? "") },
@@ -897,7 +988,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               value: String(docLines[0]?.id ?? ""),
               options: docLines.map((l, i) => ({
                 value: String(l.id),
-                label: `${i + 1}. ${String(l.itemName ?? l.itemId)} (reservasi ${formatDecimal(String(l.reservedQty ?? "0"))})`,
+                label: `${i + 1}. ${String(l.itemName ?? "Barang")} (reservasi ${formatDecimal(String(l.reservedQty ?? "0"))})`,
               })),
             },
             { name: "qty", label: "Qty dilepas", kind: "decimal", required: true },
@@ -996,7 +1087,7 @@ function ReceiptAllocationsPanel({ doc, opts, onDone }: { doc: Row; opts: SalesO
           title="Alokasi pembayaran pelanggan"
           rows={allocs.map((a) => ({ ...a, id: String(a.id) }))}
           columns={[
-            { key: "invoiceNumber", label: "Faktur", render: (a) => String(a.invoiceNumber || a.invoiceId || "Uang muka") },
+            { key: "invoiceNumber", label: "Faktur", render: (a) => String(a.invoiceNumber || (a.invoiceId ? "Draft" : "Uang muka")) },
             { key: "amount", label: "Jumlah", numeric: true, render: (a) => formatDecimal(String(a.amount ?? "0")) },
             {
               key: "status",

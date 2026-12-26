@@ -15,7 +15,7 @@ import (
 
 // registerF7Payroll memasang rute F7 bagian payroll. Hak akses dan cabang dicek di paket f7payroll.
 func (s *Server) registerF7Payroll(prot *gin.RouterGroup) {
-	svc := f7payroll.NewService(s.pool, f7hr.NewService(s.pool, s.cfg.SessionSecret, s.cfg.BackupPassphrase), s.purchasing)
+	svc := f7payroll.NewService(s.pool, f7hr.NewService(s.pool, s.cfg.HRSecrets()...), s.purchasing)
 
 	handle := func(status int, fn func(c *gin.Context, a *auth.Actor) (any, error)) gin.HandlerFunc {
 		return func(c *gin.Context) {

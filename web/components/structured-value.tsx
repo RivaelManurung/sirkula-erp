@@ -34,7 +34,8 @@ export function StructuredValue({ value }: { value: unknown }) {
     )}</ul>;
   }
   if (typeof value !== "object") return "—";
-  const entries = Object.entries(value);
+  // ID database tidak pernah ditampilkan.
+  const entries = Object.entries(value).filter(([key, item]) => !/(^id|Id|Ids|By)$/.test(key) && !(typeof item === "string" && /^[a-z]{2,6}-[0-9a-f]{8}-[0-9a-f]{4}-/.test(item)));
   if (!entries.length) return "—";
   return <dl className="structured-value">{entries.map(([key, item]) => <div key={key}>
     <dt>{labelOf(key)}</dt>

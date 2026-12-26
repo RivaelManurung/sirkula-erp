@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Field } from "@/components/document-form";
-import { api } from "@/lib/api";
+import { api, apiAll } from "@/lib/api";
+import { monthOptions } from "@/components/month-input";
 
 export type Row = { id: string } & Record<string, unknown>;
 
@@ -15,7 +16,7 @@ export function useList(path: string) {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let live = true;
-    api<{ data: Row[] | null }>(path)
+    apiAll<Row>(path)
       .then((r) => { if (live) { setRows(r.data ?? []); setProblem(""); } })
       .catch((e: Error) => { if (live) { setRows([]); setProblem(e.message); } });
     return () => { live = false; };
@@ -28,7 +29,7 @@ export function useList(path: string) {
 export function useOptions(path: string) {
   const [rows, setRows] = useState<Row[]>([]);
   useEffect(() => {
-    api<{ data: Row[] | null }>(path).then((r) => setRows(r.data ?? [])).catch(() => setRows([]));
+    apiAll<Row>(path).then((r) => setRows(r.data ?? [])).catch(() => setRows([]));
   }, [path]);
   return rows;
 }
@@ -46,4 +47,4 @@ export const rateInput = (value: unknown) => {
   return raw.includes(",") ? raw.replaceAll(".", "").replace(",", ".") : raw;
 };
 
-export const periodField: Field = { name: "period", label: "Periode (YYYY-MM)", required: true, hint: "Contoh: 2026-12" };
+export const periodField: Field = { name: "period", label: "Periode", kind: "select", required: true, options: monthOptions() };

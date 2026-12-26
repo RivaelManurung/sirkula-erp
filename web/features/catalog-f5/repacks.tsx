@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
+import { itemOptions, loadAll, type ItemOption } from "./options";
+import { repackBody } from "./payload";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { makeF5IdempotencyKey, repackStatusLabels } from "@/lib/f5";
@@ -18,8 +20,8 @@ export function RepacksScreen({ path }: { path: string }) {
   const user = useSession();
   const [rows, setRows] = useState<Rec[]>();
   const [branches, setBranches] = useState<Option[]>([]);
-  const [warehouses, setWarehouses] = useState<Option[]>([]);
-  const [items, setItems] = useState<Option[]>([]);
+  const [warehouses, setWarehouses] = useState<(Option & { branchId: string })[]>([]);
+  const [items, setItems] = useState<ItemOption[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
@@ -28,8 +30,8 @@ export function RepacksScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: Option[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/warehouses").then((r) => setWarehouses(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/items").then((r) => setItems(r.data ?? [])).catch(() => undefined);
+    api<{ data: (Option & { branchId: string })[] }>("/warehouses").then((r) => setWarehouses(r.data ?? [])).catch(() => undefined);
+    loadAll<ItemOption>("/items").then(setItems).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function RepacksScreen({ path }: { path: string }) {
         : <DataTable rows={rows} title="Daftar rakit/pecah" columns={[
           { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
           { key: "postingDate", label: "Tanggal", render: (r) => String(r.postingDate ?? "—") },
-          { key: "branchName", label: "Cabang", render: (r) => String(r.branchName ?? "—") },
+          { key: "branchId", label: "Cabang", render: (r) => branches.find((b) => b.id === r.branchId)?.name ?? "—" },
           { key: "notes", label: "Catatan", render: (r) => String(r.notes ?? "—") },
           { key: "status", label: "Status", render: (r) => {
             const st = repackStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
@@ -95,12 +97,11 @@ export function RepacksScreen({ path }: { path: string }) {
         title="Buat Rakit/Pecah (Repack)"
         submitLabel="Simpan Draft"
         fields={[
-          { name: "branchId", label: "Cabang", kind: "select", required: true, value: branches[0]?.id ?? "", options: branches.map((b) => ({ value: b.id, label: b.name })) },
-          { name: "warehouseId", label: "Gudang", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: w.name })) },
+          { name: "warehouseId", label: "Gudang (menentukan cabang)", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: [w.name, branches.find((b) => b.id === w.branchId)?.name].filter(Boolean).join(" — ") })) },
           { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
-          { name: "inItemId", label: "Barang bahan (keluar)", kind: "select", required: true, value: items[0]?.id ?? "", options: items.map((i) => ({ value: i.id, label: i.sku || i.code ? `${i.sku || i.code} — ${i.name}` : i.name })) },
+          { name: "inItemId", label: "Barang bahan (keluar)", kind: "select", required: true, value: items[0]?.id ?? "", options: itemOptions(items) },
           { name: "inQty", label: "Qty bahan", kind: "decimal", required: true, value: "1.00" },
-          { name: "outItemId", label: "Barang hasil (masuk)", kind: "select", required: true, value: items[1]?.id ?? items[0]?.id ?? "", options: items.map((i) => ({ value: i.id, label: i.sku || i.code ? `${i.sku || i.code} — ${i.name}` : i.name })) },
+          { name: "outItemId", label: "Barang hasil (masuk)", kind: "select", required: true, value: items[1]?.id ?? items[0]?.id ?? "", options: itemOptions(items) },
           { name: "outQty", label: "Qty hasil", kind: "decimal", required: true, value: "1.00" },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}
@@ -108,15 +109,7 @@ export function RepacksScreen({ path }: { path: string }) {
         onSave={async (v) => {
           await api("/repacks", {
             method: "POST",
-            body: JSON.stringify({
-              branchId: v.branchId,
-              postingDate: v.postingDate,
-              notes: v.notes,
-              lines: [
-                { direction: "in", itemId: v.inItemId, warehouseId: v.warehouseId, qty: v.inQty },
-                { direction: "out", itemId: v.outItemId, warehouseId: v.warehouseId, qty: v.outQty },
-              ],
-            }),
+            body: JSON.stringify(repackBody(v, items, warehouses)),
           });
           setShowCreate(false);
           setNotice("Draft repack berhasil dibuat.");

@@ -62,53 +62,53 @@ type BillCharge struct {
 }
 
 type VendorBill struct {
-	ID                 string        `json:"id"`
-	Number             *string       `json:"number"`
-	VendorBillNo       string        `json:"vendorBillNo"`
-	BranchID           string        `json:"branchId"`
-	DocDate            string        `json:"docDate"`
-	PostingDate        string        `json:"postingDate"`
-	VendorID           string        `json:"vendorId"`
-	VendorName         string        `json:"vendorName,omitempty"`
-	POID               *string       `json:"poId"`
-	PONumber           *string       `json:"poNumber,omitempty"`
-	PaymentTermID      *string       `json:"paymentTermId"`
-	DueDate            *string       `json:"dueDate"`
-	Currency           string        `json:"currency"`
-	ExchangeRate       string        `json:"exchangeRate"`
-	Status             string        `json:"status"`
-	MatchStatus        string        `json:"matchStatus"`
-	MatchNotes         *string       `json:"matchNotes"`
-	PaymentHold        bool          `json:"paymentHold"`
-	PaymentHoldReason  *string       `json:"paymentHoldReason"`
-	WithholdingTypeID  *string       `json:"withholdingTypeId"`
-	WithholdingBase    string        `json:"withholdingBase"`
-	WithholdingAmount  string        `json:"withholdingAmount"`
-	Subtotal           string        `json:"subtotal"`
-	DiscountTotal      string        `json:"discountTotal"`
-	TaxTotal           string        `json:"taxTotal"`
-	ChargesTotal       string        `json:"chargesTotal"`
-	GrandTotal         string        `json:"grandTotal"`
-	AmountPayable      string        `json:"amountPayable"`
-	PaidAmount         string        `json:"paidAmount"`
-	OutstandingAmount  string        `json:"outstandingAmount"`
-	PaymentStatus      string        `json:"paymentStatus"`
-	Version            int           `json:"version"`
-	TermsTemplateID    *string       `json:"termsTemplateId"`
-	TermsText          *string       `json:"termsText"`
-	Notes              *string       `json:"notes"`
-	CancelReason       *string       `json:"cancelReason"`
-	PeriodID           *string       `json:"periodId"`
-	PrintCount         int           `json:"printCount"`
-	CreatedBy          string        `json:"createdBy"`
-	ApprovedBy         *string       `json:"approvedBy"`
-	PostedBy           *string       `json:"postedBy"`
-	PostedAt           *string       `json:"postedAt"`
-	CreatedAt          string        `json:"createdAt"`
-	UpdatedAt          string        `json:"updatedAt"`
-	Lines              []BillLine    `json:"lines,omitempty"`
-	Charges            []BillCharge  `json:"charges,omitempty"`
-	Approval           *approvalInfo `json:"approval,omitempty"`
+	ID                string        `json:"id"`
+	Number            *string       `json:"number"`
+	VendorBillNo      string        `json:"vendorBillNo"`
+	BranchID          string        `json:"branchId"`
+	DocDate           string        `json:"docDate"`
+	PostingDate       string        `json:"postingDate"`
+	VendorID          string        `json:"vendorId"`
+	VendorName        string        `json:"vendorName,omitempty"`
+	POID              *string       `json:"poId"`
+	PONumber          *string       `json:"poNumber,omitempty"`
+	PaymentTermID     *string       `json:"paymentTermId"`
+	DueDate           *string       `json:"dueDate"`
+	Currency          string        `json:"currency"`
+	ExchangeRate      string        `json:"exchangeRate"`
+	Status            string        `json:"status"`
+	MatchStatus       string        `json:"matchStatus"`
+	MatchNotes        *string       `json:"matchNotes"`
+	PaymentHold       bool          `json:"paymentHold"`
+	PaymentHoldReason *string       `json:"paymentHoldReason"`
+	WithholdingTypeID *string       `json:"withholdingTypeId"`
+	WithholdingBase   string        `json:"withholdingBase"`
+	WithholdingAmount string        `json:"withholdingAmount"`
+	Subtotal          string        `json:"subtotal"`
+	DiscountTotal     string        `json:"discountTotal"`
+	TaxTotal          string        `json:"taxTotal"`
+	ChargesTotal      string        `json:"chargesTotal"`
+	GrandTotal        string        `json:"grandTotal"`
+	AmountPayable     string        `json:"amountPayable"`
+	PaidAmount        string        `json:"paidAmount"`
+	OutstandingAmount string        `json:"outstandingAmount"`
+	PaymentStatus     string        `json:"paymentStatus"`
+	Version           int           `json:"version"`
+	TermsTemplateID   *string       `json:"termsTemplateId"`
+	TermsText         *string       `json:"termsText"`
+	Notes             *string       `json:"notes"`
+	CancelReason      *string       `json:"cancelReason"`
+	PeriodID          *string       `json:"periodId"`
+	PrintCount        int           `json:"printCount"`
+	CreatedBy         string        `json:"createdBy"`
+	ApprovedBy        *string       `json:"approvedBy"`
+	PostedBy          *string       `json:"postedBy"`
+	PostedAt          *string       `json:"postedAt"`
+	CreatedAt         string        `json:"createdAt"`
+	UpdatedAt         string        `json:"updatedAt"`
+	Lines             []BillLine    `json:"lines,omitempty"`
+	Charges           []BillCharge  `json:"charges,omitempty"`
+	Approval          *approvalInfo `json:"approval,omitempty"`
 }
 
 type BillLineInput struct {
@@ -311,28 +311,28 @@ func (s *Service) GetVendorBill(ctx context.Context, actor *auth.Actor, id strin
 }
 
 type receiptLineInfo struct {
-	ID              string
-	ReceiptID       string
-	POID            *string
-	POLineID        *string
-	ItemID          string
-	UOMID           string
+	ID               string
+	ReceiptID        string
+	POID             *string
+	POLineID         *string
+	ItemID           string
+	UOMID            string
 	ConversionFactor string
-	BaseQty         decimal.Decimal
-	UnitCost        decimal.Decimal
-	LineValue       decimal.Decimal
-	QtyBilled       decimal.Decimal
-	QtyReturned     decimal.Decimal
+	BaseQty          decimal.Decimal
+	UnitCost         decimal.Decimal
+	LineValue        decimal.Decimal
+	QtyBilled        decimal.Decimal
+	QtyReturned      decimal.Decimal
 	InspectionStatus string
 	StockWarehouseID string
-	TaxCodeID       *string
-	TaxRateID       *string
-	TaxTreatment    *string
-	PriceInclusive  bool
-	TaxRatePercent  decimal.Decimal
-	DPPNum          int
-	DPPDen          int
-	ReceiptStatus   string
+	TaxCodeID        *string
+	TaxRateID        *string
+	TaxTreatment     *string
+	PriceInclusive   bool
+	TaxRatePercent   decimal.Decimal
+	DPPNum           int
+	DPPDen           int
+	ReceiptStatus    string
 }
 
 func loadReceiptLineInfoTx(ctx context.Context, tx pgx.Tx, id string) (*receiptLineInfo, error) {
@@ -395,26 +395,26 @@ func dueDateForTermTx(ctx context.Context, tx pgx.Tx, paymentTermID, docDate str
 }
 
 type billLineCalc struct {
-	Input           BillLineInput
-	LineID          string
-	ItemID          string
-	IsService       bool
-	Description     string
-	UOMID           string
-	Factor          decimal.Decimal
-	Qty             decimal.Decimal
-	BaseQty         decimal.Decimal
-	BilledBaseQty   decimal.Decimal
-	UnitPrice       decimal.Decimal
-	DiscPct         decimal.Decimal
-	AccountID       string
-	POLineID        string
-	ReceiptLineID   string
-	ReceiptInfo     *receiptLineInfo
-	Snap            *taxSnapshot
-	Amounts         lineAmounts
-	GrniAmount      decimal.Decimal
-	MatchMismatch   []string
+	Input         BillLineInput
+	LineID        string
+	ItemID        string
+	IsService     bool
+	Description   string
+	UOMID         string
+	Factor        decimal.Decimal
+	Qty           decimal.Decimal
+	BaseQty       decimal.Decimal
+	BilledBaseQty decimal.Decimal
+	UnitPrice     decimal.Decimal
+	DiscPct       decimal.Decimal
+	AccountID     string
+	POLineID      string
+	ReceiptLineID string
+	ReceiptInfo   *receiptLineInfo
+	Snap          *taxSnapshot
+	Amounts       lineAmounts
+	GrniAmount    decimal.Decimal
+	MatchMismatch []string
 }
 
 // computeBillMatchTx evaluates 3-way match (PUR-05) and PUR-16 document-order control.
@@ -1137,6 +1137,9 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 	if b.Status != "draft" && b.Status != "approved" {
 		return nil, shared.Conflict("Tagihan tidak dapat diposting pada status saat ini.")
 	}
+	if err := requireApprovalTx(ctx, tx, "vendor_bill", b.BranchID, b.Status, mustDec(b.GrandTotal)); err != nil {
+		return nil, err
+	}
 	if err := checkSupplierBlockTx(ctx, tx, b.VendorID, "bills", b.PostingDate); err != nil {
 		return nil, err
 	}
@@ -1205,13 +1208,25 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 		}
 	}
 	taxTotal := mustDec(b.TaxTotal)
-	diff := stockLineNet.Sub(grniTotal)
+	// Biaya PO yang sudah dikapitalisasi saat penerimaan ada di GRNI; hanya sisanya yang menambah stok.
+	capitalisedLeft, err := capitalisedChargeLeftTx(ctx, tx, b.ID)
+	if err != nil {
+		return nil, err
+	}
+	absorbed := decimal.Zero
 	// Bill charges: addsToStock -> stock value adjustment allocated by line net; otherwise expense.
 	stockChargeByLine := map[string]decimal.Decimal{}
 	for _, c := range b.Charges {
 		amt := mustDec(c.Amount)
 		if !c.AddsToStock {
 			addExpense(deref(c.AccountID), amt)
+			continue
+		}
+		take := decimal.Min(amt, capitalisedLeft)
+		capitalisedLeft = capitalisedLeft.Sub(take)
+		absorbed = absorbed.Add(take)
+		amt = amt.Sub(take)
+		if amt.IsZero() {
 			continue
 		}
 		if stockLineNet.IsZero() {
@@ -1277,6 +1292,7 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 		}
 		jLines = append(jLines, jLine(stockAcc, b.BranchID, "", share, decimal.Zero, "Ongkir/biaya menambah nilai barang"))
 	}
+	diff := stockLineNet.Add(absorbed).Sub(grniTotal)
 	if diff.IsPositive() {
 		jLines = append(jLines, jLine(varianceAcc, b.BranchID, b.VendorID, diff, decimal.Zero, "Selisih harga/3-way match"))
 	} else if diff.IsNegative() {
@@ -1417,6 +1433,17 @@ func (s *Service) CancelVendorBill(ctx context.Context, actor *auth.Actor, id st
 		}
 		if activeAlloc > 0 {
 			return nil, shared.Conflict("Tagihan memiliki alokasi pembayaran aktif; lepas alokasi terlebih dahulu.")
+		}
+		var adjusted bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM debit_note WHERE bill_id = $1 AND status = 'posted')
+				OR COALESCE((SELECT sum(amount) FROM open_item_entry
+					WHERE kind = 'payable' AND target_type = 'vendor_bill' AND target_id = $1 AND source_id <> $1), 0) < 0
+		`, id).Scan(&adjusted); err != nil {
+			return nil, shared.Internal("Gagal memeriksa koreksi tagihan.", err)
+		}
+		if adjusted {
+			return nil, shared.Conflict("Tagihan sudah dikurangi nota koreksi, retur, atau kompensasi; batalkan dokumen tersebut terlebih dahulu.")
 		}
 		today := time.Now().UTC().Format("2006-01-02")
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, today); err != nil {

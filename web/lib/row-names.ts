@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { apiAll } from "./api";
 import type { Row } from "@/components/resource-list";
 
 // Sebagian endpoint hanya mengirim ID. Lengkapi nama di sini agar layar tidak menampilkan ID atau kolom kosong.
@@ -7,14 +7,14 @@ type Named = { id: string; code?: string; name?: string; sku?: string };
 
 const sources: Record<string, string> = {
   warehouses: "/warehouses",
-  items: "/items?limit=200",
+  items: "/items",
   accounts: "/accounts",
 };
 
 async function lookup(key: keyof typeof sources) {
   try {
-    const { data } = await api<{ data: Named[] | null }>(sources[key]);
-    return new Map((data ?? []).map((item) => [item.id, item]));
+    const { data } = await apiAll<Named>(sources[key]);
+    return new Map(data.map((item) => [item.id, item]));
   } catch {
     // Tanpa hak baca, kolomnya tetap "—".
     return new Map<string, Named>();

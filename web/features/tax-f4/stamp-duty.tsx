@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { EmptyState, Status } from "@/components/table";
 import { api, ApiError } from "@/lib/api";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, parseIdrAmount } from "@/lib/decimal";
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
@@ -16,7 +16,7 @@ function findScreen(path: string) {
 
 export function StampDutyScreen({ path }: { path: string }) {
   const screen = findScreen(path);
-  const [amount, setAmount] = useState("5000000.00");
+  const [amount, setAmount] = useState("5.000.000");
   const [docType, setDocType] = useState("sales_invoice");
   const [referenceDate, setReferenceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
@@ -25,8 +25,10 @@ export function StampDutyScreen({ path }: { path: string }) {
   async function check(e: React.FormEvent) {
     e.preventDefault();
     setProblem("");
+    const parsed = parseIdrAmount(amount);
+    if (parsed === null) { setProblem("Nominal harus berupa angka, contoh 5.000.000,00."); return; }
     try {
-      const qs = new URLSearchParams({ amount, docType, referenceDate });
+      const qs = new URLSearchParams({ amount: parsed, docType, referenceDate });
       const r = await api<{ data: Record<string, unknown> }>(`/tax/stamp-duty/check?${qs}`);
       setResult(r.data);
     } catch (err) {
@@ -59,7 +61,7 @@ export function StampDutyScreen({ path }: { path: string }) {
         <p style={{ marginBottom: 8 }}>
           Status: <Status tone={result.required ? "warn" : "good"}>{result.required ? "Wajib bea meterai" : "Di bawah ambang"}</Status>
         </p>
-        <p className="muted">Ambang: <strong className="num">{formatDecimal(String(result.threshold ?? "0"))}</strong></p>
+        <p className="muted">Ambang: <strong className="num">{formatDecimal(String(result.thresholdAmount ?? "0"))}</strong></p>
         {result.dutyAmount !== undefined && (
           <p className="muted">Tarif bea meterai: <strong className="num">{formatDecimal(String(result.dutyAmount ?? "0"))}</strong></p>
         )}

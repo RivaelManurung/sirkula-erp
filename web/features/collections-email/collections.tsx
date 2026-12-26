@@ -27,7 +27,7 @@ export function CollectionsScreen({ path }: { path: string }) {
   useEffect(() => {
     api<{ data: Rec[] }>("/collections/overdue")
       .then((r) => {
-        setOverdue((r.data ?? []).map((x, idx) => ({ ...x, id: String(x.invoiceId ?? x.id ?? idx) })));
+        setOverdue((r.data ?? []).map((x) => ({ ...x, id: String(x.id) })));
         setProblem("");
       })
       .catch((e: unknown) => { setOverdue([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat faktur lewat jatuh tempo."); });
@@ -60,12 +60,12 @@ export function CollectionsScreen({ path }: { path: string }) {
     {!overdue ? <EmptyState icon={CircleAlert} title="Memuat penagihan piutang…" />
       : overdue.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada faktur lewat jatuh tempo" description="Semua piutang jatuh tempo sudah tertagih atau belum melewati tanggal jatuh tempo." />
         : <DataTable rows={overdue} title="Faktur lewat jatuh tempo" columns={[
-          { key: "invoiceNumber", label: "No. faktur", render: (r) => String(r.invoiceNumber ?? r.number ?? "—") },
+          { key: "invoiceNumber", label: "No. faktur", render: (r) => String(r.docNumber || "—") },
           { key: "customerName", label: "Pelanggan", render: (r) => String(r.customerName ?? "—") },
           { key: "dueDate", label: "Jatuh tempo", render: (r) => String(r.dueDate ?? "—") },
           { key: "daysOverdue", label: "Lewat (hari)", numeric: true, render: (r) => <Status tone="bad">{String(r.daysOverdue ?? 0)}</Status> },
           { key: "outstandingAmount", label: "Sisa piutang", numeric: true, render: (r) => formatDecimal(String(r.outstandingAmount ?? "0")) },
-          { key: "lastReminderStage", label: "Pengingat terakhir", render: (r) => r.lastReminderStage ? `Tahap ${String(r.lastReminderStage)}` : "Belum ada" },
+          { key: "latestReminderStage", label: "Pengingat terakhir", render: (r) => r.latestReminderStage ? `Tahap ${String(r.latestReminderStage)}` : "Belum ada" },
           { key: "id", label: "Aksi", render: (r) => canCreate ? (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button type="button" className="button" onClick={() => setRemindTarget(r)}><BellRing size={13} /> Pengingat</button>
@@ -98,7 +98,7 @@ export function CollectionsScreen({ path }: { path: string }) {
 
     {remindTarget && (
       <DocumentForm
-        title={`Catat Pengingat Piutang: ${String(remindTarget.invoiceNumber ?? remindTarget.number ?? "")}`}
+        title={`Catat Pengingat Piutang: ${String(remindTarget.docNumber ?? "")}`}
         submitLabel="Simpan Pengingat"
         fields={[
           { name: "stage", label: "Tahap pengingat", kind: "select", required: true, value: "1", options: [{ value: "1", label: "Tahap 1 — Ramah" }, { value: "2", label: "Tahap 2 — Tegas" }, { value: "3", label: "Tahap 3 — Peringatan akhir" }] },
@@ -110,7 +110,7 @@ export function CollectionsScreen({ path }: { path: string }) {
           await api("/collections/reminders", {
             method: "POST",
             body: JSON.stringify({
-              invoiceId: remindTarget.invoiceId ?? remindTarget.id,
+              invoiceId: remindTarget.id,
               customerId: remindTarget.customerId,
               stage: parseInt(String(v.stage ?? "1"), 10),
               channel: v.channel,
@@ -126,7 +126,7 @@ export function CollectionsScreen({ path }: { path: string }) {
 
     {promiseTarget && (
       <DocumentForm
-        title={`Catat Janji Bayar: ${String(promiseTarget.invoiceNumber ?? promiseTarget.number ?? "")}`}
+        title={`Catat Janji Bayar: ${String(promiseTarget.docNumber ?? "")}`}
         submitLabel="Simpan Janji"
         fields={[
           { name: "promisedDate", label: "Tanggal janji bayar", kind: "date", required: true, value: new Date().toISOString().slice(0, 10) },
@@ -138,7 +138,7 @@ export function CollectionsScreen({ path }: { path: string }) {
           await api("/collections/promises", {
             method: "POST",
             body: JSON.stringify({
-              invoiceId: promiseTarget.invoiceId ?? promiseTarget.id,
+              invoiceId: promiseTarget.id,
               customerId: promiseTarget.customerId,
               promisedDate: v.promisedDate,
               promisedAmount: v.promisedAmount,

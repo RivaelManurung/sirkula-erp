@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"sirkula/api/internal/f4collab"
 	"sirkula/api/internal/f4ops"
 	"sirkula/api/internal/f4tax"
+	"sirkula/api/internal/platform"
 	"sirkula/api/internal/shared"
 )
 
@@ -581,10 +583,11 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 			return
 		}
 		data, err := tax.ListEFaktur(c.Request.Context(), f4tax.EFakturFilter{
-			Period:     c.Query("period"),
-			Status:     c.Query("status"),
-			BranchID:   branchID,
-			CustomerID: c.Query("customerId"),
+			AllowedBranchIDs: ownBranches(actor),
+			Period:           c.Query("period"),
+			Status:           c.Query("status"),
+			BranchID:         branchID,
+			CustomerID:       c.Query("customerId"),
 		})
 		if err != nil {
 			writeErr(c, err)
@@ -602,7 +605,7 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
 			return
 		}
-		data, err := tax.UpdateEFakturStatus(c.Request.Context(), actor.ID, c.Param("invoiceId"), in)
+		data, err := tax.UpdateEFakturStatus(c.Request.Context(), actor.ID, c.Param("invoiceId"), in, ownBranches(actor))
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -622,6 +625,7 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 		if !requireBranchAccessIfSet(c, actor, in.BranchID) {
 			return
 		}
+		in.AllowedBranchIDs = ownBranches(actor)
 		res, err := tax.ExportCoretaxXML(c.Request.Context(), actor.ID, in)
 		if err != nil {
 			writeErr(c, err)
@@ -641,7 +645,7 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 		if !requireBranchAccessIfSet(c, actor, branchID) {
 			return
 		}
-		data, err := tax.GetPPNSummary(c.Request.Context(), c.Query("period"), branchID)
+		data, err := tax.GetPPNSummary(c.Request.Context(), c.Query("period"), branchID, ownBranches(actor))
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -724,7 +728,7 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 		if !requireBranchAccessIfSet(c, actor, branchID) {
 			return
 		}
-		data, err := tax.ListUnificationSlips(c.Request.Context(), c.Query("period"), branchID)
+		data, err := tax.ListUnificationSlips(c.Request.Context(), c.Query("period"), branchID, ownBranches(actor))
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -740,7 +744,7 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 		if !requireBranchAccessIfSet(c, actor, branchID) {
 			return
 		}
-		csvOut, err := tax.ExportUnificationCSV(c.Request.Context(), c.Query("period"), branchID)
+		csvOut, err := tax.ExportUnificationCSV(c.Request.Context(), c.Query("period"), branchID, ownBranches(actor))
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -974,7 +978,7 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
 			return
 		}
-		data, err := col.UpdateAssignment(c.Request.Context(), currentActor(c).ID, c.Param("id"), in)
+		data, err := col.UpdateAssignment(c.Request.Context(), currentActor(c), c.Param("id"), in)
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -1023,10 +1027,20 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 
 	// --- 21.11 Komentar & Aktivitas Dokumen (DOC-04) ---
 	prot.GET("/comments", func(c *gin.Context) {
+		actor := currentActor(c)
+		if _, err := platform.AuthorizeEntity(c.Request.Context(), s.pool, actor, c.Query("entity"), c.Query("entityId"), false); err != nil {
+			writeErr(c, err)
+			return
+		}
 		data, err := col.ListTimeline(c.Request.Context(), c.Query("entity"), c.Query("entityId"))
 		if err != nil {
 			writeErr(c, err)
 			return
+		}
+		if !actor.HasPermission("audit_log:view") {
+			for i := range data {
+				data[i].Before, data[i].After = nil, nil
+			}
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
@@ -1037,8 +1051,18 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
 			return
 		}
-		if !requireBranchAccessIfSet(c, actor, in.BranchID) {
+		access, err := platform.AuthorizeEntity(c.Request.Context(), s.pool, actor, in.Entity, in.EntityID, false)
+		if err != nil {
+			writeErr(c, err)
 			return
+		}
+		// The comment inherits the record's branch.
+		if in.BranchID != "" && !slices.Contains(access.BranchIDs, in.BranchID) {
+			writeErr(c, shared.BadRequest("branchId tidak sesuai dengan cabang data."))
+			return
+		}
+		if in.BranchID == "" && len(access.BranchIDs) > 0 {
+			in.BranchID = access.BranchIDs[0]
 		}
 		data, err := col.CreateComment(c.Request.Context(), actor.ID, in)
 		if err != nil {
@@ -1050,7 +1074,7 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 
 	// --- 21.12 Cari Entri Terkait (RPT-05) & Tampilan Tersimpan (RPT-06) ---
 	prot.GET("/search/related-entries", func(c *gin.Context) {
-		data, err := col.SearchRelatedEntries(c.Request.Context(), currentActor(c).BranchIDs, c.Query("q"))
+		data, err := col.SearchRelatedEntries(c.Request.Context(), currentActor(c), c.Query("q"))
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -1112,4 +1136,9 @@ func (s *Server) registerF4Routes(prot *gin.RouterGroup) {
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
+}
+
+// ownBranches is never nil: an actor without branches matches no rows.
+func ownBranches(actor *auth.Actor) []string {
+	return append([]string{}, actor.BranchIDs...)
 }
