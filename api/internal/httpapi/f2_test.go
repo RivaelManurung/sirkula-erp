@@ -813,15 +813,12 @@ func TestPhaseF2_AdditionalFlows(t *testing.T) {
 			t.Fatalf("bill hold: %+v", held)
 		}
 		// Tagihan ditahan tidak dapat dialokasikan.
-		pay := f2PostCreated(t, env, "/api/payments", map[string]any{
+		f2Expect(t, env, http.MethodPost, "/api/payments", map[string]any{
 			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
 			"kind": "payment", "bankAccountId": "bank-JKT-bank", "amount": "100000",
 			"allocations": []map[string]any{{"billId": f2Field(t, bill, "id"), "amount": "100000"}},
-		}, finance)
-		if f2Field(t, pay, "status") == "" {
-			t.Fatalf("payment draft: %+v", pay)
-		}
-		// Lepas tahan lalu posting tagihan sudah terposting; debit note mengurangi utang.
+		}, finance, http.StatusConflict)
+		// Debit note mengurangi utang tagihan.
 		dn := f2PostCreated(t, env, "/api/debit-notes", map[string]any{
 			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
 			"billId": f2Field(t, bill, "id"), "direction": "debit", "reason": "koreksi harga",
@@ -898,5 +895,24 @@ func TestPhaseF2_AdditionalFlows(t *testing.T) {
 			t.Fatalf("approval rule update: %+v", updated)
 		}
 		_ = akuntan
+	})
+
+	t.Run("PUR08_ServiceBill_Withholding", func(t *testing.T) {
+		wt := f2PostCreated(t, env, "/api/withholding-types", map[string]any{
+			"code": "PPh23-SVC", "name": "PPh 23 Jasa", "ratePercent": "2", "accountId": "acc-2-1310", "effectiveFrom": "2026-01-01",
+		}, akuntan)
+		bill := f2PostCreated(t, env, "/api/vendor-bills", map[string]any{
+			"branchId": "branch-jkt", "docDate": "2026-12-15", "postingDate": "2026-12-15", "vendorId": vendor,
+			"vendorBillNo": "VB-SVC-01", "paymentTermId": "term-net30", "withholdingTypeId": f2Field(t, wt, "id"),
+			"lines": []map[string]any{{"description": "Jasa konsultasi", "qty": "1", "unitPrice": "1000000", "accountId": "acc-5-9000"}},
+		}, finance)
+		if f2Field(t, bill, "matchStatus") != "tidak_berlaku" || f2Field(t, bill, "withholdingAmount") != "20000.00" || f2Field(t, bill, "amountPayable") != "980000.00" {
+			t.Fatalf("service bill with PPh: %+v", bill)
+		}
+		bill = f2DocPost(t, env, "/api/vendor-bills", bill, finance, "vb-svc-01")
+		if f2Field(t, bill, "status") != "posted" || f2Field(t, bill, "outstandingAmount") != "980000.00" {
+			t.Fatalf("service bill posted: %+v", bill)
+		}
+		f2InvariantsOK(t, env, admin)
 	})
 }

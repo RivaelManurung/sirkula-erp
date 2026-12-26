@@ -228,7 +228,7 @@ func saveDebitNoteLinesTx(ctx context.Context, tx pgx.Tx, noteID, docDate string
 		if _, err := tx.Exec(ctx, `INSERT INTO debit_note_line (id, debit_note_id, line_no, description, item_id, qty, unit_price,
 			tax_code_id, tax_rate_id, tax_treatment, price_inclusive, tax_rate_percent, dpp_numerator, dpp_denominator, tax_base, tax_amount, line_net, line_total)
 			VALUES ($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10,$11,$12::numeric,$13,$14,$15::numeric,$16::numeric,$17::numeric,$18::numeric)`,
-			shared.NewID("dnl"), noteID, lineNo, desc, itemID, qty.String(), price.String(), snap.TaxCodeID, rateID, treatment,
+			shared.NewID("dnl"), noteID, lineNo, desc, itemID, qty.String(), price.String(), strPtr(snap.TaxCodeID), rateID, treatment,
 			snap.PriceInclusive, snap.RatePercent.String(), snap.DPPNum, snap.DPPDen,
 			shared.FormatMoney(la.TaxBase), shared.FormatMoney(la.Tax), shared.FormatMoney(la.Net), shared.FormatMoney(la.Total)); err != nil {
 			return subtotal, taxTotal, grand, shared.Internal("Gagal menyimpan baris nota koreksi.", err)

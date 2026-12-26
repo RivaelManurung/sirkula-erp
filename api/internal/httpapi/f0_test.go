@@ -51,7 +51,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 	t.Cleanup(func() { _ = os.RemoveAll(backupDir) })
 
 	const (
-		port       = uint32(54339)
+		port       = uint32(54344)
 		dbName     = "sirkula_test"
 		pgUser     = "postgres"
 		pgPass     = "test-pg-pass-123456"
