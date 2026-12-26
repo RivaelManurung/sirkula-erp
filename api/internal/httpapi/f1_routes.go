@@ -691,12 +691,18 @@ func (s *Server) handleAddTaxRate(c *gin.Context) {
 }
 
 func (s *Server) handleCalculateTax(c *gin.Context) {
-	var in master.CalculateTaxInput
-	if err := c.ShouldBindJSON(&in); err != nil {
+	var body struct {
+		master.CalculateTaxInput
+		ReferenceDate string `json:"referenceDate"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
 		writeErr(c, shared.BadRequest("Format JSON tidak valid."))
 		return
 	}
-	data, err := s.master.CalculateTax(c.Request.Context(), currentActor(c), in)
+	if strings.TrimSpace(body.Date) == "" {
+		body.Date = body.ReferenceDate
+	}
+	data, err := s.master.CalculateTax(c.Request.Context(), currentActor(c), body.CalculateTaxInput)
 	if err != nil {
 		writeErr(c, err)
 		return
