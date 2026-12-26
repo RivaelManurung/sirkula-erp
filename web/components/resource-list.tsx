@@ -27,6 +27,7 @@ export type Edit = {
   extra?: Record<string, unknown>;
   idempotent?: boolean;
   versioned?: boolean;
+  fullHref?: string;
   mapValues?: (values: Record<string, unknown>) => Record<string, unknown>;
 };
 type Action = { label: string; href: string; newTab?: boolean } | { label: string; edit: () => Edit | Promise<Edit> };
@@ -48,6 +49,7 @@ export type ListConfig = {
   actions?: (row: Row) => Action[];
   headerAction?: (filters: URLSearchParams) => ReactNode;
   toolbar?: ReactNode;
+  renderRows?: (rows: Row[], open: (row: Row) => void) => ReactNode;
 };
 
 export function str(row: Row, key: string) {
@@ -75,7 +77,22 @@ function readData(result: unknown, single?: boolean): { rows: Row[]; total?: num
   throw new Error("Format data yang diterima tidak sesuai.");
 }
 
-const pageSizes = [20, 50, 100];
+const pageSizes = [20, 100, 200];
+
+function downloadCsv(title: string, columns: { key: string; label: string }[], rows: Row[]) {
+  // Awalan kutip mencegah isi sel dibaca sebagai rumus oleh aplikasi lembar kerja.
+  const cell = (value: unknown) => {
+    const raw = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? "");
+    const safe = /^[=+\-@\t\r]/.test(raw) && !/^-?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replaceAll('"', '""')}"`;
+  };
+  const lines = [columns.map((column) => cell(column.label)), ...rows.map((row) => columns.map((column) => cell(row[column.key])))];
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(["\ufeff" + lines.map((line) => line.join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  link.download = `${title}.csv`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
 const collator = new Intl.Collator("id", { numeric: true, sensitivity: "base" });
 
 export function ResourceList({ screen, config }: { screen: Screen; config: ListConfig }) {
@@ -88,6 +105,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const rawOffset = params.get("offset") ?? "";
   const pageSize = pageSizes.find((size) => String(size) === params.get("per")) ?? pageSizes[0];
   const user = useSession();
+  const [picked, setPicked] = useState<string[]>([]);
   const offset = /^\d{1,8}$/.test(rawOffset) ? Math.floor(parseInt(rawOffset, 10) / pageSize) * pageSize : 0;
   const query = new URLSearchParams();
   if (config.paged) {
@@ -258,7 +276,10 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
     {!current ? <EmptyState icon={screen.icon} title="Memuat data…" />
       : current.error ? <EmptyState icon={CircleAlert} title={denied ? "Akses ditolak" : "Data gagal dimuat"}
         description={current.error.message} action={!denied && <button className="button" onClick={refresh}>Coba lagi</button>} />
+      : rows.length && config.renderRows ? config.renderRows(rows, (row) => void openDetail(row))
       : rows.length ? <DataTable rows={rows} columns={columns} title={screen.title} compact={compact}
+        selectable selectedIds={picked} onSelectionChange={setPicked}
+        bulkActions={<button type="button" className="button" onClick={() => downloadCsv(screen.title, config.columns, rows.filter((row) => picked.includes(row.id)))}>Unduh CSV</button>}
         total={config.paged ? current.total : undefined} offset={config.paged ? offset : undefined} pageSize={config.paged ? pageSize : undefined}
         onPage={config.paged ? (next) => update({ offset: next ? String(next) : "" }, false) : undefined}
         onPageSizeChange={config.paged ? (size) => update({ per: String(size), offset: "" }, false) : undefined} />
@@ -286,7 +307,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
           : <button key={action.label} className="button" onClick={() => void openEdit(action.edit)}>{action.label}</button>)}
       </footer>}
     </dialog>}
-    {edit && <DocumentForm title={edit.title} description={edit.description} fields={edit.fields} submitLabel={edit.label}
+    {edit && <DocumentForm fullHref={edit.fullHref} title={edit.title} description={edit.description} fields={edit.fields} submitLabel={edit.label}
       onClose={() => setEdit(undefined)} onReload={edit.versioned ? () => {
         setEdit(undefined);
         if (detail) void openDetail(detail);

@@ -25,6 +25,16 @@ export const documents: Screen = {
   feature: "ADM-07", icon: FileStack, permissions: ["documents:view"],
 };
 
+export const assignmentsScreen: Screen = {
+  path: "/assignments", title: "Tugas Saya", description: "Daftar penugasan dokumen dengan tenggat.",
+  feature: "ADM-28", icon: ClipboardCheck,
+};
+
+export const relatedEntriesScreen: Screen = {
+  path: "/related-entries", title: "Cari Entri Terkait", description: "Lacak nomor dokumen atau lot ke jurnal dan mutasi stok.",
+  feature: "RPT-05", icon: ScrollText,
+};
+
 export const inventoryScreens: Screen[] = [
   { path: "/persediaan/barang", title: "Barang & Jasa", description: "Master barang, jasa, satuan, pelacakan batch/seri, dan barcode.", feature: "MD-03–05", icon: Package, permissions: ["items:view"] },
   { path: "/persediaan/stok", title: "Saldo Stok", description: "Pantau stok tersedia per barang dan gudang.", feature: "INV-01", icon: Boxes, permissions: ["inventory:view"] },
@@ -38,6 +48,7 @@ export const inventoryScreens: Screen[] = [
   { path: "/persediaan/laporan-stok", title: "Laporan Stok & Nilai", description: "Laporan saldo dan valuasi stok per tanggal.", feature: "RPT-04", icon: Scale, permissions: ["inventory:view"] },
   { path: "/persediaan/satuan", title: "Satuan", description: "Master satuan ukur (UOM).", feature: "MD-04", icon: Ruler, permissions: ["items:view"] },
   { path: "/persediaan/kategori", title: "Kategori Barang", description: "Pengelompokan barang dan jasa.", feature: "MD-03", icon: Tags, permissions: ["items:view"] },
+  { path: "/inventory/min-stock", title: "Stok Minimum", description: "Daftar barang di bawah batas stok minimum.", feature: "INV-08", icon: Boxes, permissions: ["inventory:view"] },
 ];
 
 export const salesScreens: Screen[] = [
@@ -105,10 +116,23 @@ export const financeScreens: Screen[] = [
   { path: "/keuangan/transfer-kas", title: "Transfer Kas/Bank", description: "Transfer antar rekening kas dan bank.", feature: "FIN-05", icon: ArrowLeftRight, permissions: ["invoices_payments:view"] },
   { path: "/keuangan/transaksi-kas", title: "Transaksi Kas/Bank", description: "Penerimaan dan pengeluaran kas atau bank.", feature: "FIN-05", icon: Wallet, permissions: ["invoices_payments:view"] },
   { path: "/keuangan/jenis-pph", title: "Jenis Potongan PPh", description: "Tarif potongan PPh bertanggal berlaku.", feature: "TAX-03", icon: Percent, permissions: ["tax:view", "accounting:view", "invoices_payments:view"] },
+  { path: "/finance/petty-cash", title: "Dana Kas Kecil", description: "Kelola dana tetap kas kecil per cabang.", feature: "FIN-09", icon: Wallet, permissions: ["invoices_payments:view"] },
+  { path: "/finance/expense-claims", title: "Beban & Kas Kecil", description: "Beban, pengisian kembali, hitung fisik, dan reimbursement.", feature: "FIN-09", icon: ReceiptText, permissions: ["invoices_payments:view"] },
+  { path: "/finance/bank-reconciliation", title: "Rekonsiliasi Bank", description: "Impor CSV anti-dobel dan pencocokan mutasi bank.", feature: "FIN-10", icon: Landmark, permissions: ["invoices_payments:view"] },
+  { path: "/finance/payment-batches", title: "Batch Pembayaran", description: "Usulan batch pembayaran pemasok menjadi draft.", feature: "FIN-26", icon: FileStack, permissions: ["invoices_payments:view"] },
+  { path: "/finance/balance-sheet", title: "Neraca", description: "Laporan posisi keuangan per periode dan cabang.", feature: "FIN-11", icon: Scale, permissions: ["financial_reports:view", "accounting:view"] },
+  { path: "/finance/income-statement", title: "Laba Rugi", description: "Laporan laba rugi per periode dan cabang.", feature: "FIN-11", icon: FileSpreadsheet, permissions: ["financial_reports:view", "accounting:view"] },
+  { path: "/finance/cash-flow", title: "Arus Kas", description: "Laporan arus kas berdasarkan kategori akun.", feature: "FIN-12", icon: ArrowLeftRight, permissions: ["financial_reports:view", "accounting:view"] },
+  { path: "/finance/closing", title: "Tutup Periode & Tahun", description: "Checklist tutup periode, kunci, dan jurnal penutup tahun.", feature: "FIN-13", icon: ShieldCheck, permissions: ["accounting:view"] },
 ];
 
 export const taxScreens: Screen[] = [
   { path: "/pajak/kode", title: "Kode Pajak", description: "Tarif bertanggal efektif, faktor DPP, dan kalkulator pajak.", feature: "MD-10, TAX-01", icon: Percent, permissions: ["tax:view", "accounting:view"] },
+  { path: "/tax/efaktur", title: "e-Faktur & Coretax", description: "Status e-Faktur keluaran dan ekspor XML Coretax.", feature: "TAX-05, 06", icon: FileSpreadsheet, permissions: ["tax:view", "invoices_payments:view"] },
+  { path: "/tax/ppn-summary", title: "Rekap PPN Masa", description: "Rekap PPN keluaran/masukan, kunci masa, dan pencocokan.", feature: "TAX-07, 13", icon: Scale, permissions: ["tax:view", "accounting:view"] },
+  { path: "/tax/unification", title: "Bukti Potong Unifikasi", description: "Rekap dan ekspor CSV bukti potong PPh unifikasi.", feature: "TAX-08", icon: Percent, permissions: ["tax:view"] },
+  { path: "/tax/calendar", title: "Kalender Pajak", description: "Jatuh tempo setor/lapor dan hari libur nasional.", feature: "TAX-09", icon: CalendarRange, permissions: ["tax:view", "accounting:view"] },
+  { path: "/tax/stamp-duty", title: "Bea Meterai", description: "Cek ambang bea meterai dokumen dari konfigurasi.", feature: "TAX-10", icon: ReceiptText, permissions: ["tax:view", "invoices_payments:view", "sales_orders:view"] },
 ];
 
 export const settings: Screen[] = [
@@ -122,10 +146,11 @@ export const settings: Screen[] = [
   { path: "/pengaturan/sistem-aplikasi", title: "Pengaturan Sistem", description: "Zona waktu, format, sesi, aturan sandi, dan batas unggahan.", feature: "ADM-24", icon: Settings2, permissions: ["admin_settings:view"] },
   { path: "/pengaturan/audit", title: "Audit", description: "Telusuri aktivitas dan perubahan data.", feature: "ADM-04", icon: ClipboardList, permissions: ["audit_log:view"] },
   { path: "/pengaturan/sistem", title: "Sistem", description: "Pantau layanan, pekerjaan latar belakang, dan cadangan.", feature: "ADM-09–10, 13", icon: ShieldCheck, permissions: ["admin_settings:view", "audit_log:view"] },
+  { path: "/settings/staging", title: "Staging & Kesiapan", description: "Status staging, cadangan, checklist uji, dan panduan bersih data uji.", feature: "ADM-27", icon: ShieldCheck, permissions: ["admin_settings:view"] },
 ];
 
 export const modules = [
-  { title: "Ruang kerja", icon: House, screens: [home, documents] },
+  { title: "Ruang kerja", icon: House, screens: [home, documents, assignmentsScreen, relatedEntriesScreen] },
   { title: "Penjualan", icon: ShoppingBag, screens: salesScreens },
   { title: "Persediaan", icon: Boxes, screens: inventoryScreens },
   { title: "Pembelian", icon: Package, screens: purchasingScreens },

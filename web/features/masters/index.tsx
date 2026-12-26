@@ -11,6 +11,7 @@ import { useSession } from "@/components/session";
 import { PageHeader } from "@/components/page-header";
 import { Status } from "@/components/table";
 import { DateInput } from "@/components/date-input";
+import { WarehouseTree } from "@/features/masters/warehouse-tree";
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path)!;
@@ -296,6 +297,7 @@ export function WarehousesScreen() {
   const types = { regular: "Biasa", transit: "Transit", quarantine: "Karantina" };
   return <ResourceList screen={screen} config={{
     endpoint: "/warehouses", item: "Gudang",
+    renderRows: (rows, open) => <WarehouseTree rows={rows} onOpen={open} />,
     columns: [
       ...pairs({ code: "Kode", name: "Nama", branchName: "Cabang" }),
       { key: "type", label: "Tipe", render: (r: Row) => types[str(r, "type") as keyof typeof types] ?? str(r, "type") },
@@ -397,15 +399,12 @@ export function ItemsScreen() {
   const itemTypes = { stock: "Stok", service: "Jasa" };
   return <ResourceList screen={screen} config={{
     endpoint: "/items", item: "Barang", paged: true,
-    detailEndpoint: (row) => idPath("/items", row),
+    detailHref: (row) => `/persediaan/barang/${row.id}`,
     columns: [
       ...pairs({ sku: "SKU", name: "Nama" }),
       { key: "itemType", label: "Tipe", render: (r: Row) => itemTypes[str(r, "itemType") as keyof typeof itemTypes] ?? str(r, "itemType") },
       { key: "tracking", label: "Pelacakan", render: (r: Row) => [r.hasBatch ? "Batch" : "", r.hasSerial ? "Seri" : "", r.hasExpiry ? "ED" : ""].filter(Boolean).join(", ") || "—" },
       statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"]),
-    ],
-    details: [
-      ...pairs({ sku: "SKU", name: "Nama", itemType: "Tipe", brand: "Merek", manufacturer: "Pabrikan", partNumber: "Part number", weight: "Berat", shelfLifeDays: "Umur simpan (hari)", leadTimeDays: "Lead time (hari)", warrantyDays: "Garansi (hari)", taxCategory: "Kategori pajak", uoms: "Konversi satuan", barcodes: "Barcode" }),
     ],
     filters: [
       q("Cari SKU atau nama"),
@@ -420,45 +419,20 @@ export function ItemsScreen() {
       const uomOptions = options(uomsRes.data ?? []);
       const catOptions = options(catRes.data ?? []);
       return {
-        title: "Tambah barang / jasa", path: "/items",
+        title: "Tambah barang / jasa", path: "/items", fullHref: "/persediaan/barang/new",
         fields: [
           field("sku", "SKU", { required: true }),
           field("name", "Nama", { required: true }),
           field("itemType", "Tipe", { kind: "select", required: true, options: choices(itemTypes), value: "stock" }),
           field("categoryId", "Kategori", { kind: "select", options: catOptions }),
           field("baseUomId", "Satuan dasar", { kind: "select", required: true, options: uomOptions }),
-          field("purchaseUomId", "Satuan beli default", { kind: "select", options: uomOptions }),
-          field("salesUomId", "Satuan jual default", { kind: "select", options: uomOptions }),
           field("hasBatch", "Lacak batch", { kind: "check" }),
           field("hasExpiry", "Lacak kedaluwarsa (wajib batch)", { kind: "check" }),
           field("hasSerial", "Lacak nomor seri (satuan bulat)", { kind: "check" }),
-          field("brand", "Merek"),
-          field("taxCategory", "Kategori pajak"),
           field("active", "Aktif", { kind: "check", value: true }),
         ],
       };
     } : undefined,
-    actions: (row) => canEdit ? [
-      {
-        label: "Tambah barcode",
-        edit: () => ({
-          title: `Tambah barcode — ${str(row, "sku")}`,
-          path: `${idPath("/items", row)}/barcodes`,
-          fields: [field("code", "Kode barcode", { required: true })],
-        }),
-      },
-      {
-        label: "Ubah",
-        edit: () => ({
-          title: "Ubah barang", path: idPath("/items", row), method: "PUT",
-          fields: withValues([
-            field("name", "Nama", { required: true }),
-            field("brand", "Merek"),
-            field("active", "Aktif", { kind: "check" }),
-          ], row),
-        }),
-      },
-    ] : [],
   }} />;
 }
 

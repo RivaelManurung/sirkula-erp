@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { ResourceList, type ListConfig, type Pair, str } from "@/components/resource-list";
 import { PageHeader } from "@/components/page-header";
-import { DataTable, EmptyState, Status } from "@/components/table";
+import { DataTable, EmptyState } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
@@ -15,6 +15,11 @@ import { statusColumn } from "@/lib/screen-fields";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { value: string; label: string };
+
+const txt = (r: Rec, k: string, fallback = "—") => {
+  const v = r[k];
+  return v == null || v === "" ? fallback : String(v);
+};
 
 const money = (key: string, label: string): Pair => ({
   key, label, numeric: true, render: (r) => formatDecimal(str(r, key) || "0"),
@@ -114,7 +119,6 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
   const [creating, setCreating] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Rec | null>(null);
 
-  // State form buat klaim baru
   const [kind, setKind] = useState("expense");
   const [branchId, setBranchId] = useState("");
   const [fundId, setFundId] = useState("");
@@ -200,11 +204,13 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
   const canCancel = has(user, "invoices_payments:cancel");
 
   return <>
-    <PageHeader title={screen.title} actions={canCreate && (
-      <button type="button" className="button primary" onClick={() => setCreating((v) => !v)}>
-        <Plus /> {creating ? "Tutup form" : "Buat klaim"}
-      </button>
-    )} />
+    <PageHeader title={screen.title}>
+      {canCreate && (
+        <button type="button" className="button primary" onClick={() => setCreating((v) => !v)}>
+          <Plus /> {creating ? "Tutup form" : "Buat klaim"}
+        </button>
+      )}
+    </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
 
@@ -288,12 +294,12 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada klaim beban" description="Buat klaim beban, pengisian kas kecil, hitung fisik, atau reimbursement." />
         : <DataTable rows={rows} title="Daftar beban, kas kecil & reimbursement" columns={[
-          { key: "number", label: "Nomor", render: (r) => str(r, "number") || "Draft" },
-          { key: "kind", label: "Jenis", render: (r) => expenseKindLabels[str(r, "kind")] ?? str(r, "kind") },
-          { key: "postingDate", label: "Tanggal" },
-          { key: "branchName", label: "Cabang" },
+          { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Draft") },
+          { key: "kind", label: "Jenis", render: (r) => expenseKindLabels[txt(r, "kind", "")] ?? txt(r, "kind") },
+          { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
+          { key: "branchName", label: "Cabang", render: (r) => txt(r, "branchName") },
           { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(str(r, "totalAmount") || str(r, "countedAmount") || "0") },
-          claimStatus,
+          { key: "status", label: "Status", render: (r) => claimStatus.render ? claimStatus.render(r) : txt(r, "status") },
           { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
             {r.status === "draft" && canCreate && <button type="button" className="button" onClick={() => void runAction(r, "submit")}>Ajukan</button>}
             {(r.status === "draft" || r.status === "approved") && canPost && <button type="button" className="button primary" onClick={() => void runAction(r, "post")}>Posting</button>}
@@ -305,13 +311,19 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
       <DocumentForm
         title="Batalkan klaim"
         description="Pembatalan akan membalik jurnal terkait."
-        path={`/expense-claims/${encodeURIComponent(cancelTarget.id)}/cancel`}
-        method="POST"
-        label="Batalkan klaim"
+        submitLabel="Batalkan klaim"
         fields={[{ name: "reason", label: "Alasan pembatalan", kind: "textarea", required: true }]}
-        mapValues={(v) => ({ version: cancelTarget.version ?? 1, reason: v.reason })}
         onClose={() => setCancelTarget(null)}
-        onSaved={() => { setCancelTarget(null); setNotice("Klaim dibatalkan."); setRevision((x) => x + 1); }}
+        onSave={async (v) => {
+          await api(`/expense-claims/${encodeURIComponent(cancelTarget.id)}/cancel`, {
+            method: "POST",
+            headers: { "Idempotency-Key": makeIdempotencyKey(`exp-cancel-${cancelTarget.id}`) },
+            body: JSON.stringify({ version: cancelTarget.version ?? 1, reason: v.reason }),
+          });
+          setCancelTarget(null);
+          setNotice("Klaim dibatalkan.");
+          setRevision((x) => x + 1);
+        }}
       />
     )}
   </>;

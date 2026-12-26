@@ -62,12 +62,37 @@ import {
   StockReservationsScreen,
   TaxWithholdingSlipsScreen,
 } from "@/features/sales";
+import {
+  BalanceSheetScreen,
+  BankReconciliationScreen,
+  CashFlowScreen,
+  ClosingScreen,
+  ExpenseClaimsScreen,
+  IncomeStatementScreen,
+  PaymentBatchesScreen,
+  PettyCashFundsScreen,
+} from "@/features/finance-f4";
+import {
+  EFakturScreen,
+  PPNSummaryScreen,
+  StampDutyScreen,
+  TaxCalendarScreen,
+  UnificationTaxScreen,
+} from "@/features/tax-f4";
+import {
+  AssignmentsScreen,
+  MinStockScreen,
+  RelatedEntriesScreen,
+  StagingStatusScreen,
+} from "@/features/ops-f4";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
 
 const content = {
   "/dokumen": DocumentsScreen,
+  "/assignments": () => <AssignmentsScreen path="/assignments" />,
+  "/related-entries": () => <RelatedEntriesScreen path="/related-entries" />,
   "/sales/quotations": () => <SalesListScreen path="/sales/quotations" />,
   "/sales/orders": () => <SalesListScreen path="/sales/orders" />,
   "/sales/deliveries": () => <SalesListScreen path="/sales/deliveries" />,
@@ -98,6 +123,7 @@ const content = {
   "/persediaan/laporan-stok": StockValuationReportScreen,
   "/persediaan/satuan": UomsScreen,
   "/persediaan/kategori": ItemCategoriesScreen,
+  "/inventory/min-stock": () => <MinStockScreen path="/inventory/min-stock" />,
   "/pembelian/permintaan": () => <PurchaseListScreen path="/pembelian/permintaan" />,
   "/pembelian/pesanan": () => <PurchaseListScreen path="/pembelian/pesanan" />,
   "/pembelian/penerimaan": () => <PurchaseListScreen path="/pembelian/penerimaan" />,
@@ -115,6 +141,14 @@ const content = {
   "/keuangan/transfer-kas": () => <PurchaseListScreen path="/keuangan/transfer-kas" />,
   "/keuangan/transaksi-kas": () => <PurchaseListScreen path="/keuangan/transaksi-kas" />,
   "/keuangan/jenis-pph": () => <WithholdingTypesScreen path="/keuangan/jenis-pph" />,
+  "/finance/petty-cash": () => <PettyCashFundsScreen path="/finance/petty-cash" />,
+  "/finance/expense-claims": () => <ExpenseClaimsScreen path="/finance/expense-claims" />,
+  "/finance/bank-reconciliation": () => <BankReconciliationScreen path="/finance/bank-reconciliation" />,
+  "/finance/payment-batches": () => <PaymentBatchesScreen path="/finance/payment-batches" />,
+  "/finance/balance-sheet": () => <BalanceSheetScreen path="/finance/balance-sheet" />,
+  "/finance/income-statement": () => <IncomeStatementScreen path="/finance/income-statement" />,
+  "/finance/cash-flow": () => <CashFlowScreen path="/finance/cash-flow" />,
+  "/finance/closing": () => <ClosingScreen path="/finance/closing" />,
   "/kontak/daftar": PartiesScreen,
   "/kontak/termin": PaymentTermsScreen,
   "/kontak/grup": PartyGroupsScreen,
@@ -131,6 +165,11 @@ const content = {
   "/keuangan/dimensi": DimensionsScreen,
   "/keuangan/pemetaan-akun": AccountMappingsScreen,
   "/pajak/kode": TaxCodesScreen,
+  "/tax/efaktur": () => <EFakturScreen path="/tax/efaktur" />,
+  "/tax/ppn-summary": () => <PPNSummaryScreen path="/tax/ppn-summary" />,
+  "/tax/unification": () => <UnificationTaxScreen path="/tax/unification" />,
+  "/tax/calendar": () => <TaxCalendarScreen path="/tax/calendar" />,
+  "/tax/stamp-duty": () => <StampDutyScreen path="/tax/stamp-duty" />,
   "/pengaturan/perusahaan": CompanyScreen,
   "/pengaturan/cabang": BranchesScreen,
   "/pengaturan/pengguna": UsersScreen,
@@ -141,6 +180,7 @@ const content = {
   "/pengaturan/sistem-aplikasi": AppSettingsScreen,
   "/pengaturan/audit": AuditScreen,
   "/pengaturan/sistem": SystemScreen,
+  "/settings/staging": () => <StagingStatusScreen path="/settings/staging" />,
 };
 
 export function WorkScreen({ path }: { path: keyof typeof content }) {

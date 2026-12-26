@@ -194,10 +194,20 @@ export function BankAccountsScreen({ path }: { path: string }) {
 const docTypeNames: Record<string, string> = {
   purchase_request: "Permintaan pembelian", purchase_order: "Pesanan pembelian", goods_receipt: "Penerimaan barang",
   vendor_bill: "Tagihan pemasok", vendor_bill_match: "Selisih tagihan", purchase_return: "Retur pembelian",
-  debit_note: "Nota koreksi", payment: "Pembayaran", cash_transfer: "Transfer kas", cash_transaction: "Transaksi kas",
-  transfer_request: "Permintaan transfer", party_bank_account: "Rekening bank pemasok",
+  debit_note: "Nota koreksi", payment: "Pembayaran", payment_batch: "Batch pembayaran", expense_claim: "Klaim beban/kas kecil",
+  cash_transfer: "Transfer kas", cash_transaction: "Transaksi kas", transfer_request: "Permintaan transfer",
+  sales_order: "Pesanan penjualan", stock_disposal: "Pemusnahan stok", stock_count: "Stok opname",
+  ar_ap_offset: "Kompensasi/selisih kecil", party_bank_account: "Rekening bank pemasok",
 };
-const docTypeOptions = ["purchase_request", "purchase_order", "goods_receipt", "vendor_bill", "vendor_bill_match", "purchase_return", "debit_note", "payment", "cash_transfer", "cash_transaction", "transfer_request", "party_bank_account"].map((v) => ({ value: v, label: docTypeNames[v] ?? v }));
+const docTypeOptions = Object.keys(docTypeNames).map((v) => ({ value: v, label: docTypeNames[v] ?? v }));
+const triggerKindOptions = [
+  { value: "amount", label: "Nominal dokumen" },
+  { value: "discount_percent", label: "Persen diskon" },
+  { value: "credit_limit", label: "Limit kredit" },
+  { value: "match_variance", label: "Selisih 3-way match" },
+  { value: "stock_count_variance", label: "Selisih stok opname" },
+  { value: "manual", label: "Manual" },
+];
 
 export function ApprovalRulesScreen({ path }: { path: string }) {
   const screen = findScreen(path);
@@ -218,7 +228,9 @@ export function ApprovalRulesScreen({ path }: { path: string }) {
     endpoint: "/approval-rules", item: "aturan persetujuan",
     columns: [
       { key: "docType", label: "Jenis dokumen", render: (r) => docTypeNames[str(r, "docType")] ?? str(r, "docType") },
-      { key: "minAmount", label: "Ambang minimum", numeric: true, render: (r) => formatDecimal(str(r, "minAmount") || "0") },
+      { key: "level", label: "Level", numeric: true, render: (r) => String(r.level ?? 1) },
+      { key: "triggerKind", label: "Pemicu", render: (r) => triggerKindOptions.find((t) => t.value === r.triggerKind)?.label ?? (str(r, "triggerKind") || "Nominal dokumen") },
+      { key: "minAmount", label: "Ambang minimum", numeric: true, render: (r) => formatDecimal(str(r, "thresholdValue") || str(r, "minAmount") || "0") },
       { key: "roleName", label: "Peran penyetuju" },
       { key: "branchId", label: "Cabang", render: (r) => str(r, "branchId") || "Semua" },
       { key: "active", label: "Aktif", render: (r) => r.active ? "Ya" : "Tidak" },
@@ -227,12 +239,22 @@ export function ApprovalRulesScreen({ path }: { path: string }) {
       title: "Aturan persetujuan baru", path: "/approval-rules", method: "POST", label: "Simpan",
       fields: [
         { name: "docType", label: "Jenis dokumen", kind: "select", required: true, options: docTypeOptions },
+        { name: "level", label: "Level berjenjang (1, 2, ...)", value: "1", required: true },
+        { name: "triggerKind", label: "Pemicu kondisi", kind: "select", options: triggerKindOptions, value: "amount" },
         { name: "minAmount", label: "Ambang minimum", kind: "decimal", required: true },
+        { name: "thresholdValue", label: "Nilai ambang khusus (opsional)", kind: "decimal" },
         { name: "roleId", label: "Peran penyetuju", kind: "select", required: true, options: roles },
         { name: "branchId", label: "Cabang (kosong = semua)", kind: "select", options: branches },
         { name: "active", label: "Aktif", kind: "check", value: true },
       ],
-      mapValues: (v) => ({ ...v, branchId: v.branchId || "", active: v.active !== false }),
+      mapValues: (v) => ({
+        ...v,
+        level: Math.max(1, parseInt(String(v.level ?? "1"), 10) || 1),
+        triggerKind: v.triggerKind || "amount",
+        thresholdValue: v.thresholdValue || undefined,
+        branchId: v.branchId || "",
+        active: v.active !== false,
+      }),
     }),
     actions: (row) => [{
       label: "Ubah",
@@ -240,12 +262,22 @@ export function ApprovalRulesScreen({ path }: { path: string }) {
         title: "Ubah aturan persetujuan", path: `/approval-rules/${encodeURIComponent(row.id)}`, method: "PUT", label: "Simpan",
         fields: [
           { name: "docType", label: "Jenis dokumen", kind: "select", required: true, options: docTypeOptions, value: str(row, "docType") },
+          { name: "level", label: "Level berjenjang (1, 2, ...)", value: String(row.level ?? 1), required: true },
+          { name: "triggerKind", label: "Pemicu kondisi", kind: "select", options: triggerKindOptions, value: str(row, "triggerKind") || "amount" },
           { name: "minAmount", label: "Ambang minimum", kind: "decimal", required: true, value: str(row, "minAmount") },
+          { name: "thresholdValue", label: "Nilai ambang khusus (opsional)", kind: "decimal", value: str(row, "thresholdValue") },
           { name: "roleId", label: "Peran penyetuju", kind: "select", required: true, options: roles, value: str(row, "roleId") },
           { name: "branchId", label: "Cabang (kosong = semua)", kind: "select", options: branches, value: str(row, "branchId") },
           { name: "active", label: "Aktif", kind: "check", value: row.active !== false },
         ],
-        mapValues: (v) => ({ ...v, branchId: v.branchId || "", active: v.active !== false }),
+        mapValues: (v) => ({
+          ...v,
+          level: Math.max(1, parseInt(String(v.level ?? "1"), 10) || 1),
+          triggerKind: v.triggerKind || "amount",
+          thresholdValue: v.thresholdValue || undefined,
+          branchId: v.branchId || "",
+          active: v.active !== false,
+        }),
       }),
     }],
   };
@@ -309,6 +341,7 @@ export function ApprovalsScreen({ path }: { path: string }) {
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada persetujuan" description="Tidak ada permintaan persetujuan pada filter ini." />
         : <DataTable rows={rows.map((r): Rec => ({ ...r, id: String(r.id) }))} title="Daftar persetujuan" columns={[
           { key: "docType", label: "Jenis dokumen", render: (r) => docTypeNames[String(r.docType)] ?? String(r.docType ?? "—") }, { key: "docNumber", label: "Nomor", render: (r) => String(r.docNumber ?? "Belum bernomor") },
+          { key: "level", label: "Level", render: (r) => r.maxLevel ? `${String(r.currentLevel ?? 1)} / ${String(r.maxLevel)}` : "1" },
           { key: "amount", label: "Nilai", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
           { key: "requiredRole", label: "Peran penyetuju", render: (r) => String(r.requiredRole ?? r.requiredRoleId ?? "—") },
           { key: "status", label: "Status", render: (r) => {

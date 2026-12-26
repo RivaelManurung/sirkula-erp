@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { X } from "lucide-react";
 import { formatDecimal, idrInputError, idrInputHint, parseIdrAmount } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
@@ -20,7 +21,8 @@ export type Field = {
   render?: () => ReactNode;
 };
 
-export function DocumentForm({ title, description, fields, submitLabel = "Simpan", onClose, onSave, onReload }: {
+export function DocumentForm({ title, description, fields, submitLabel = "Simpan", fullHref, onClose, onSave, onReload }: {
+  fullHref?: string;
   title: string;
   description?: string;
   fields: Field[];
@@ -63,7 +65,7 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
     };
   }, [busy, dirty]);
 
-  return <dialog className="dialog" ref={dialog} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
+  return <dialog className={fields.some((entry) => entry.render) ? "dialog full" : "dialog"} ref={dialog} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
     <form ref={form} onChange={() => setDirty(true)} onSubmit={async (event) => {
       event.preventDefault();
       if (busy) return;
@@ -90,6 +92,7 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
         <FormFields fields={fields} onChange={() => setDirty(true)} />
       </div>
       <footer className="form-footer">
+        {fullHref && <Link className="button form-full-link" href={fullHref}>Form lengkap</Link>}
         {dirty && <span className="muted">Belum disimpan</span>}
         <button type="button" className="button outline" disabled={busy} onClick={close}>Batal</button>
         <button type="submit" className="button primary" disabled={busy}>{busy ? "Memproses…" : submitLabel}</button>

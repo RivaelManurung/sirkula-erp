@@ -43,13 +43,15 @@ export function BalanceSheetScreen({ path }: { path: string }) {
   }, [asOf, compareAsOf, branchId]);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const rows = Array.isArray(data?.rows) ? (data.rows as Rec[]) : [];
+  const rows: Rec[] = Array.isArray(data?.rows) ? (data.rows as Rec[]).map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) })) : [];
 
   return <>
-    <PageHeader title={screen.title} actions={<span className="inline-actions">
-      <a className="button" href={`/api/reports/balance-sheet/export?${qs}`}><Download /> Ekspor CSV</a>
-      <a className="button" href={`/api/reports/balance-sheet/print?${qs}`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
-    </span>} />
+    <PageHeader title={screen.title}>
+      <span className="inline-actions">
+        <a className="button" href={`/api/reports/balance-sheet/export?${qs}`}><Download /> Ekspor CSV</a>
+        <a className="button" href={`/api/reports/balance-sheet/print?${qs}`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
+      </span>
+    </PageHeader>
     <div className="form-fields" style={{ maxWidth: 720, marginBottom: 16 }}>
       <label className="form-field"><span>Per tanggal</span><input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
       <label className="form-field"><span>Pembanding (opsional)</span><input type="date" value={compareAsOf} onChange={(e) => setCompareAsOf(e.target.value)} /></label>
@@ -67,7 +69,7 @@ export function BalanceSheetScreen({ path }: { path: string }) {
     )}
     {!data ? <EmptyState icon={CircleAlert} title="Memuat neraca…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data neraca" />
-        : <DataTable rows={rows.map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) }))} title="Neraca" columns={[
+        : <DataTable rows={rows} title="Neraca" columns={[
           { key: "code", label: "Kode", render: (r) => String(r.code ?? r.accountCode ?? "—") },
           { key: "name", label: "Akun / kelompok", render: (r) => String(r.name ?? r.accountName ?? "—") },
           { key: "rootType", label: "Kategori", render: (r) => String(r.rootType ?? "—") },
@@ -102,13 +104,15 @@ export function IncomeStatementScreen({ path }: { path: string }) {
   }, [from, to, compareFrom, compareTo, branchId]);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const rows = Array.isArray(data?.rows) ? (data.rows as Rec[]) : [];
+  const rows: Rec[] = Array.isArray(data?.rows) ? (data.rows as Rec[]).map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) })) : [];
 
   return <>
-    <PageHeader title={screen.title} actions={<span className="inline-actions">
-      <a className="button" href={`/api/reports/income-statement/export?${qs}`}><Download /> Ekspor CSV</a>
-      <a className="button" href={`/api/reports/income-statement/print?${qs}`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
-    </span>} />
+    <PageHeader title={screen.title}>
+      <span className="inline-actions">
+        <a className="button" href={`/api/reports/income-statement/export?${qs}`}><Download /> Ekspor CSV</a>
+        <a className="button" href={`/api/reports/income-statement/print?${qs}`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
+      </span>
+    </PageHeader>
     <div className="form-fields" style={{ maxWidth: 960, marginBottom: 16 }}>
       <label className="form-field"><span>Dari tanggal</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
       <label className="form-field"><span>Sampai tanggal</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
@@ -126,7 +130,7 @@ export function IncomeStatementScreen({ path }: { path: string }) {
     )}
     {!data ? <EmptyState icon={CircleAlert} title="Memuat laba rugi…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data laba rugi" />
-        : <DataTable rows={rows.map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) }))} title="Laba rugi" columns={[
+        : <DataTable rows={rows} title="Laba rugi" columns={[
           { key: "code", label: "Kode", render: (r) => String(r.code ?? r.accountCode ?? "—") },
           { key: "name", label: "Akun", render: (r) => String(r.name ?? r.accountName ?? "—") },
           { key: "rootType", label: "Kategori", render: (r) => r.rootType === "revenue" ? "Pendapatan" : r.rootType === "expense" ? "Beban" : String(r.rootType ?? "—") },
@@ -157,13 +161,15 @@ export function CashFlowScreen({ path }: { path: string }) {
   }, [from, to, branchId]);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const rows = Array.isArray(data?.rows) ? (data.rows as Rec[]) : [];
+  const rows: Rec[] = Array.isArray(data?.rows) ? (data.rows as Rec[]).map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) })) : [];
 
   return <>
-    <PageHeader title={screen.title} actions={<span className="inline-actions">
-      <a className="button" href={`/api/reports/cash-flow/export?${qs}`}><Download /> Ekspor CSV</a>
-      <a className="button" href={`/api/reports/cash-flow/print?${qs}`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
-    </span>} />
+    <PageHeader title={screen.title}>
+      <span className="inline-actions">
+        <a className="button" href={`/api/reports/cash-flow/export?${qs}`}><Download /> Ekspor CSV</a>
+        <a className="button" href={`/api/reports/cash-flow/print?${qs}`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
+      </span>
+    </PageHeader>
     <p className="muted" style={{ marginBottom: 12 }}>
       <Status tone="warn">Belum diverifikasi akuntan (Lampiran A V-02)</Status> — metode penyusunan arus kas menunggu persetujuan akuntan.
     </p>
@@ -188,7 +194,7 @@ export function CashFlowScreen({ path }: { path: string }) {
     )}
     {!data ? <EmptyState icon={CircleAlert} title="Memuat arus kas…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data arus kas" />
-        : <DataTable rows={rows.map((r, i) => ({ ...r, id: String(r.id ?? r.accountId ?? i) }))} title="Arus kas" columns={[
+        : <DataTable rows={rows} title="Arus kas" columns={[
           { key: "category", label: "Aktivitas", render: (r) => r.category === "operating" ? "Operasi" : r.category === "investing" ? "Investasi" : r.category === "financing" ? "Pendanaan" : String(r.category ?? "—") },
           { key: "name", label: "Akun / uraian", render: (r) => String(r.name ?? r.accountName ?? "—") },
           { key: "amount", label: "Arus kas", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },

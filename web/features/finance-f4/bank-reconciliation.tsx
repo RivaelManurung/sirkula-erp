@@ -14,6 +14,11 @@ import { parseBankStatementCsv, sha256Hex } from "@/lib/f4";
 type Rec = Record<string, unknown> & { id: string };
 type Option = { value: string; label: string };
 
+const txt = (r: Rec, k: string, fallback = "—") => {
+  const v = r[k];
+  return v == null || v === "" ? fallback : String(v);
+};
+
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
 }
@@ -36,7 +41,6 @@ export function BankReconciliationScreen({ path }: { path: string }) {
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
 
-  // Import state
   const [bankAccountId, setBankAccountId] = useState("");
   const [branchId, setBranchId] = useState("");
   const [periodStart, setPeriodStart] = useState(() => new Date().toISOString().slice(0, 8) + "01");
@@ -148,14 +152,16 @@ export function BankReconciliationScreen({ path }: { path: string }) {
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const canCreate = has(user, "invoices_payments:create");
   const canPost = has(user, "invoices_payments:post");
-  const lines = Array.isArray(selected?.lines) ? (selected.lines as Rec[]) : [];
+  const lines: Rec[] = Array.isArray(selected?.lines) ? (selected.lines as Rec[]).map((l, i) => ({ ...l, id: String(l.id ?? i) })) : [];
 
   return <>
-    <PageHeader title={screen.title} actions={canCreate && (
-      <button type="button" className="button primary" onClick={() => setImporting((v) => !v)}>
-        <Upload /> {importing ? "Tutup impor" : "Impor rekening koran"}
-      </button>
-    )} />
+    <PageHeader title={screen.title}>
+      {canCreate && (
+        <button type="button" className="button primary" onClick={() => setImporting((v) => !v)}>
+          <Upload /> {importing ? "Tutup impor" : "Impor rekening koran"}
+        </button>
+      )}
+    </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
 
@@ -198,10 +204,10 @@ export function BankReconciliationScreen({ path }: { path: string }) {
     {!statements ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : statements.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada rekening koran" description="Impor file CSV rekening koran untuk mulai mencocokkan mutasi bank." />
         : <DataTable rows={statements} title="Daftar rekening koran" columns={[
-          { key: "fileName", label: "File", render: (r) => String(r.fileName ?? r.bankAccountName ?? "Rekening koran") },
-          { key: "bankAccountName", label: "Rekening" },
-          { key: "periodStart", label: "Mulai" },
-          { key: "periodEnd", label: "Sampai" },
+          { key: "fileName", label: "File", render: (r) => txt(r, "fileName", txt(r, "bankAccountName", "Rekening koran")) },
+          { key: "bankAccountName", label: "Rekening", render: (r) => txt(r, "bankAccountName") },
+          { key: "periodStart", label: "Mulai", render: (r) => txt(r, "periodStart") },
+          { key: "periodEnd", label: "Sampai", render: (r) => txt(r, "periodEnd") },
           { key: "openingBalance", label: "Saldo awal", numeric: true, render: (r) => formatDecimal(String(r.openingBalance ?? "0")) },
           { key: "closingBalance", label: "Saldo akhir", numeric: true, render: (r) => formatDecimal(String(r.closingBalance ?? "0")) },
           { key: "status", label: "Status", render: (r) => <Status tone={r.status === "finalized" ? "good" : "warn"}>{r.status === "finalized" ? "Selesai" : "Terbuka"}</Status> },
@@ -214,7 +220,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
     {selected && (
       <section style={{ marginTop: 24, borderTop: "1px solid var(--border)", paddingTop: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <h2>Rincian rekonsiliasi: {String(selected.fileName ?? selected.bankAccountName ?? "")}</h2>
+          <h2>Rincian rekonsiliasi: {txt(selected, "fileName", txt(selected, "bankAccountName", ""))}</h2>
           <span className="inline-actions">
             <a className="button" href={`/api/bank-statements/${encodeURIComponent(selected.id)}/print`} target="_blank" rel="noreferrer"><Printer /> Laporan cetak</a>
             {selected.status !== "finalized" && canPost && (
@@ -231,10 +237,10 @@ export function BankReconciliationScreen({ path }: { path: string }) {
           </div>
         )}
 
-        <DataTable rows={lines.map((l, i) => ({ ...l, id: String(l.id ?? i) }))} title="Baris mutasi bank" columns={[
-          { key: "txDate", label: "Tanggal" },
-          { key: "description", label: "Keterangan" },
-          { key: "reference", label: "Referensi" },
+        <DataTable rows={lines} title="Baris mutasi bank" columns={[
+          { key: "txDate", label: "Tanggal", render: (r) => txt(r, "txDate") },
+          { key: "description", label: "Keterangan", render: (r) => txt(r, "description") },
+          { key: "reference", label: "Referensi", render: (r) => txt(r, "reference") },
           { key: "direction", label: "Arah", render: (r) => r.direction === "debit" ? "Keluar" : "Masuk" },
           { key: "amount", label: "Nominal", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
           { key: "matchedAmount", label: "Tercocok", numeric: true, render: (r) => formatDecimal(String(r.matchedAmount ?? "0")) },
@@ -253,7 +259,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
 
         {selectedLine && (
           <div style={{ marginTop: 16, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-            <h3>Kandidat jurnal untuk mutasi {String(selectedLine.txDate)} ({formatDecimal(String(selectedLine.amount ?? "0"))})</h3>
+            <h3>Kandidat jurnal untuk mutasi {txt(selectedLine, "txDate")} ({formatDecimal(String(selectedLine.amount ?? "0"))})</h3>
             {candidates.length === 0 ? <p className="muted">Tidak ada kandidat baris jurnal belum direkonsiliasi.</p> : <>
               <DataTable rows={candidates} title="Kandidat baris jurnal" columns={[
                 { key: "select", label: "Pilih", render: (r) => (
@@ -264,9 +270,9 @@ export function BankReconciliationScreen({ path }: { path: string }) {
                     setCheckedJurnal(next);
                   }} />
                 ) },
-                { key: "postingDate", label: "Tanggal" },
-                { key: "journalNumber", label: "No. jurnal", render: (r) => String(r.journalNumber ?? r.docNumber ?? "—") },
-                { key: "memo", label: "Keterangan" },
+                { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
+                { key: "journalNumber", label: "No. jurnal", render: (r) => txt(r, "journalNumber", txt(r, "docNumber")) },
+                { key: "memo", label: "Keterangan", render: (r) => txt(r, "memo") },
                 { key: "amount", label: "Nominal", numeric: true, render: (r) => formatDecimal(String(r.amount ?? r.debit ?? r.credit ?? "0")) },
               ]} />
               <div className="inline-actions" style={{ marginTop: 12 }}>
@@ -283,25 +289,41 @@ export function BankReconciliationScreen({ path }: { path: string }) {
       <DocumentForm
         title="Finalisasi rekonsiliasi bank"
         description="Bila selisih akhir bukan nol, wajib isi alasan."
-        path={`/bank-statements/${encodeURIComponent(selected.id)}/finalize`}
-        method="POST"
-        label="Finalisasi"
+        submitLabel="Finalisasi"
         fields={[{ name: "reason", label: "Catatan / alasan (wajib bila ada selisih)", kind: "textarea" }]}
         onClose={() => setFinalizeOpen(false)}
-        onSaved={() => { setFinalizeOpen(false); setNotice("Rekonsiliasi difinalisasi."); void openDetail(selected.id); setRevision((v) => v + 1); }}
+        onSave={async (v) => {
+          await api(`/bank-statements/${encodeURIComponent(selected.id)}/finalize`, {
+            method: "POST",
+            body: JSON.stringify({ reason: v.reason || undefined }),
+          });
+          setFinalizeOpen(false);
+          setNotice("Rekonsiliasi difinalisasi.");
+          await openDetail(selected.id);
+          setRevision((x) => x + 1);
+        }}
       />
     )}
 
     {unmatchTarget && selected && (
       <DocumentForm
         title="Lepas pencocokan jurnal"
-        path={`/bank-statements/${encodeURIComponent(selected.id)}/unmatch`}
-        method="POST"
-        label="Lepas cocok"
+        submitLabel="Lepas cocok"
         fields={[{ name: "reason", label: "Alasan pelepasan", kind: "textarea", required: true }]}
-        mapValues={(v) => ({ statementLineId: unmatchTarget.statementLineId, journalLineId: unmatchTarget.journalLineId, reason: v.reason })}
         onClose={() => setUnmatchTarget(null)}
-        onSaved={() => { setUnmatchTarget(null); setNotice("Pencocokan dilepas."); void openDetail(selected.id); }}
+        onSave={async (v) => {
+          await api(`/bank-statements/${encodeURIComponent(selected.id)}/unmatch`, {
+            method: "POST",
+            body: JSON.stringify({
+              statementLineId: unmatchTarget.statementLineId,
+              journalLineId: unmatchTarget.journalLineId,
+              reason: v.reason,
+            }),
+          });
+          setUnmatchTarget(null);
+          setNotice("Pencocokan dilepas.");
+          await openDetail(selected.id);
+        }}
       />
     )}
   </>;

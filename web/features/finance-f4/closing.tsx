@@ -11,6 +11,11 @@ import { screens } from "@/lib/navigation";
 
 type Rec = Record<string, unknown> & { id: string };
 
+const txt = (r: Rec, k: string, fallback = "—") => {
+  const v = r[k];
+  return v == null || v === "" ? fallback : String(v);
+};
+
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
 }
@@ -94,10 +99,10 @@ export function ClosingScreen({ path }: { path: string }) {
       {!periods ? <EmptyState icon={CircleAlert} title="Memuat periode…" />
         : periods.length === 0 ? <p className="muted">Belum ada periode akuntansi.</p>
           : <DataTable rows={periods} title="Periode akuntansi" columns={[
-            { key: "code", label: "Kode" },
-            { key: "name", label: "Nama periode" },
-            { key: "startDate", label: "Mulai" },
-            { key: "endDate", label: "Sampai" },
+            { key: "code", label: "Kode", render: (r) => txt(r, "code") },
+            { key: "name", label: "Nama periode", render: (r) => txt(r, "name") },
+            { key: "startDate", label: "Mulai", render: (r) => txt(r, "startDate") },
+            { key: "endDate", label: "Sampai", render: (r) => txt(r, "endDate") },
             { key: "status", label: "Status", render: (r) => <Status tone={r.status === "locked" ? "good" : "warn"}>{r.status === "locked" ? "Terkunci" : "Terbuka"}</Status> },
             { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
               <button type="button" className="button" onClick={() => void checkPeriod(r.id)}>Checklist</button>
@@ -122,10 +127,10 @@ export function ClosingScreen({ path }: { path: string }) {
       {!years ? <EmptyState icon={CircleAlert} title="Memuat tahun buku…" />
         : years.length === 0 ? <p className="muted">Belum ada tahun buku.</p>
           : <DataTable rows={years} title="Tahun buku" columns={[
-            { key: "code", label: "Kode" },
-            { key: "name", label: "Nama" },
-            { key: "startDate", label: "Mulai" },
-            { key: "endDate", label: "Sampai" },
+            { key: "code", label: "Kode", render: (r) => txt(r, "code") },
+            { key: "name", label: "Nama", render: (r) => txt(r, "name") },
+            { key: "startDate", label: "Mulai", render: (r) => txt(r, "startDate") },
+            { key: "endDate", label: "Sampai", render: (r) => txt(r, "endDate") },
             { key: "status", label: "Status", render: (r) => <Status tone={r.status === "closed" ? "good" : "warn"}>{r.status === "closed" ? "Ditutup" : "Terbuka"}</Status> },
             { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
               <button type="button" className="button" onClick={() => void checkYear(r.id)}>Checklist</button>
@@ -150,12 +155,18 @@ export function ClosingScreen({ path }: { path: string }) {
       <DocumentForm
         title="Buka kembali tahun buku"
         description="Aksi ini akan membalik jurnal penutup tahun buku."
-        path={`/closing/years/${encodeURIComponent(reopenYear.id)}/reopen`}
-        method="POST"
-        label="Buka kembali"
+        submitLabel="Buka kembali"
         fields={[{ name: "reason", label: "Alasan pembukaan kembali", kind: "textarea", required: true }]}
         onClose={() => setReopenYear(null)}
-        onSaved={() => { setReopenYear(null); setNotice("Tahun buku dibuka kembali."); setRevision((v) => v + 1); }}
+        onSave={async (v) => {
+          await api(`/closing/years/${encodeURIComponent(reopenYear.id)}/reopen`, {
+            method: "POST",
+            body: JSON.stringify({ reason: v.reason }),
+          });
+          setReopenYear(null);
+          setNotice("Tahun buku dibuka kembali.");
+          setRevision((x) => x + 1);
+        }}
       />
     )}
   </>;

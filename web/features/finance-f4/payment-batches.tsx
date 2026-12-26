@@ -14,6 +14,11 @@ import { buildPaymentBatchPayload, paymentBatchStatusLabels } from "@/lib/f4";
 type Rec = Record<string, unknown> & { id: string };
 type Option = { value: string; label: string };
 
+const txt = (r: Rec, k: string, fallback = "—") => {
+  const v = r[k];
+  return v == null || v === "" ? fallback : String(v);
+};
+
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);
 }
@@ -106,11 +111,13 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
   const canCancel = has(user, "invoices_payments:cancel");
 
   return <>
-    <PageHeader title={screen.title} actions={canCreate && (
-      <button type="button" className="button primary" onClick={() => setCreating((v) => !v)}>
-        <Plus /> {creating ? "Tutup form" : "Buat batch"}
-      </button>
-    )} />
+    <PageHeader title={screen.title}>
+      {canCreate && (
+        <button type="button" className="button primary" onClick={() => setCreating((v) => !v)}>
+          <Plus /> {creating ? "Tutup form" : "Buat batch"}
+        </button>
+      )}
+    </PageHeader>
     <p className="muted" style={{ marginBottom: 12 }}>
       Batch pembayaran menghasilkan dokumen pembayaran berstatus <strong>draft</strong> dan tidak pernah memposting sendiri.
     </p>
@@ -175,9 +182,9 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada batch pembayaran" description="Susun usulan pembayaran pemasok untuk disetujui bersama." />
         : <DataTable rows={rows} title="Daftar batch pembayaran pemasok" columns={[
-          { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
-          { key: "paymentDate", label: "Tanggal bayar" },
-          { key: "bankAccountName", label: "Rekening" },
+          { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Draft") },
+          { key: "paymentDate", label: "Tanggal bayar", render: (r) => txt(r, "paymentDate") },
+          { key: "bankAccountName", label: "Rekening", render: (r) => txt(r, "bankAccountName") },
           { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(String(r.totalAmount ?? "0")) },
           { key: "status", label: "Status", render: (r) => {
             const st = paymentBatchStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
@@ -197,16 +204,38 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
         ]} />}
 
     {rejectTarget && (
-      <DocumentForm title="Tolak batch pembayaran" path={`/payment-batches/${encodeURIComponent(rejectTarget.id)}/reject`} method="POST" label="Tolak"
+      <DocumentForm
+        title="Tolak batch pembayaran"
+        submitLabel="Tolak"
         fields={[{ name: "reason", label: "Alasan penolakan", kind: "textarea", required: true }]}
-        mapValues={(v) => ({ version: rejectTarget.version ?? 1, reason: v.reason })}
-        onClose={() => setRejectTarget(null)} onSaved={() => { setRejectTarget(null); setNotice("Batch ditolak."); setRevision((v) => v + 1); }} />
+        onClose={() => setRejectTarget(null)}
+        onSave={async (v) => {
+          await api(`/payment-batches/${encodeURIComponent(rejectTarget.id)}/reject`, {
+            method: "POST",
+            body: JSON.stringify({ version: rejectTarget.version ?? 1, reason: v.reason }),
+          });
+          setRejectTarget(null);
+          setNotice("Batch ditolak.");
+          setRevision((x) => x + 1);
+        }}
+      />
     )}
     {cancelTarget && (
-      <DocumentForm title="Batalkan batch pembayaran" path={`/payment-batches/${encodeURIComponent(cancelTarget.id)}/cancel`} method="POST" label="Batalkan"
+      <DocumentForm
+        title="Batalkan batch pembayaran"
+        submitLabel="Batalkan"
         fields={[{ name: "reason", label: "Alasan pembatalan", kind: "textarea", required: true }]}
-        mapValues={(v) => ({ version: cancelTarget.version ?? 1, reason: v.reason })}
-        onClose={() => setCancelTarget(null)} onSaved={() => { setCancelTarget(null); setNotice("Batch dibatalkan."); setRevision((v) => v + 1); }} />
+        onClose={() => setCancelTarget(null)}
+        onSave={async (v) => {
+          await api(`/payment-batches/${encodeURIComponent(cancelTarget.id)}/cancel`, {
+            method: "POST",
+            body: JSON.stringify({ version: cancelTarget.version ?? 1, reason: v.reason }),
+          });
+          setCancelTarget(null);
+          setNotice("Batch dibatalkan.");
+          setRevision((x) => x + 1);
+        }}
+      />
     )}
   </>;
 }

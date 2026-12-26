@@ -31,7 +31,7 @@ export function DataTable<T extends { id: string }>({
   offset,
   total,
   pageSize,
-  pageSizes = [20, 50, 100],
+  pageSizes = [20, 100, 200],
   onPage,
   onPageSizeChange,
   sortKey,
@@ -182,23 +182,16 @@ export function DataTable<T extends { id: string }>({
         </tbody>
       </table>
     </div>
-    {offset !== undefined && total !== undefined && pageSize && onPage && (!local || total > pageSizes[0]) && (
+    {offset !== undefined && total !== undefined && pageSize && onPage && (
       <nav className="pagination" aria-label="Halaman daftar">
-        <span>{rows.length ? `${offset + 1}–${offset + rows.length} dari ${total}` : `0 dari ${total}`}</span>
         {onPageSizeChange && (
-          <label className="page-size-picker">
-            <span className="sr-only">Baris per halaman</span>
-            <Select
-              aria-label="Baris per halaman"
-              value={String(pageSize)}
-              onChange={(event) => onPageSizeChange(Number.parseInt(event.target.value, 10))}
-            >
-              {pageSizes.map((size) => (
-                <option key={size} value={String(size)}>{size} / hal</option>
-              ))}
-            </Select>
-          </label>
+          <div className="segmented" role="group" aria-label="Baris per halaman">
+            {pageSizes.map((size) => (
+              <button key={size} type="button" aria-pressed={size === pageSize} onClick={() => onPageSizeChange(size)}>{size}</button>
+            ))}
+          </div>
         )}
+        <span>{rows.length ? `${offset + 1}–${offset + rows.length} dari ${total}` : `0 dari ${total}`}</span>
         <button className="button icon-button" aria-label="Halaman sebelumnya" disabled={offset === 0}
           onClick={() => onPage(Math.max(0, offset - pageSize))}><ChevronLeft /></button>
         <button className="button icon-button" aria-label="Halaman berikutnya" disabled={offset + pageSize >= total}
