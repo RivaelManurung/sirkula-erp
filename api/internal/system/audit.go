@@ -108,22 +108,9 @@ type AuditFilter struct {
 	Offset   int
 }
 
-func (s *Service) ListAuditLogs(ctx context.Context, actor *auth.Actor, f AuditFilter) ([]AuditEntry, int, error) {
-	if err := auth.Authorize(actor, "audit_log:view", f.BranchID); err != nil {
-		return nil, 0, err
-	}
-	limit := f.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	if limit > 200 {
-		limit = 200
-	}
-	offset := f.Offset
-	if offset < 0 {
-		offset = 0
-	}
+const maxAuditExportRows = 100000
 
+func buildAuditWhere(actor *auth.Actor, f AuditFilter) (string, []any, int) {
 	where := `WHERE (branch_id IS NULL OR branch_id = ANY($1))`
 	args := []any{actor.BranchIDs}
 	idx := 2
@@ -153,6 +140,26 @@ func (s *Service) ListAuditLogs(ctx context.Context, actor *auth.Actor, f AuditF
 		args = append(args, f.ActorID)
 		idx++
 	}
+	return where, args, idx
+}
+
+func (s *Service) ListAuditLogs(ctx context.Context, actor *auth.Actor, f AuditFilter) ([]AuditEntry, int, error) {
+	if err := auth.Authorize(actor, "audit_log:view", f.BranchID); err != nil {
+		return nil, 0, err
+	}
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where, args, idx := buildAuditWhere(actor, f)
 
 	var total int
 	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM audit_log "+where, args...).Scan(&total); err != nil {
@@ -185,18 +192,42 @@ func (s *Service) ListAuditLogs(ctx context.Context, actor *auth.Actor, f AuditF
 	return out, total, nil
 }
 
-func (s *Service) ExportAuditCSV(ctx context.Context, actor *auth.Actor, f AuditFilter, meta AuditMeta) ([]byte, error) {
+func (s *Service) ExportAuditCSV(ctx context.Context, actor *auth.Actor, f AuditFilter, meta AuditMeta) ([]byte, int, error) {
 	if err := auth.Authorize(actor, "audit_log:export", f.BranchID); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	f.Limit = 200
-	entries, _, err := s.ListAuditLogs(ctx, actor, f)
+	limit := f.Limit
+	if limit <= 0 || limit > maxAuditExportRows {
+		limit = maxAuditExportRows
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where, args, idx := buildAuditWhere(actor, f)
+	args = append(args, limit, offset)
+	query := fmt.Sprintf(`
+		SELECT id, at, actor_id, actor_email, action, entity, entity_id, branch_id, before, after, reason, request_id, ip
+		FROM audit_log
+		%s
+		ORDER BY at DESC
+		LIMIT $%d OFFSET $%d
+	`, where, idx, idx+1)
+
+	rowsDB, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, shared.Internal("Gagal membaca audit log untuk ekspor.", err)
 	}
+	defer rowsDB.Close()
+
 	headers := []string{"Waktu", "Aktor", "Aksi", "Entitas", "ID Entitas", "Cabang", "Alasan", "IP"}
-	rows := make([][]string, 0, len(entries))
-	for _, e := range entries {
+	rows := make([][]string, 0)
+	for rowsDB.Next() {
+		var e AuditEntry
+		if err := rowsDB.Scan(&e.ID, &e.At, &e.ActorID, &e.ActorEmail, &e.Action, &e.Entity, &e.EntityID, &e.BranchID, &e.Before, &e.After, &e.Reason, &e.RequestID, &e.IP); err != nil {
+			return nil, 0, shared.Internal("Gagal memindai baris audit log.", err)
+		}
 		rows = append(rows, []string{
 			e.At.UTC().Format(time.RFC3339),
 			derefStr(e.ActorEmail),
@@ -208,8 +239,17 @@ func (s *Service) ExportAuditCSV(ctx context.Context, actor *auth.Actor, f Audit
 			derefStr(e.IP),
 		})
 	}
-	_ = WriteAuditPool(ctx, s.pool, actor, "audit_export", "audit_log", nil, strPtrOrNil(f.BranchID), nil, map[string]any{"count": len(rows)}, "Ekspor CSV audit log", meta)
-	return shared.BuildSafeCSV(headers, rows)
+	if err := rowsDB.Err(); err != nil {
+		return nil, 0, shared.Internal("Gagal membaca baris audit log.", err)
+	}
+	if err := WriteAuditPool(ctx, s.pool, actor, "audit_export", "audit_log", nil, strPtrOrNil(f.BranchID), nil, map[string]any{"count": len(rows)}, "Ekspor CSV audit log", meta); err != nil {
+		return nil, 0, shared.Internal("Gagal mencatat audit ekspor.", err)
+	}
+	csvBytes, err := shared.BuildSafeCSV(headers, rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return csvBytes, len(rows), nil
 }
 
 func derefStr(p *string) string {

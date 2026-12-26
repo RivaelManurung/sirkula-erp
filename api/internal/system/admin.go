@@ -60,7 +60,19 @@ type Company struct {
 	UpdatedAt            time.Time `json:"updatedAt"`
 }
 
-func (s *Service) GetCompany(ctx context.Context, actor *auth.Actor) (*Company, error) {
+type CompanyBasic struct {
+	ID                   string    `json:"id"`
+	Name                 string    `json:"name"`
+	LegalName            string    `json:"legalName"`
+	IsPKP                bool      `json:"isPkp"`
+	LogoURL              *string   `json:"logoUrl"`
+	Letterhead           *string   `json:"letterhead"`
+	BaseCurrency         string    `json:"baseCurrency"`
+	FiscalYearStartMonth int       `json:"fiscalYearStartMonth"`
+	UpdatedAt            time.Time `json:"updatedAt"`
+}
+
+func (s *Service) GetCompany(ctx context.Context, actor *auth.Actor) (any, error) {
 	if err := auth.Authorize(actor, "", ""); err != nil {
 		return nil, err
 	}
@@ -74,6 +86,19 @@ func (s *Service) GetCompany(ctx context.Context, actor *auth.Actor) (*Company, 
 			return nil, shared.NotFound("Profil perusahaan belum diatur.")
 		}
 		return nil, shared.Internal("Gagal membaca profil perusahaan.", err)
+	}
+	if auth.Authorize(actor, "admin_settings:view", "") != nil {
+		return &CompanyBasic{
+			ID:                   c.ID,
+			Name:                 c.Name,
+			LegalName:            c.LegalName,
+			IsPKP:                c.IsPKP,
+			LogoURL:              c.LogoURL,
+			Letterhead:           c.Letterhead,
+			BaseCurrency:         c.BaseCurrency,
+			FiscalYearStartMonth: c.FiscalYearStartMonth,
+			UpdatedAt:            c.UpdatedAt,
+		}, nil
 	}
 	return &c, nil
 }
@@ -273,10 +298,12 @@ func (s *Service) CreateBranch(ctx context.Context, actor *auth.Actor, in Branch
 		return nil, shared.Internal("Gagal membuat cabang.", err)
 	}
 	// Automatically grant creator access to the new branch
-	_, _ = tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO user_branch (user_id, branch_id, assigned_by)
 		VALUES ($1, $2, $1) ON CONFLICT DO NOTHING
-	`, actor.ID, b.ID)
+	`, actor.ID, b.ID); err != nil {
+		return nil, shared.Internal("Gagal memberikan akses cabang kepada pembuat.", err)
+	}
 	if err := WriteAuditTx(ctx, tx, actor, "branch_create", "branch", &b.ID, &b.ID, nil, b, "Tambah cabang baru", meta); err != nil {
 		return nil, shared.Internal("Gagal mencatat audit.", err)
 	}
@@ -286,13 +313,19 @@ func (s *Service) CreateBranch(ctx context.Context, actor *auth.Actor, in Branch
 	return &b, nil
 }
 
-func (s *Service) UpdateBranch(ctx context.Context, actor *auth.Actor, branchID string, in BranchInput, meta AuditMeta) (*Branch, error) {
+type UpdateBranchInput struct {
+	Name               *string `json:"name"`
+	Address            *string `json:"address"`
+	Phone              *string `json:"phone"`
+	NITKU              *string `json:"nitku"`
+	DocSeries          *string `json:"docSeries"`
+	DefaultWarehouseID *string `json:"defaultWarehouseId"`
+	Active             *bool   `json:"active"`
+}
+
+func (s *Service) UpdateBranch(ctx context.Context, actor *auth.Actor, branchID string, in UpdateBranchInput, meta AuditMeta) (*Branch, error) {
 	if err := auth.Authorize(actor, "branches:create", branchID); err != nil {
 		return nil, err
-	}
-	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" {
-		return nil, shared.BadRequest("Nama cabang wajib diisi.")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -311,13 +344,41 @@ func (s *Service) UpdateBranch(ctx context.Context, actor *auth.Actor, branchID 
 		}
 		return nil, shared.Internal("Gagal membaca cabang.", err)
 	}
+	name := prev.Name
+	if in.Name != nil {
+		trimmed := strings.TrimSpace(*in.Name)
+		if trimmed == "" {
+			return nil, shared.BadRequest("Nama cabang tidak boleh kosong.")
+		}
+		name = trimmed
+	}
+	address := prev.Address
+	if in.Address != nil {
+		address = in.Address
+	}
+	phone := prev.Phone
+	if in.Phone != nil {
+		phone = in.Phone
+	}
+	nitku := prev.NITKU
+	if in.NITKU != nil {
+		nitku = in.NITKU
+	}
+	series := prev.DocSeries
+	if in.DocSeries != nil {
+		s := strings.ToUpper(strings.TrimSpace(*in.DocSeries))
+		if s == "" {
+			return nil, shared.BadRequest("Seri dokumen cabang tidak boleh kosong.")
+		}
+		series = s
+	}
+	defaultWh := prev.DefaultWarehouseID
+	if in.DefaultWarehouseID != nil {
+		defaultWh = in.DefaultWarehouseID
+	}
 	active := prev.Active
 	if in.Active != nil {
 		active = *in.Active
-	}
-	series := strings.ToUpper(strings.TrimSpace(in.DocSeries))
-	if series == "" {
-		series = prev.DocSeries
 	}
 	var updated Branch
 	err = tx.QueryRow(ctx, `
@@ -325,7 +386,7 @@ func (s *Service) UpdateBranch(ctx context.Context, actor *auth.Actor, branchID 
 		SET name = $2, address = $3, phone = $4, nitku = $5, doc_series = $6, default_warehouse_id = $7, active = $8, updated_at = now()
 		WHERE id = $1
 		RETURNING id, code, name, address, phone, nitku, doc_series, default_warehouse_id, active, created_at, updated_at
-	`, branchID, in.Name, in.Address, in.Phone, in.NITKU, series, in.DefaultWarehouseID, active).Scan(
+	`, branchID, name, address, phone, nitku, series, defaultWh, active).Scan(
 		&updated.ID, &updated.Code, &updated.Name, &updated.Address, &updated.Phone, &updated.NITKU, &updated.DocSeries, &updated.DefaultWarehouseID, &updated.Active, &updated.CreatedAt, &updated.UpdatedAt,
 	)
 	if err != nil {
@@ -351,7 +412,9 @@ func (s *Service) ExportBranchCSV(ctx context.Context, actor *auth.Actor, branch
 	rows := [][]string{
 		{b.Code, b.Name, b.DocSeries, derefStr(b.NITKU), derefStr(b.Address), derefStr(b.Phone), fmt.Sprintf("%t", b.Active)},
 	}
-	_ = WriteAuditPool(ctx, s.pool, actor, "branch_export", "branch", &b.ID, &b.ID, nil, map[string]any{"code": b.Code}, "Ekspor CSV cabang", meta)
+	if err := WriteAuditPool(ctx, s.pool, actor, "branch_export", "branch", &b.ID, &b.ID, nil, map[string]any{"code": b.Code}, "Ekspor CSV cabang", meta); err != nil {
+		return nil, shared.Internal("Gagal mencatat audit ekspor cabang.", err)
+	}
 	return shared.BuildSafeCSV([]string{"Kode", "Nama", "Seri Dokumen", "NITKU", "Alamat", "Telepon", "Aktif"}, rows)
 }
 
@@ -365,7 +428,9 @@ func (s *Service) RenderBranchPrintHTML(ctx context.Context, actor *auth.Actor, 
 	}
 	var docCount int
 	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM doc_record WHERE branch_id = $1`, branchID).Scan(&docCount)
-	_ = WriteAuditPool(ctx, s.pool, actor, "branch_print", "branch", &b.ID, &b.ID, nil, map[string]any{"code": b.Code}, "Cetak ringkasan cabang", meta)
+	if err := WriteAuditPool(ctx, s.pool, actor, "branch_print", "branch", &b.ID, &b.ID, nil, map[string]any{"code": b.Code}, "Cetak ringkasan cabang", meta); err != nil {
+		return "", shared.Internal("Gagal mencatat audit cetak cabang.", err)
+	}
 
 	esc := html.EscapeString
 	status := "Aktif"
@@ -451,6 +516,195 @@ func (s *Service) ListRoles(ctx context.Context, actor *auth.Actor) ([]RoleDTO, 
 		}
 	}
 	return roles, nil
+}
+
+type RoleInput struct {
+	Code        string                `json:"code"`
+	Name        string                `json:"name"`
+	Description *string               `json:"description"`
+	Permissions []auth.PermissionPair `json:"permissions"`
+	Reason      string                `json:"reason"`
+}
+
+func validateAndDedupePermissions(perms []auth.PermissionPair) ([]auth.PermissionPair, error) {
+	validRes := make(map[string]bool, len(auth.Resources))
+	for _, r := range auth.Resources {
+		validRes[r.Key] = true
+	}
+	validAct := make(map[string]bool, len(auth.PermissionActions))
+	for _, a := range auth.PermissionActions {
+		validAct[a] = true
+	}
+	seen := make(map[string]bool, len(perms))
+	out := make([]auth.PermissionPair, 0, len(perms))
+	for _, p := range perms {
+		res := strings.TrimSpace(p.Resource)
+		act := strings.TrimSpace(p.Action)
+		if !validRes[res] {
+			return nil, shared.BadRequest("Resource izin tidak valid: " + res)
+		}
+		if !validAct[act] {
+			return nil, shared.BadRequest("Aksi izin tidak valid: " + act)
+		}
+		key := res + ":" + act
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, auth.PermissionPair{Resource: res, Action: act})
+	}
+	return out, nil
+}
+
+func (s *Service) CreateRole(ctx context.Context, actor *auth.Actor, in RoleInput, meta AuditMeta) (*RoleDTO, []auth.RiskyPermissionPair, error) {
+	if err := auth.Authorize(actor, "admin_settings:create", ""); err != nil {
+		return nil, nil, err
+	}
+	reason := strings.TrimSpace(in.Reason)
+	if reason == "" {
+		return nil, nil, shared.BadRequest("Alasan wajib diisi untuk membuat peran.")
+	}
+	code := strings.ToLower(strings.TrimSpace(in.Code))
+	name := strings.TrimSpace(in.Name)
+	if code == "" || name == "" {
+		return nil, nil, shared.BadRequest("Kode dan nama peran wajib diisi.")
+	}
+	perms, err := validateAndDedupePermissions(in.Permissions)
+	if err != nil {
+		return nil, nil, err
+	}
+	warnings := auth.DetectRiskyPairs(perms)
+	if warnings == nil {
+		warnings = []auth.RiskyPermissionPair{}
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	roleID := shared.NewID("role")
+	var r RoleDTO
+	err = tx.QueryRow(ctx, `
+		INSERT INTO role (id, code, name, description, is_system)
+		VALUES ($1, $2, $3, $4, false)
+		RETURNING id, code, name, description, is_system
+	`, roleID, code, name, in.Description).Scan(&r.ID, &r.Code, &r.Name, &r.Description, &r.IsSystem)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, nil, shared.Conflict("Kode peran sudah digunakan.")
+		}
+		return nil, nil, shared.Internal("Gagal membuat peran.", err)
+	}
+	for _, p := range perms {
+		if _, err := tx.Exec(ctx, `INSERT INTO role_permission (id, role_id, resource, action) VALUES ($1, $2, $3, $4)`, shared.NewID("rperm"), r.ID, p.Resource, p.Action); err != nil {
+			return nil, nil, shared.Internal("Gagal menyimpan izin peran.", err)
+		}
+	}
+	r.Permissions = perms
+	r.RiskyPairs = warnings
+
+	if err := WriteAuditTx(ctx, tx, actor, "role_create", "role", &r.ID, nil, nil, r, reason, meta); err != nil {
+		return nil, nil, shared.Internal("Gagal mencatat audit.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, nil, shared.Internal("Gagal commit peran.", err)
+	}
+	return &r, warnings, nil
+}
+
+func (s *Service) UpdateRole(ctx context.Context, actor *auth.Actor, roleID string, in RoleInput, meta AuditMeta) (*RoleDTO, []auth.RiskyPermissionPair, error) {
+	if err := auth.Authorize(actor, "admin_settings:create", ""); err != nil {
+		return nil, nil, err
+	}
+	reason := strings.TrimSpace(in.Reason)
+	if reason == "" {
+		return nil, nil, shared.BadRequest("Alasan wajib diisi untuk mengubah peran.")
+	}
+	perms, err := validateAndDedupePermissions(in.Permissions)
+	if err != nil {
+		return nil, nil, err
+	}
+	warnings := auth.DetectRiskyPairs(perms)
+	if warnings == nil {
+		warnings = []auth.RiskyPermissionPair{}
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var prev RoleDTO
+	err = tx.QueryRow(ctx, `
+		SELECT id, code, name, description, is_system
+		FROM role WHERE id = $1 FOR UPDATE
+	`, roleID).Scan(&prev.ID, &prev.Code, &prev.Name, &prev.Description, &prev.IsSystem)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil, shared.NotFound("Peran tidak ditemukan.")
+		}
+		return nil, nil, shared.Internal("Gagal membaca peran.", err)
+	}
+	prev.Permissions = []auth.PermissionPair{}
+	pRows, err := tx.Query(ctx, `SELECT resource, action FROM role_permission WHERE role_id = $1 ORDER BY resource, action`, roleID)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal membaca izin peran sebelumnya.", err)
+	}
+	for pRows.Next() {
+		var p auth.PermissionPair
+		if err := pRows.Scan(&p.Resource, &p.Action); err != nil {
+			pRows.Close()
+			return nil, nil, shared.Internal("Gagal memindai izin peran.", err)
+		}
+		prev.Permissions = append(prev.Permissions, p)
+	}
+	pRows.Close()
+	prev.RiskyPairs = auth.DetectRiskyPairs(prev.Permissions)
+	if prev.RiskyPairs == nil {
+		prev.RiskyPairs = []auth.RiskyPermissionPair{}
+	}
+
+	name := prev.Name
+	if trimmed := strings.TrimSpace(in.Name); trimmed != "" {
+		name = trimmed
+	}
+	desc := prev.Description
+	if in.Description != nil {
+		desc = in.Description
+	}
+
+	var updated RoleDTO
+	err = tx.QueryRow(ctx, `
+		UPDATE role
+		SET name = $2, description = $3
+		WHERE id = $1
+		RETURNING id, code, name, description, is_system
+	`, roleID, name, desc).Scan(&updated.ID, &updated.Code, &updated.Name, &updated.Description, &updated.IsSystem)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal memperbarui peran.", err)
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM role_permission WHERE role_id = $1`, roleID); err != nil {
+		return nil, nil, shared.Internal("Gagal menghapus izin peran lama.", err)
+	}
+	for _, p := range perms {
+		if _, err := tx.Exec(ctx, `INSERT INTO role_permission (id, role_id, resource, action) VALUES ($1, $2, $3, $4)`, shared.NewID("rperm"), roleID, p.Resource, p.Action); err != nil {
+			return nil, nil, shared.Internal("Gagal menyimpan izin peran baru.", err)
+		}
+	}
+	updated.Permissions = perms
+	updated.RiskyPairs = warnings
+
+	if err := WriteAuditTx(ctx, tx, actor, "role_update", "role", &updated.ID, nil, prev, updated, reason, meta); err != nil {
+		return nil, nil, shared.Internal("Gagal mencatat audit.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, nil, shared.Internal("Gagal commit perubahan peran.", err)
+	}
+	return &updated, warnings, nil
 }
 
 type UserDTO struct {
@@ -654,80 +908,191 @@ type UpdateUserAccessInput struct {
 	Reason    string   `json:"reason"`
 }
 
-func (s *Service) UpdateUserAccess(ctx context.Context, actor *auth.Actor, targetUserID string, in UpdateUserAccessInput, meta AuditMeta) ([]auth.RiskyPermissionPair, error) {
+func (s *Service) UpdateUserAccess(ctx context.Context, actor *auth.Actor, targetUserID string, in UpdateUserAccessInput, meta AuditMeta) (*UserDTO, []auth.RiskyPermissionPair, error) {
 	if err := auth.Authorize(actor, "admin_settings:create", ""); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
-		return nil, shared.BadRequest("Alasan wajib diisi untuk perubahan peran atau akses pengguna.")
+		return nil, nil, shared.BadRequest("Alasan wajib diisi untuk perubahan peran atau akses pengguna.")
 	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, shared.Internal("Gagal memulai transaksi.", err)
+		return nil, nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var prevActive bool
-	err = tx.QueryRow(ctx, `SELECT active FROM app_user WHERE id = $1 FOR UPDATE`, targetUserID).Scan(&prevActive)
+	var u UserDTO
+	err = tx.QueryRow(ctx, `
+		SELECT id, name, email, active, failed_login_attempts, locked_until, created_at
+		FROM app_user WHERE id = $1 FOR UPDATE
+	`, targetUserID).Scan(&u.ID, &u.Name, &u.Email, &u.Active, &u.FailedLoginAttempts, &u.LockedUntil, &u.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, shared.NotFound("Pengguna tidak ditemukan.")
+			return nil, nil, shared.NotFound("Pengguna tidak ditemukan.")
 		}
-		return nil, shared.Internal("Gagal membaca pengguna.", err)
+		return nil, nil, shared.Internal("Gagal membaca pengguna.", err)
 	}
+	prevActive := u.Active
+
+	prevRoleIDs := []string{}
+	rRows, err := tx.Query(ctx, `SELECT role_id FROM user_role WHERE user_id = $1 ORDER BY role_id`, targetUserID)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal membaca peran pengguna sebelumnya.", err)
+	}
+	for rRows.Next() {
+		var rid string
+		if err := rRows.Scan(&rid); err != nil {
+			rRows.Close()
+			return nil, nil, shared.Internal("Gagal memindai peran pengguna.", err)
+		}
+		prevRoleIDs = append(prevRoleIDs, rid)
+	}
+	rRows.Close()
+
+	prevBranchIDs := []string{}
+	bRows, err := tx.Query(ctx, `SELECT branch_id FROM user_branch WHERE user_id = $1 ORDER BY branch_id`, targetUserID)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal membaca cabang pengguna sebelumnya.", err)
+	}
+	for bRows.Next() {
+		var bid string
+		if err := bRows.Scan(&bid); err != nil {
+			bRows.Close()
+			return nil, nil, shared.Internal("Gagal memindai cabang pengguna.", err)
+		}
+		prevBranchIDs = append(prevBranchIDs, bid)
+	}
+	bRows.Close()
+
 	newActive := prevActive
 	if in.Active != nil {
 		newActive = *in.Active
 	}
 	if _, err := tx.Exec(ctx, `UPDATE app_user SET active = $2, updated_at = now() WHERE id = $1`, targetUserID, newActive); err != nil {
-		return nil, shared.Internal("Gagal memperbarui status pengguna.", err)
+		return nil, nil, shared.Internal("Gagal memperbarui status pengguna.", err)
 	}
 	if !newActive {
-		_, _ = tx.Exec(ctx, `UPDATE session SET revoked_at = now(), updated_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, targetUserID)
+		if _, err := tx.Exec(ctx, `UPDATE session SET revoked_at = now(), updated_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, targetUserID); err != nil {
+			return nil, nil, shared.Internal("Gagal mencabut sesi pengguna.", err)
+		}
 	}
+
+	newRoleIDs := prevRoleIDs
 	if in.RoleIDs != nil {
-		_, _ = tx.Exec(ctx, `DELETE FROM user_role WHERE user_id = $1`, targetUserID)
+		if _, err := tx.Exec(ctx, `DELETE FROM user_role WHERE user_id = $1`, targetUserID); err != nil {
+			return nil, nil, shared.Internal("Gagal menghapus peran lama pengguna.", err)
+		}
+		newRoleIDs = make([]string, 0, len(in.RoleIDs))
 		for _, rid := range in.RoleIDs {
 			if _, err := tx.Exec(ctx, `INSERT INTO user_role (user_id, role_id, assigned_by) VALUES ($1, $2, $3)`, targetUserID, rid, actor.ID); err != nil {
-				return nil, shared.BadRequest("Peran tidak valid: " + rid)
+				return nil, nil, shared.BadRequest("Peran tidak valid: " + rid)
 			}
+			newRoleIDs = append(newRoleIDs, rid)
 		}
 	}
+
+	newBranchIDs := prevBranchIDs
 	if in.BranchIDs != nil {
-		_, _ = tx.Exec(ctx, `DELETE FROM user_branch WHERE user_id = $1`, targetUserID)
+		if _, err := tx.Exec(ctx, `DELETE FROM user_branch WHERE user_id = $1`, targetUserID); err != nil {
+			return nil, nil, shared.Internal("Gagal menghapus cabang lama pengguna.", err)
+		}
+		newBranchIDs = make([]string, 0, len(in.BranchIDs))
 		for _, bid := range in.BranchIDs {
 			if _, err := tx.Exec(ctx, `INSERT INTO user_branch (user_id, branch_id, assigned_by) VALUES ($1, $2, $3)`, targetUserID, bid, actor.ID); err != nil {
-				return nil, shared.BadRequest("Cabang tidak valid: " + bid)
+				return nil, nil, shared.BadRequest("Cabang tidak valid: " + bid)
 			}
+			newBranchIDs = append(newBranchIDs, bid)
 		}
 	}
-	warnings, _ := s.detectUserRiskyPairsTx(ctx, tx, in.RoleIDs)
+
+	// Load updated role and branch refs
+	u.Active = newActive
+	u.Roles = []auth.RoleRef{}
+	urRows, err := tx.Query(ctx, `
+		SELECT r.id, r.code, r.name
+		FROM user_role ur JOIN role r ON r.id = ur.role_id
+		WHERE ur.user_id = $1 ORDER BY r.code
+	`, targetUserID)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal membaca peran pengguna.", err)
+	}
+	for urRows.Next() {
+		var r auth.RoleRef
+		if err := urRows.Scan(&r.ID, &r.Code, &r.Name); err != nil {
+			urRows.Close()
+			return nil, nil, shared.Internal("Gagal memindai peran pengguna.", err)
+		}
+		u.Roles = append(u.Roles, r)
+	}
+	urRows.Close()
+
+	u.Branches = []auth.BranchRef{}
+	ubRows, err := tx.Query(ctx, `
+		SELECT b.id, b.code, b.name
+		FROM user_branch ub JOIN branch b ON b.id = ub.branch_id
+		WHERE ub.user_id = $1 ORDER BY b.code
+	`, targetUserID)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal membaca cabang pengguna.", err)
+	}
+	for ubRows.Next() {
+		var b auth.BranchRef
+		if err := ubRows.Scan(&b.ID, &b.Code, &b.Name); err != nil {
+			ubRows.Close()
+			return nil, nil, shared.Internal("Gagal memindai cabang pengguna.", err)
+		}
+		u.Branches = append(u.Branches, b)
+	}
+	ubRows.Close()
+
+	warnings, err := s.detectUserRiskyPairsTx(ctx, tx, newRoleIDs)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal mendeteksi kombinasi izin berisiko.", err)
+	}
+	u.RiskyPairs = warnings
+
 	if err := WriteAuditTx(ctx, tx, actor, "user_access_update", "app_user", &targetUserID, nil,
-		map[string]any{"active": prevActive},
-		map[string]any{"active": newActive, "roleIds": in.RoleIDs, "branchIds": in.BranchIDs, "warnings": warnings},
+		map[string]any{"active": prevActive, "roleIds": prevRoleIDs, "branchIds": prevBranchIDs},
+		map[string]any{"active": newActive, "roleIds": newRoleIDs, "branchIds": newBranchIDs, "warnings": warnings},
 		reason, meta); err != nil {
-		return nil, shared.Internal("Gagal mencatat audit.", err)
+		return nil, nil, shared.Internal("Gagal mencatat audit.", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, shared.Internal("Gagal commit perubahan akses.", err)
+		return nil, nil, shared.Internal("Gagal commit perubahan akses.", err)
 	}
-	return warnings, nil
+	return &u, warnings, nil
 }
 
 func (s *Service) RevokeUserSessions(ctx context.Context, actor *auth.Actor, targetUserID, reason string, meta AuditMeta) (int64, error) {
 	if err := auth.AuthorizeAny(actor, []string{"admin_settings:cancel", "admin_settings:create"}, ""); err != nil {
 		return 0, err
 	}
-	count, err := s.authSvc.RevokeAllUserSessions(ctx, targetUserID)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, shared.Internal("Gagal memulai transaksi.", err)
 	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE session SET revoked_at = now(), updated_at = now()
+		WHERE user_id = $1 AND revoked_at IS NULL
+	`, targetUserID)
+	if err != nil {
+		return 0, shared.Internal("Gagal mencabut sesi pengguna.", err)
+	}
+	count := tag.RowsAffected()
+	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		reason = "Pencabutan seluruh sesi pengguna oleh admin"
 	}
-	_ = WriteAuditPool(ctx, s.pool, actor, "user_sessions_revoked", "app_user", &targetUserID, nil, nil, map[string]any{"revokedCount": count}, reason, meta)
+	if err := WriteAuditTx(ctx, tx, actor, "user_sessions_revoked", "app_user", &targetUserID, nil, nil, map[string]any{"revokedCount": count}, reason, meta); err != nil {
+		return 0, shared.Internal("Gagal mencatat audit.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, shared.Internal("Gagal commit pencabutan sesi.", err)
+	}
 	return count, nil
 }
 
@@ -735,7 +1100,13 @@ func (s *Service) UnlockUser(ctx context.Context, actor *auth.Actor, targetUserI
 	if err := auth.Authorize(actor, "admin_settings:create", ""); err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
 		UPDATE app_user SET failed_login_attempts = 0, locked_until = NULL, updated_at = now()
 		WHERE id = $1
 	`, targetUserID)
@@ -745,10 +1116,16 @@ func (s *Service) UnlockUser(ctx context.Context, actor *auth.Actor, targetUserI
 	if tag.RowsAffected() == 0 {
 		return shared.NotFound("Pengguna tidak ditemukan.")
 	}
+	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		reason = "Buka kunci akun oleh admin"
 	}
-	_ = WriteAuditPool(ctx, s.pool, actor, "user_unlock", "app_user", &targetUserID, nil, nil, map[string]any{"unlocked": true}, reason, meta)
+	if err := WriteAuditTx(ctx, tx, actor, "user_unlock", "app_user", &targetUserID, nil, nil, map[string]any{"unlocked": true}, reason, meta); err != nil {
+		return shared.Internal("Gagal mencatat audit.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return shared.Internal("Gagal commit buka kunci akun.", err)
+	}
 	return nil
 }
 
@@ -766,16 +1143,30 @@ type DocCounter struct {
 	Format     string `json:"format"`
 }
 
-func (s *Service) ListNumbering(ctx context.Context, actor *auth.Actor) ([]DocCounter, error) {
-	if err := auth.Authorize(actor, "admin_settings:view", ""); err != nil {
+func (s *Service) ListNumbering(ctx context.Context, actor *auth.Actor, branchIDFilter string) ([]DocCounter, error) {
+	branchIDFilter = strings.TrimSpace(branchIDFilter)
+	if err := auth.Authorize(actor, "admin_settings:view", branchIDFilter); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.doc_type, c.branch_id, b.code, c.period, c.prefix, c.next_seq, c.padding, c.format
-		FROM doc_counter c
-		JOIN branch b ON b.id = c.branch_id
-		ORDER BY c.doc_type, b.code, c.period
-	`)
+	var rows pgx.Rows
+	var err error
+	if branchIDFilter != "" {
+		rows, err = s.pool.Query(ctx, `
+			SELECT c.id, c.doc_type, c.branch_id, b.code, c.period, c.prefix, c.next_seq, c.padding, c.format
+			FROM doc_counter c
+			JOIN branch b ON b.id = c.branch_id
+			WHERE c.branch_id = $1
+			ORDER BY c.doc_type, b.code, c.period
+		`, branchIDFilter)
+	} else {
+		rows, err = s.pool.Query(ctx, `
+			SELECT c.id, c.doc_type, c.branch_id, b.code, c.period, c.prefix, c.next_seq, c.padding, c.format
+			FROM doc_counter c
+			JOIN branch b ON b.id = c.branch_id
+			WHERE c.branch_id = ANY($1)
+			ORDER BY c.doc_type, b.code, c.period
+		`, actor.BranchIDs)
+	}
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca penomoran.", err)
 	}
@@ -801,24 +1192,37 @@ type UpsertNumberingInput struct {
 }
 
 func (s *Service) UpsertNumbering(ctx context.Context, actor *auth.Actor, in UpsertNumberingInput, meta AuditMeta) (*DocCounter, error) {
+	in.DocType = strings.ToUpper(strings.TrimSpace(in.DocType))
+	in.BranchID = strings.TrimSpace(in.BranchID)
+	in.Period = strings.TrimSpace(in.Period)
+	in.Prefix = strings.ToUpper(strings.TrimSpace(in.Prefix))
+	in.Format = strings.TrimSpace(in.Format)
+
 	if err := auth.Authorize(actor, "admin_settings:create", in.BranchID); err != nil {
 		return nil, err
 	}
-	in.DocType = strings.ToUpper(strings.TrimSpace(in.DocType))
-	in.Period = strings.TrimSpace(in.Period)
-	in.Prefix = strings.ToUpper(strings.TrimSpace(in.Prefix))
 	if in.DocType == "" || in.BranchID == "" || in.Period == "" || in.Prefix == "" {
 		return nil, shared.BadRequest("docType, branchId, period, dan prefix wajib diisi.")
 	}
 	if in.Padding <= 0 || in.Padding > 10 {
 		in.Padding = 4
 	}
-	if strings.TrimSpace(in.Format) == "" {
+	if in.Format == "" {
 		in.Format = "{PREFIX}-{SERIES}-{PERIOD}-{SEQ}"
 	}
+	if !strings.Contains(in.Format, "{SEQ}") || !strings.Contains(in.Format, "{SERIES}") || !strings.Contains(in.Format, "{PERIOD}") {
+		return nil, shared.BadRequest("Format penomoran wajib memuat {SERIES}, {PERIOD}, dan {SEQ}.")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	id := shared.NewID("ctr")
 	var d DocCounter
-	err := s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO doc_counter (id, doc_type, branch_id, period, prefix, next_seq, padding, format)
 		VALUES ($1, $2, $3, $4, $5, 1, $6, $7)
 		ON CONFLICT (doc_type, branch_id, period)
@@ -830,7 +1234,12 @@ func (s *Service) UpsertNumbering(ctx context.Context, actor *auth.Actor, in Ups
 	if err != nil {
 		return nil, shared.Internal("Gagal menyimpan konfigurasi penomoran.", err)
 	}
-	_ = WriteAuditPool(ctx, s.pool, actor, "numbering_upsert", "doc_counter", &d.ID, &d.BranchID, nil, d, "Ubah konfigurasi penomoran", meta)
+	if err := WriteAuditTx(ctx, tx, actor, "numbering_upsert", "doc_counter", &d.ID, &d.BranchID, nil, d, "Ubah konfigurasi penomoran", meta); err != nil {
+		return nil, shared.Internal("Gagal mencatat audit.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, shared.Internal("Gagal commit konfigurasi penomoran.", err)
+	}
 	return &d, nil
 }
 
@@ -847,17 +1256,35 @@ func NextDocNumberTx(ctx context.Context, tx pgx.Tx, docType, branchID, postingD
 		return "", shared.NotFound("Cabang tidak ditemukan untuk penomoran.")
 	}
 
-	prefix := docType
-	if len(prefix) > 4 {
-		prefix = prefix[:4]
+	// Inherit prefix, padding, and format from the most recent existing counter for this doc_type
+	// (prefer same branch first, then any branch, ordered by period DESC, updated_at DESC).
+	var (
+		tmplPrefix  string
+		tmplPadding int
+		tmplFormat  string
+	)
+	err := tx.QueryRow(ctx, `
+		SELECT prefix, padding, format
+		FROM doc_counter
+		WHERE doc_type = $1
+		ORDER BY (branch_id = $2) DESC, period DESC, updated_at DESC
+		LIMIT 1
+	`, docType, branchID).Scan(&tmplPrefix, &tmplPadding, &tmplFormat)
+	if errors.Is(err, pgx.ErrNoRows) {
+		tmplPrefix = strings.ToUpper(strings.TrimSpace(docType))
+		tmplPadding = 4
+		tmplFormat = "{PREFIX}-{SERIES}-{PERIOD}-{SEQ}"
+	} else if err != nil {
+		return "", shared.Internal("Gagal membaca template penomoran.", err)
 	}
+
 	counterID := shared.NewID("ctr")
 	// Ensure row exists before FOR UPDATE
-	_, err := tx.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO doc_counter (id, doc_type, branch_id, period, prefix, next_seq, padding, format)
-		VALUES ($1, $2, $3, $4, $5, 1, 4, '{PREFIX}-{SERIES}-{PERIOD}-{SEQ}')
+		VALUES ($1, $2, $3, $4, $5, 1, $6, $7)
 		ON CONFLICT (doc_type, branch_id, period) DO NOTHING
-	`, counterID, docType, branchID, periodKey, prefix)
+	`, counterID, docType, branchID, periodKey, tmplPrefix, tmplPadding, tmplFormat)
 	if err != nil {
 		return "", shared.Internal("Gagal menyiapkan counter penomoran.", err)
 	}

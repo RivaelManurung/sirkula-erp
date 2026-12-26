@@ -7,10 +7,16 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"sirkula/api/internal/auth"
 	"sirkula/api/internal/shared"
 )
+
+func isExclusionViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23P01"
+}
 
 type AccountingPeriod struct {
 	ID           string     `json:"id"`
@@ -79,6 +85,19 @@ func (s *Service) CreatePeriod(ctx context.Context, actor *auth.Actor, in Create
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	var overlapCode string
+	err = tx.QueryRow(ctx, `
+		SELECT code FROM accounting_period
+		WHERE start_date <= $2::date AND end_date >= $1::date
+		LIMIT 1
+	`, in.StartDate, in.EndDate).Scan(&overlapCode)
+	if err == nil {
+		return nil, shared.Conflict("Periode bertabrakan dengan periode lain (" + overlapCode + ").")
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.Internal("Gagal memeriksa tumpang tindih periode.", err)
+	}
+
 	id := shared.NewID("period")
 	var p AccountingPeriod
 	err = tx.QueryRow(ctx, `
@@ -89,6 +108,9 @@ func (s *Service) CreatePeriod(ctx context.Context, actor *auth.Actor, in Create
 		&p.ID, &p.Code, &p.Name, &p.StartDate, &p.EndDate, &p.Status, &p.LockedAt, &p.LockedBy, &p.ReopenedAt, &p.ReopenedBy, &p.ReopenReason,
 	)
 	if err != nil {
+		if isExclusionViolation(err) {
+			return nil, shared.Conflict("Periode bertabrakan dengan periode lain.")
+		}
 		if isUniqueViolation(err) {
 			return nil, shared.Conflict("Kode periode sudah ada.")
 		}
@@ -199,23 +221,43 @@ func (s *Service) ReopenPeriod(ctx context.Context, actor *auth.Actor, periodID,
 
 // RequireOpenPeriodTx finds the period covering postingDate and ensures it is open (BR-09, INV-T09).
 func RequireOpenPeriodTx(ctx context.Context, tx pgx.Tx, postingDate string) (string, error) {
-	var id, code, status string
-	err := tx.QueryRow(ctx, `
+	rows, err := tx.Query(ctx, `
 		SELECT id, code, status
 		FROM accounting_period
 		WHERE start_date <= $1::date AND end_date >= $1::date
-		ORDER BY start_date DESC
-		LIMIT 1
+		ORDER BY start_date ASC, id ASC
+		LIMIT 2
 		FOR SHARE
-	`, postingDate).Scan(&id, &code, &status)
+	`, postingDate)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", shared.PeriodLocked("Tidak ada periode akuntansi untuk tanggal posting " + postingDate + ".")
-		}
 		return "", shared.Internal("Gagal memeriksa periode akuntansi.", err)
 	}
-	if status != "open" {
-		return "", shared.PeriodLocked("Periode " + code + " sudah terkunci; posting atau pembatalan ditolak.")
+	defer rows.Close()
+
+	type match struct {
+		id     string
+		code   string
+		status string
 	}
-	return id, nil
+	var matches []match
+	for rows.Next() {
+		var m match
+		if err := rows.Scan(&m.id, &m.code, &m.status); err != nil {
+			return "", shared.Internal("Gagal membaca periode akuntansi.", err)
+		}
+		matches = append(matches, m)
+	}
+	if err := rows.Err(); err != nil {
+		return "", shared.Internal("Gagal membaca periode akuntansi.", err)
+	}
+	if len(matches) == 0 {
+		return "", shared.PeriodLocked("Tidak ada periode akuntansi untuk tanggal posting " + postingDate + ".")
+	}
+	if len(matches) > 1 {
+		return "", shared.Conflict("Ditemukan lebih dari satu periode akuntansi untuk tanggal posting " + postingDate + ".")
+	}
+	if matches[0].status != "open" {
+		return "", shared.PeriodLocked("Periode " + matches[0].code + " sudah terkunci; posting atau pembatalan ditolak.")
+	}
+	return matches[0].id, nil
 }
