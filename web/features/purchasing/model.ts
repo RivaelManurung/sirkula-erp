@@ -9,9 +9,12 @@ export type Dict = Record<string, string>;
 export type Row = Record<string, unknown>;
 
 export type ItemOpt = { id: string; code: string; name: string; itemType: string; baseUomId: string; hasBatch: boolean; hasSerial: boolean };
-export type PoLineOpt = { id: string; itemId: string; uomId: string; label: string; remaining: string };
+export type PoLineOpt = { id: string; itemId: string; uomId: string; unitPrice?: string; label: string; remaining: string };
 
-export type Ctx = { poLines: PoLineOpt[]; receiptLines: { id: string; label: string; remaining: string }[] };
+export type Ctx = {
+  poLines: PoLineOpt[];
+  receiptLines: { id: string; itemId?: string; label: string; remaining: string }[];
+};
 export type Opts = {
   branches: Option[];
   vendors: Option[];
@@ -178,7 +181,9 @@ export const docConfigs: Record<string, DocConfig> = {
     slug: "goods-receipts", route: "penerimaan", title: "Penerimaan Barang", listPath: "/pembelian/penerimaan", apiBase: "/goods-receipts", print: "goods-receipts",
     header: (o) => [branchField(o), docDateField(), postingDateField(),
       { name: "vendorId", label: "Pemasok", kind: "select", options: o.vendors, required: true }, { name: "poId", label: "Pesanan pembelian", kind: "select", options: o.pos, required: true },
-      { name: "warehouseId", label: "Gudang tujuan", kind: "select", options: o.warehouses, required: true }, { name: "notes", label: "Catatan", kind: "textarea" }],
+      { name: "warehouseId", label: "Gudang tujuan", kind: "select", options: o.warehouses, required: true },
+      { name: "inspectionRequired", label: "Perlu inspeksi masuk (karantina)", kind: "check" },
+      { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [
       { key: "poLineId", label: "Baris PO", kind: "select", options: (_o, _h, c) => c.poLines.map((l) => ({ value: l.id, label: `${l.label} (sisa ${l.remaining})` })), width: "240px" },
       { key: "qtyReceived", label: "Diterima", kind: "qty" }, { key: "qtyRejected", label: "Ditolak", kind: "qty", width: "90px" },
@@ -205,8 +210,12 @@ export const docConfigs: Record<string, DocConfig> = {
       { name: "poId", label: "Pesanan pembelian", kind: "select", options: o.pos }, { name: "paymentTermId", label: "Termin pembayaran", kind: "select", options: o.terms },
       { name: "withholdingTypeId", label: "Jenis potongan PPh", kind: "select", options: o.withholding },
       { name: "termsTemplateId", label: "Template syarat & ketentuan", kind: "select", options: o.termsTemplates }, { name: "notes", label: "Catatan", kind: "textarea" }],
-    columns: [itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }, { key: "accountId", label: "Akun beban (jasa)", kind: "select", options: (o) => o.accounts }],
-    lineToApi: (r) => ({ itemId: r.itemId, uomId: r.uomId, qty: r.qty, unitPrice: r.unitPrice, taxCodeId: r.taxCodeId || "", accountId: r.accountId || "" }),
+    columns: [
+      { key: "poLineId", label: "Baris PO (opsional)", kind: "select", options: (_o, _h, c) => c.poLines.map((l) => ({ value: l.id, label: `${l.label} (sisa ${l.remaining})` })), width: "200px" },
+      { key: "receiptLineId", label: "Baris GR (opsional)", kind: "select", options: (_o, _h, c) => c.receiptLines.map((l) => ({ value: l.id, label: `${l.label} (sisa ${l.remaining})` })), width: "200px" },
+      itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }, { key: "accountId", label: "Akun beban (jasa)", kind: "select", options: (o) => o.accounts },
+    ],
+    lineToApi: (r) => ({ itemId: r.itemId, uomId: r.uomId, qty: r.qty, unitPrice: r.unitPrice, taxCodeId: r.taxCodeId || "", accountId: r.accountId || "", poLineId: r.poLineId || "", receiptLineId: r.receiptLineId || "" }),
     chargeColumns: chargeCols,
     chargeToApi,
     actions: (doc) => doc.status === "posted" ? [
@@ -219,17 +228,19 @@ export const docConfigs: Record<string, DocConfig> = {
       { name: "vendorId", label: "Pemasok", kind: "select", options: o.vendors, required: true }, { name: "kind", label: "Jenis", kind: "select", options: [{ value: "payment", label: "Pembayaran tagihan" }, { value: "advance", label: "Uang muka pemasok" }], required: true, value: "payment" },
       { name: "bankAccountId", label: "Rekening kas/bank", kind: "select", options: o.banks, required: true }, { name: "amount", label: "Jumlah dibayar", kind: "decimal", required: true },
       { name: "billId", label: "Alokasikan ke tagihan", kind: "select", options: o.bills }, { name: "pphAmount", label: "Potongan PPh", kind: "decimal" },
-      { name: "withholdingTypeId", label: "Jenis PPh", kind: "select", options: o.withholding }, { name: "bankFeeAmount", label: "Biaya bank", kind: "decimal" }, { name: "reference", label: "Referensi", kind: "text" }, { name: "notes", label: "Catatan", kind: "textarea" }],
+      { name: "withholdingTypeId", label: "Jenis PPh", kind: "select", options: o.withholding }, { name: "bankFeeAmount", label: "Biaya bank", kind: "decimal" },
+      { name: "bankFeeAccountId", label: "Akun biaya bank", kind: "select", options: o.accounts },
+      { name: "reference", label: "Referensi", kind: "text" }, { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [],
     buildBody: (h) => {
-      const deductions = buildPaymentDeductions({ pphAmount: h.pphAmount, withholdingTypeId: h.withholdingTypeId, bankFeeAmount: h.bankFeeAmount });
+      const deductions = buildPaymentDeductions({ pphAmount: h.pphAmount, withholdingTypeId: h.withholdingTypeId, bankFeeAmount: h.bankFeeAmount, bankFeeAccountId: h.bankFeeAccountId });
       const allocations = buildPaymentAllocations(h.kind, h.billId, h.amount);
       return { branchId: h.branchId, docDate: h.docDate, postingDate: h.postingDate, vendorId: h.vendorId, kind: h.kind || "payment", bankAccountId: h.bankAccountId, amount: h.amount, reference: h.reference || "", notes: h.notes || "", deductions, allocations };
     },
   },
   "purchase-returns": {
     slug: "purchase-returns", route: "retur", title: "Retur Pembelian", listPath: "/pembelian/retur", apiBase: "/purchase-returns", print: "purchase-returns",
-    header: (o) => [{ name: "receiptId", label: "Penerimaan barang", kind: "select", options: o.receipts, required: true }, { name: "reason", label: "Alasan retur", kind: "textarea", required: true }, docDateField(), postingDateField(),
+    header: (o) => [branchField(o), { name: "vendorId", label: "Pemasok", kind: "select", options: o.vendors }, { name: "receiptId", label: "Penerimaan barang", kind: "select", options: o.receipts, required: true }, { name: "reason", label: "Alasan retur", kind: "textarea", required: true }, docDateField(), postingDateField(),
       { name: "billId", label: "Tagihan terkait (opsional)", kind: "select", options: o.bills }, { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [{ key: "receiptLineId", label: "Baris penerimaan", kind: "select", options: (_o, _h, c) => c.receiptLines.map((l) => ({ value: l.id, label: `${l.label} (sisa ${l.remaining})` })), width: "260px" }, { key: "qty", label: "Jumlah diretur", kind: "qty" }],
     emptyRow: () => ({ receiptLineId: "", qty: "" }),
@@ -237,7 +248,7 @@ export const docConfigs: Record<string, DocConfig> = {
   },
   "debit-notes": {
     slug: "debit-notes", route: "nota-koreksi", title: "Nota Koreksi Harga", listPath: "/pembelian/nota-koreksi", apiBase: "/debit-notes", print: "debit-notes",
-    header: (o) => [{ name: "billId", label: "Tagihan pemasok", kind: "select", options: o.bills, required: true }, { name: "direction", label: "Arah", kind: "select", options: [{ value: "debit", label: "Debit (harga turun)" }, { value: "credit", label: "Kredit (harga naik)" }], value: "debit", required: true }, { name: "reason", label: "Alasan koreksi", kind: "textarea", required: true }, docDateField(), postingDateField(), { name: "notes", label: "Catatan", kind: "textarea" }],
+    header: (o) => [branchField(o), { name: "vendorId", label: "Pemasok", kind: "select", options: o.vendors }, { name: "billId", label: "Tagihan pemasok", kind: "select", options: o.bills, required: true }, { name: "direction", label: "Arah", kind: "select", options: [{ value: "debit", label: "Debit (harga turun)" }, { value: "credit", label: "Kredit (harga naik)" }], value: "debit", required: true }, { name: "reason", label: "Alasan koreksi", kind: "textarea", required: true }, docDateField(), postingDateField(), { name: "notes", label: "Catatan", kind: "textarea" }],
     columns: [{ key: "description", label: "Keterangan", kind: "text", width: "260px" }, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }],
     lineToApi: (r) => ({ description: r.description, qty: r.qty, unitPrice: r.unitPrice, taxCodeId: r.taxCodeId || "" }),
   },

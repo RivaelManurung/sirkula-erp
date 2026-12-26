@@ -56,8 +56,12 @@ export function AccountsScreen() {
   const canEdit = has(user, "accounting:create");
   const screen = findScreen("/keuangan/akun");
   const rootTypes = { asset: "Aset", liability: "Kewajiban", equity: "Ekuitas", income: "Pendapatan", expense: "Beban" };
+  const accountTypes: Record<string, string> = { cash: "Kas", bank: "Bank", receivable: "Piutang", payable: "Utang", advance_supplier: "Uang muka pemasok", advance_customer: "Uang muka pelanggan", stock: "Persediaan", stock_transit: "Persediaan transit", grni: "Diterima belum ditagih", tax_input: "Pajak masukan", tax_output: "Pajak keluaran", tax_prepaid: "Pajak dibayar dimuka", tax_payable: "Utang pajak", fixed_asset: "Aset tetap", accumulated_depreciation: "Akumulasi penyusutan", interbranch: "Antar cabang", equity: "Ekuitas", retained_earnings: "Laba ditahan", opening_clearing: "Kliring saldo awal", income: "Pendapatan", expense: "Beban", cogs: "Harga pokok", other: "Lainnya" };
   const columns = [
-    ...pairs({ code: "Kode", name: "Nama", rootType: "Kelompok", accountType: "Tipe", currency: "Mata uang" }),
+    ...pairs({ code: "Kode", name: "Nama" }),
+      { key: "rootType", label: "Kelompok", render: (row: Record<string, unknown>) => rootTypes[row.rootType as keyof typeof rootTypes] ?? String(row.rootType) },
+      { key: "accountType", label: "Tipe", render: (row: Record<string, unknown>) => accountTypes[String(row.accountType)] ?? String(row.accountType) },
+      ...pairs({ currency: "Mata uang" }),
     { key: "isGroup", label: "Grup", render: (row: Row) => row.isGroup ? "Grup" : "Akun" },
     statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"]),
   ];
@@ -536,17 +540,67 @@ export function PartiesScreen() {
         field("creditLimit", "Limit kredit", { kind: "decimal", value: "0.00" }),
       ],
     }) : undefined,
-    actions: (row) => canEdit ? [{
-      label: "Ubah",
-      edit: () => ({
-        title: "Ubah kontak", path: idPath("/parties", row), method: "PUT",
-        fields: withValues([
-          field("name", "Nama", { required: true }),
-          field("npwp", "NPWP"),
-          field("creditLimit", "Limit kredit", { kind: "decimal" }),
-          field("active", "Aktif", { kind: "check" }),
-        ], row),
-      }),
-    }] : [],
+    actions: (row) => canEdit ? [
+      {
+        label: "Ubah",
+        edit: () => ({
+          title: "Ubah kontak", path: idPath("/parties", row), method: "PUT",
+          fields: withValues([
+            field("name", "Nama", { required: true }),
+            field("npwp", "NPWP"),
+            field("creditLimit", "Limit kredit", { kind: "decimal" }),
+            field("active", "Aktif", { kind: "check" }),
+          ], row),
+        }),
+      },
+      ...(row.isSupplier ? [
+        {
+          label: "Pengaturan pemasok",
+          edit: async () => {
+            const current = await api<{ data: Record<string, unknown> }>(`${idPath("/parties", row)}/supplier-setting`)
+              .then((r) => r.data ?? {})
+              .catch(() => ({} as Record<string, unknown>));
+            return {
+              title: `Pengaturan pemasok — ${str(row, "name")}`,
+              path: `${idPath("/parties", row)}/supplier-setting`,
+              method: "PUT" as const,
+              description: "Atur wajib PO/penerimaan, toleransi selisih, dan blokir transaksi pemasok (PUR-16, PUR-18).",
+              fields: [
+                field("requirePo", "Wajib PO sebelum tagihan barang", { kind: "check", value: current.requirePo !== false }),
+                field("requireReceipt", "Wajib penerimaan sebelum tagihan barang", { kind: "check", value: current.requireReceipt !== false }),
+                field("matchTolerance", "Toleransi selisih (Rp)", { kind: "decimal", value: String(current.matchTolerance ?? "0.00") }),
+                field("blockType", "Blokir pemasok", {
+                  kind: "select",
+                  value: String(current.blockType ?? "none"),
+                  options: [
+                    { value: "none", label: "Tidak diblokir" },
+                    { value: "bills", label: "Blokir tagihan" },
+                    { value: "payments", label: "Blokir pembayaran" },
+                    { value: "all", label: "Blokir semua" },
+                  ],
+                }),
+                field("blockReason", "Alasan blokir", { kind: "textarea", value: String(current.blockReason ?? "") }),
+                field("blockUntil", "Blokir sampai tanggal (opsional)", { kind: "date", value: String(current.blockUntil ?? "") }),
+              ],
+            };
+          },
+        },
+        {
+          label: "Tambah rekening bank",
+          edit: () => ({
+            title: `Rekening bank pemasok — ${str(row, "name")}`,
+            path: `${idPath("/parties", row)}/bank-accounts`,
+            method: "POST" as const,
+            description: "Perubahan rekening bank pemasok dikirim ke inbox persetujuan dan baru berlaku setelah disetujui (MD-16, APR-08).",
+            fields: [
+              field("bankName", "Nama bank", { required: true }),
+              field("accountNumber", "Nomor rekening", { required: true }),
+              field("accountHolder", "Nama pemilik rekening", { required: true }),
+              field("branchName", "Cabang bank"),
+            ],
+          }),
+        },
+      ] : []),
+    ] : [],
   }} />;
 }

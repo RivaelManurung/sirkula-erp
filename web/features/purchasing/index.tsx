@@ -84,6 +84,19 @@ export function PurchaseListScreen({ path }: { path: string }) {
         ],
         mapValues: (v) => ({ ...v, active: v.active !== false }),
       }),
+      actions: (row) => [{
+        label: "Ubah",
+        edit: () => ({
+          title: "Ubah template syarat", path: `/terms-templates/${encodeURIComponent(row.id)}`, method: "PUT", label: "Simpan",
+          fields: [
+            { name: "code", label: "Kode", required: true, value: str(row, "code") },
+            { name: "name", label: "Nama", required: true, value: str(row, "name") },
+            { name: "content", label: "Isi syarat & ketentuan", kind: "textarea", required: true, value: str(row, "content") },
+            { name: "active", label: "Aktif", kind: "check", value: row.active !== false },
+          ],
+          mapValues: (v) => ({ ...v, active: v.active !== false }),
+        }),
+      }],
     },
   };
   const config = configs[kind];
@@ -158,6 +171,19 @@ export function BankAccountsScreen({ path }: { path: string }) {
       ],
       mapValues: (v) => ({ ...v, active: v.active !== false }),
     }),
+    actions: (row) => [{
+      label: "Ubah",
+      edit: () => ({
+        title: "Ubah rekening kas/bank", path: `/bank-accounts/${encodeURIComponent(row.id)}`, method: "PUT", label: "Simpan",
+        fields: [
+          { name: "name", label: "Nama", required: true, value: str(row, "name") },
+          { name: "bankName", label: "Nama bank", value: str(row, "bankName") },
+          { name: "accountNumber", label: "Nomor rekening", value: str(row, "accountNumber") },
+          { name: "active", label: "Aktif", kind: "check", value: row.active !== false },
+        ],
+        mapValues: (v) => ({ ...v, active: v.active !== false }),
+      }),
+    }],
   };
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   return <ResourceList screen={screen} config={config} />;
@@ -200,6 +226,20 @@ export function ApprovalRulesScreen({ path }: { path: string }) {
       ],
       mapValues: (v) => ({ ...v, branchId: v.branchId || "", active: v.active !== false }),
     }),
+    actions: (row) => [{
+      label: "Ubah",
+      edit: () => ({
+        title: "Ubah aturan persetujuan", path: `/approval-rules/${encodeURIComponent(row.id)}`, method: "PUT", label: "Simpan",
+        fields: [
+          { name: "docType", label: "Jenis dokumen", kind: "select", required: true, options: docTypeOptions, value: str(row, "docType") },
+          { name: "minAmount", label: "Ambang minimum", kind: "decimal", required: true, value: str(row, "minAmount") },
+          { name: "roleId", label: "Peran penyetuju", kind: "select", required: true, options: roles, value: str(row, "roleId") },
+          { name: "branchId", label: "Cabang (kosong = semua)", kind: "select", options: branches, value: str(row, "branchId") },
+          { name: "active", label: "Aktif", kind: "check", value: row.active !== false },
+        ],
+        mapValues: (v) => ({ ...v, branchId: v.branchId || "", active: v.active !== false }),
+      }),
+    }],
   };
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   return <ResourceList screen={screen} config={config} />;
@@ -212,35 +252,67 @@ export function ApprovalsScreen({ path }: { path: string }) {
   const [problem, setProblem] = useState("");
   const [revision, setRevision] = useState(0);
   const [reason, setReason] = useState("");
+  const [statusFilter, setStatusFilter] = useState("menunggu");
+  const [docTypeFilter, setDocTypeFilter] = useState("");
   useEffect(() => {
-    api<{ data: Record<string, unknown>[] }>("/approvals?status=menunggu")
+    const qs = new URLSearchParams({ status: statusFilter });
+    if (docTypeFilter) qs.set("docType", docTypeFilter);
+    api<{ data: Record<string, unknown>[] }>(`/approvals?${qs}`)
       .then((r) => { setRows(r.data); setProblem(""); })
       .catch((e: unknown) => { setRows([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat persetujuan."); });
-  }, [revision]);
-  async function decide(id: string, decision: string) {
+  }, [revision, statusFilter, docTypeFilter]);
+  async function decide(id: string, decision: "setujui" | "tolak" | "kembalikan") {
+    if ((decision === "tolak" || decision === "kembalikan") && !reason.trim()) {
+      setProblem("Alasan wajib diisi untuk menolak atau mengembalikan permintaan.");
+      return;
+    }
     setProblem(""); setNotice("");
     try {
-      await api(`/approvals/${encodeURIComponent(id)}/decide`, { method: "POST", body: JSON.stringify({ decision, reason: reason || decision }) });
+      await api(`/approvals/${encodeURIComponent(id)}/decide`, { method: "POST", body: JSON.stringify({ decision, reason: reason.trim() || decision }) });
       setNotice("Keputusan tersimpan."); setReason(""); setRevision((v) => v + 1);
     } catch (e) { setProblem(e instanceof ApiError ? e.message : "Gagal menyimpan keputusan."); }
   }
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
+  const approvalStatusLabel: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
+    menunggu: { label: "Menunggu", tone: "warn" },
+    disetujui: { label: "Disetujui", tone: "good" },
+    ditolak: { label: "Ditolak", tone: "bad" },
+    dikembalikan: { label: "Dikembalikan", tone: "warn" },
+  };
   return <>
     <PageHeader title={screen.title} />
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
-    <label className="form-field" style={{ maxWidth: 420 }}><span>Catatan keputusan</span>
-      <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Opsional" /></label>
+    <div className="form-fields" style={{ maxWidth: 820, marginBottom: 12 }}>
+      <label className="form-field"><span>Status</span>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="menunggu">Menunggu</option>
+          <option value="semua">Semua</option>
+        </select></label>
+      <label className="form-field"><span>Jenis dokumen</span>
+        <select value={docTypeFilter} onChange={(e) => setDocTypeFilter(e.target.value)}>
+          <option value="">Semua jenis</option>
+          {docTypeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select></label>
+      <label className="form-field"><span>Alasan / catatan keputusan</span>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Wajib untuk tolak / kembalikan" /></label>
+    </div>
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
-      : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada persetujuan menunggu" description="Semua permintaan persetujuan sudah diputuskan." />
-        : <DataTable rows={rows.map((r): Rec => ({ ...r, id: String(r.id) }))} title="Menunggu persetujuan" columns={[
+      : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada persetujuan" description="Tidak ada permintaan persetujuan pada filter ini." />
+        : <DataTable rows={rows.map((r): Rec => ({ ...r, id: String(r.id) }))} title="Daftar persetujuan" columns={[
           { key: "docType", label: "Jenis dokumen", render: (r) => String(r.docType ?? "—") }, { key: "docNumber", label: "Nomor", render: (r) => String(r.docNumber ?? r.docId ?? "—") },
           { key: "amount", label: "Nilai", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
           { key: "requiredRole", label: "Peran penyetuju", render: (r) => String(r.requiredRole ?? r.requiredRoleId ?? "—") },
-          { key: "status", label: "Status", render: () => <Status tone="warn">Menunggu</Status> },
-          { key: "id", label: "Aksi", render: (r) => r.canDecide
-            ? <span className="inline-actions"><button className="button primary" onClick={() => void decide(String(r.id), "setujui")}>Setujui</button>
-              <button className="button" onClick={() => void decide(String(r.id), "tolak")}>Tolak</button></span> : <span className="muted">Bukan penyetuju</span> },
+          { key: "status", label: "Status", render: (r) => {
+            const info = approvalStatusLabel[String(r.status ?? "menunggu")] ?? { label: String(r.status ?? "—") };
+            return <Status tone={info.tone}>{info.label}</Status>;
+          } },
+          { key: "id", label: "Aksi", render: (r) => r.status === "menunggu" && r.canDecide
+            ? <span className="inline-actions">
+              <button className="button primary" onClick={() => void decide(String(r.id), "setujui")}>Setujui</button>
+              <button className="button" onClick={() => void decide(String(r.id), "kembalikan")}>Kembalikan</button>
+              <button className="button" onClick={() => void decide(String(r.id), "tolak")}>Tolak</button>
+            </span> : <span className="muted">{r.status === "menunggu" ? "Bukan penyetuju" : String(r.decisionReason ?? "—")}</span> },
         ]} />}
   </>;
 }
@@ -264,10 +336,28 @@ function ReportTable({ title, endpoint, columns }: { title: string; endpoint: st
 
 export function APAgingScreen({ path }: { path: string }) {
   const screen = findScreen(path);
+  const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
+  const [branchId, setBranchId] = useState("");
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    api<{ data: { id: string; name: string }[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
+  }, []);
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
+  const qs = new URLSearchParams();
+  if (asOf) qs.set("asOf", asOf);
+  if (branchId) qs.set("branchId", branchId);
+  const endpoint = `/reports/ap-aging${qs.size ? `?${qs}` : ""}`;
   return <>
     <PageHeader title={screen.title} />
-    <ReportTable title="Aging utang usaha per pemasok" endpoint="/reports/ap-aging" columns={[
+    <div className="form-fields" style={{ maxWidth: 520, marginBottom: 16 }}>
+      <label className="form-field"><span>Per tanggal</span><input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+      <label className="form-field"><span>Cabang</span>
+        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+          <option value="">Semua cabang</option>
+          {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select></label>
+    </div>
+    <ReportTable title="Aging utang usaha per pemasok" endpoint={endpoint} columns={[
       { key: "vendorName", label: "Pemasok" }, money("current", "Belum jatuh tempo"), money("days1To30", "1–30 hari"),
       money("days31To60", "31–60 hari"), money("days61To90", "61–90 hari"), money("over90", "> 90 hari"), money("total", "Total"),
     ]} />
@@ -276,19 +366,41 @@ export function APAgingScreen({ path }: { path: string }) {
 
 export function PurchasingReportScreen({ path }: { path: string }) {
   const screen = findScreen(path);
+  const [from, setFrom] = useState(() => new Date().toISOString().slice(0, 8) + "01");
+  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [branchId, setBranchId] = useState("");
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    api<{ data: { id: string; name: string }[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
+  }, []);
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
+  const pQs = new URLSearchParams();
+  if (from) pQs.set("from", from);
+  if (to) pQs.set("to", to);
+  if (branchId) pQs.set("branchId", branchId);
+  const bQs = new URLSearchParams();
+  if (branchId) bQs.set("branchId", branchId);
   return <>
     <PageHeader title={screen.title} />
-    <ReportTable title="Pembelian per pemasok (bulan berjalan)" endpoint="/reports/purchasing" columns={[
+    <div className="form-fields" style={{ maxWidth: 680, marginBottom: 16 }}>
+      <label className="form-field"><span>Dari tanggal</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label className="form-field"><span>Sampai tanggal</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      <label className="form-field"><span>Cabang</span>
+        <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+          <option value="">Semua cabang</option>
+          {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select></label>
+    </div>
+    <ReportTable title="Pembelian per pemasok" endpoint={`/reports/purchasing${pQs.size ? `?${pQs}` : ""}`} columns={[
       { key: "vendorName", label: "Pemasok" }, { key: "billCount", label: "Jumlah tagihan", numeric: true },
       money("billTotal", "Total tagihan"), money("taxTotal", "Pajak"), money("returnTotal", "Retur"), money("paidTotal", "Dibayar"),
     ]} />
-    <ReportTable title="Diterima belum ditagih (GRNI)" endpoint="/reports/received-not-billed" columns={[
+    <ReportTable title="Diterima belum ditagih (GRNI)" endpoint={`/reports/received-not-billed${bQs.size ? `?${bQs}` : ""}`} columns={[
       { key: "docNumber", label: "Penerimaan" }, { key: "docDate", label: "Tanggal" }, { key: "vendorName", label: "Pemasok" },
       { key: "itemName", label: "Barang" }, { key: "qty", label: "Qty belum ditagih", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
       money("value", "Nilai"),
     ]} />
-    <ReportTable title="Dipesan belum diterima" endpoint="/reports/ordered-not-received" columns={[
+    <ReportTable title="Dipesan belum diterima" endpoint={`/reports/ordered-not-received${bQs.size ? `?${bQs}` : ""}`} columns={[
       { key: "docNumber", label: "Pesanan" }, { key: "docDate", label: "Tanggal" }, { key: "vendorName", label: "Pemasok" },
       { key: "itemName", label: "Barang" }, { key: "qty", label: "Qty belum diterima", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
       money("value", "Nilai"),

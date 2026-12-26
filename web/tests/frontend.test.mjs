@@ -4,7 +4,10 @@ import { GET, POST } from "../app/api/[...path]/route.ts";
 import {
   buildPaymentAllocations,
   buildPaymentDeductions,
+  chainTypeToHref,
+  docSlugToChainType,
   isZeroDecimalString,
+  remainingQtyString,
 } from "../lib/purchasing.ts";
 import {
   addDecimal,
@@ -74,6 +77,18 @@ test("payload pembayaran F2: potongan PPh/biaya bank dan alokasi tagihan", () =>
     { type: "pph", amount: "20000.00", withholdingTypeId: "wt-1" },
     { type: "bank_fee", amount: "5000.00", accountId: "acc-5-9000" },
   ]);
+  assert.deepEqual(buildPaymentDeductions({ pphAmount: "20000.00", withholdingTypeId: "wt-1", bankFeeAmount: "5000.00", bankFeeAccountId: "acc-fee-custom" }), [
+    { type: "pph", amount: "20000.00", withholdingTypeId: "wt-1" },
+    { type: "bank_fee", amount: "5000.00", accountId: "acc-fee-custom" },
+  ]);
+  assert.equal(remainingQtyString("10", "12", "55"), "65");
+  assert.equal(remainingQtyString("10.5", "2", "1.25"), "19.75");
+  assert.equal(remainingQtyString("100", "1", "100"), "0");
+  assert.equal(docSlugToChainType("purchase-orders"), "purchase_order");
+  assert.equal(docSlugToChainType("vendor-bills"), "vendor_bill");
+  assert.equal(docSlugToChainType("unknown"), undefined);
+  assert.equal(chainTypeToHref("goods_receipt", "gr-1"), "/pembelian/penerimaan/gr-1");
+  assert.equal(chainTypeToHref("unknown", "x"), undefined);
   assert.deepEqual(buildPaymentAllocations("payment", "bill-1", "1000000.00"), [{ billId: "bill-1", amount: "1000000.00" }]);
   assert.deepEqual(buildPaymentAllocations("advance", "bill-1", "1000000.00"), []);
   assert.deepEqual(buildPaymentAllocations("payment", "", "1000000.00"), []);
