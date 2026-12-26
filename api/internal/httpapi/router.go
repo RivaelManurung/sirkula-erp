@@ -180,6 +180,11 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	s.registerF3Routes(prot)
 	s.registerF4Routes(prot)
 	s.registerF5Routes(prot)
+	s.registerF6Assets(prot)
+	s.registerF6Finance(prot)
+	s.registerF6Ops(prot)
+	s.registerF6Platform(prot)
+	s.registerF6Workflow(prot)
 
 	return r
 }
