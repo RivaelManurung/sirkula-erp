@@ -308,17 +308,25 @@ func TestF0ReviewFixes(t *testing.T) {
 		_ = createUser("Conc Lock", email, pass, []string{"role-sales"}, []string{"branch-jkt"})
 
 		var wg sync.WaitGroup
+		unauthCount := make(chan int, 12)
 		for i := 0; i < 12; i++ {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				r := doJSON(t, env.router, "POST", "/api/auth/login", map[string]string{"email": email, "password": "Salah!"}, nil, nil)
-				if r.Code != http.StatusUnauthorized {
-					t.Errorf("wrong password expected 401 (no leak), got %d", r.Code)
+				if r.Code != http.StatusUnauthorized && r.Code != http.StatusTooManyRequests {
+					t.Errorf("wrong password expected 401 or 429 (once locked), got %d", r.Code)
+				}
+				if r.Code == http.StatusUnauthorized {
+					unauthCount <- 1
 				}
 			}()
 		}
 		wg.Wait()
+		close(unauthCount)
+		if len(unauthCount) > auth.MaxFailedLoginAttempts {
+			t.Errorf("expected at most %d unauthorized responses before lock, got %d", auth.MaxFailedLoginAttempts, len(unauthCount))
+		}
 
 		// Now correct password MUST return 429.
 		r := doJSON(t, env.router, "POST", "/api/auth/login", map[string]string{"email": email, "password": pass}, nil, nil)

@@ -281,10 +281,13 @@ func TestF0EndToEndAndSecurity(t *testing.T) {
 	}
 	for i := 0; i < auth.MaxFailedLoginAttempts; i++ {
 		r := doJSON(t, env.router, "POST", "/api/auth/login", map[string]string{"email": lockEmail, "password": "Salah!"}, nil, nil)
-		// REV-A6: wrong password always returns 401 so lockout status is not leaked without valid password.
 		if r.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d expected 401, got %d", i+1, r.Code)
 		}
+	}
+	// REV2-A1: while locked, WRONG password MUST also return 429 identically (no guessing during lockout).
+	if r := doJSON(t, env.router, "POST", "/api/auth/login", map[string]string{"email": lockEmail, "password": "MasihSalah!"}, nil, nil); r.Code != http.StatusTooManyRequests {
+		t.Fatalf("locked login with wrong password expected 429, got %d", r.Code)
 	}
 	// Correct password on /api/auth/login MUST return 429
 	if r := doJSON(t, env.router, "POST", "/api/auth/login", map[string]string{"email": lockEmail, "password": lockPass}, nil, nil); r.Code != http.StatusTooManyRequests {
@@ -299,7 +302,7 @@ func TestF0EndToEndAndSecurity(t *testing.T) {
 		t.Fatal("expected no session cookie on locked sign-in/email")
 	}
 
-	// Inactive user MUST return 403 on BOTH login paths
+	// REV2-A1: inactive user MUST return identical 401 on login paths (no status leak via 403).
 	inactiveEmail := "inactive@sirkula.local"
 	inRec := doJSON(t, env.router, "POST", "/api/users", map[string]any{
 		"name":      "Inactive User",
@@ -322,8 +325,8 @@ func TestF0EndToEndAndSecurity(t *testing.T) {
 	if updRec.Code != http.StatusOK {
 		t.Fatalf("deactivate user failed: %d %s", updRec.Code, updRec.Body.String())
 	}
-	if r := doJSON(t, env.router, "POST", "/api/auth/sign-in/email", map[string]string{"email": inactiveEmail, "password": lockPass}, nil, nil); r.Code != http.StatusForbidden {
-		t.Fatalf("inactive sign-in/email expected 403, got %d", r.Code)
+	if r := doJSON(t, env.router, "POST", "/api/auth/sign-in/email", map[string]string{"email": inactiveEmail, "password": lockPass}, nil, nil); r.Code != http.StatusUnauthorized {
+		t.Fatalf("inactive sign-in/email expected 401, got %d", r.Code)
 	}
 
 	// 7. Session revocation immediately invalidates active session
