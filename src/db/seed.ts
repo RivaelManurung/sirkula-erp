@@ -106,7 +106,11 @@ export async function runSeed(connectionString?: string): Promise<void> {
 
     // 4. Initial admin user (ADM-01)
     const adminEmail = (process.env.SEED_ADMIN_EMAIL ?? "admin@sirkula.local").toLowerCase()
-    const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? "GantiPasswordAwalIni123!"
+    const envAdminPassword = process.env.SEED_ADMIN_PASSWORD?.trim()
+    if (!envAdminPassword && process.env.NODE_ENV === "production") {
+      throw new Error("SEED_ADMIN_PASSWORD wajib diisi saat seed di lingkungan produksi.")
+    }
+    const adminPassword = envAdminPassword || crypto.randomBytes(16).toString("base64url")
     const adminName = process.env.SEED_ADMIN_NAME ?? "Admin Sirkula"
 
     const existingAdmin = await db

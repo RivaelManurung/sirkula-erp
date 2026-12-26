@@ -17,7 +17,7 @@ let bossInstance: PgBoss | null = null
 export async function getBoss(): Promise<PgBoss> {
   if (!bossInstance) {
     bossInstance = new PgBoss({
-      connectionString: process.env.DATABASE_MIGRATE_URL ?? getDatabaseUrl(),
+      connectionString: getDatabaseUrl(),
       schema: "pgboss",
     })
     bossInstance.on("error", (err) => {

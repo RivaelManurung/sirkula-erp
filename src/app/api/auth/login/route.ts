@@ -29,7 +29,7 @@ export async function POST(req: Request) {
           ? `Akun terkunci sementara hingga ${lockout.lockedUntil.toLocaleTimeString("id-ID")}.`
           : "Akun tidak aktif. Hubungi Admin.",
       },
-      { status: 429 },
+      { status: lockout.lockedUntil ? 429 : 403 },
     )
   }
 

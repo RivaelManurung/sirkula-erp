@@ -8,17 +8,20 @@ const envPath = path.resolve(process.cwd(), ".env")
 const envExamplePath = path.resolve(process.cwd(), ".env.example")
 
 if (!fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
+  const generatedAppDbPassword = crypto.randomBytes(18).toString("base64url")
+  const generatedAdminPassword = crypto.randomBytes(15).toString("base64url")
+  const generatedAuthSecret = crypto.randomBytes(32).toString("hex")
+  const generatedBackupPassphrase = crypto.randomBytes(24).toString("base64url")
+
   let content = fs.readFileSync(envExamplePath, "utf8")
-  content = content.replace(
-    "ganti_dengan_string_acak_minimal_32_karakter",
-    crypto.randomBytes(24).toString("hex"),
-  )
-  content = content.replace(
-    "ganti_dengan_passphrase_backup_aman",
-    crypto.randomBytes(18).toString("base64url"),
-  )
+  content = content.replace("sirkula_app_local_change_me", generatedAppDbPassword)
+  content = content.replace("GantiPasswordAwalIni123!", generatedAdminPassword)
+  content = content.replace("ganti_dengan_string_acak_minimal_32_karakter", generatedAuthSecret)
+  content = content.replace("ganti_dengan_passphrase_backup_aman", generatedBackupPassphrase)
+
   fs.writeFileSync(envPath, content, { mode: 0o600 })
-  console.log("[setup] created .env from .env.example")
+  console.log("[setup] created .env with randomized secrets")
+  console.log(`[setup] Sandi admin awal (tampil sekali, segera ganti): ${generatedAdminPassword}`)
 }
 
 async function main() {

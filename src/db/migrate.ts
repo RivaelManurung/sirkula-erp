@@ -90,15 +90,11 @@ export async function runMigrations(connectionString?: string): Promise<void> {
       }
       await client.query(`REVOKE ALL ON TABLE "_sirkula_migrations" FROM "${roleName}"`)
 
-      // Ensure pg-boss schema is usable if it already exists
-      const bossRes = await client.query(
-        `SELECT 1 FROM information_schema.schemata WHERE schema_name = 'pgboss'`,
-      )
-      if (bossRes.rows.length > 0) {
-        await client.query(`GRANT USAGE, CREATE ON SCHEMA pgboss TO "${roleName}"`)
-        await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA pgboss TO "${roleName}"`)
-        await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA pgboss TO "${roleName}"`)
-      }
+      // Ensure pg-boss schema exists and is usable by app role without superuser creds
+      await client.query(`CREATE SCHEMA IF NOT EXISTS "pgboss" AUTHORIZATION "${roleName}"`)
+      await client.query(`GRANT USAGE, CREATE ON SCHEMA pgboss TO "${roleName}"`)
+      await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA pgboss TO "${roleName}"`)
+      await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA pgboss TO "${roleName}"`)
       console.log(`[migrate] configured role ${roleName} with append-only grants`)
     }
   } finally {

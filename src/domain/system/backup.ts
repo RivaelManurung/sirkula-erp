@@ -62,13 +62,21 @@ export function decryptBuffer(payload: Buffer, passphrase: string): Buffer {
 }
 
 export function getBackupDir(): string {
-  const dir = path.resolve(process.cwd(), process.env.BACKUP_DIR ?? "./backups")
+  const configured = process.env.BACKUP_DIR?.trim()
+  const dir = configured
+    ? path.resolve(/*turbopackIgnore: true*/ configured)
+    : path.join(/*turbopackIgnore: true*/ process.cwd(), "backups")
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
 
 export function getBackupPassphrase(): string {
-  return process.env.BACKUP_PASSPHRASE ?? "dev_only_backup_passphrase_change_me"
+  const pass = process.env.BACKUP_PASSPHRASE?.trim()
+  if (pass) return pass
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("BACKUP_PASSPHRASE wajib diisi di lingkungan produksi.")
+  }
+  return "dev_only_backup_passphrase_change_me"
 }
 
 export async function createEncryptedBackup(options: {
@@ -77,7 +85,8 @@ export async function createEncryptedBackup(options: {
   backupDir?: string
   actor?: Actor | null
 }): Promise<{ id: string; filePath: string; fileName: string; sizeBytes: number; sha256: string }> {
-  const url = options.connectionString ?? process.env.DATABASE_MIGRATE_URL ?? process.env.DATABASE_URL
+  // Backup hanya butuh hak SELECT (cukup role aplikasi sirkula_app / BACKUP_DATABASE_URL terpisah)
+  const url = options.connectionString ?? process.env.BACKUP_DATABASE_URL ?? process.env.DATABASE_URL
   const passphrase = options.passphrase ?? getBackupPassphrase()
   const backupDir = options.backupDir ?? getBackupDir()
   fs.mkdirSync(backupDir, { recursive: true })

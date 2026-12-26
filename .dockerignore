@@ -1,0 +1,31 @@
+# Dependencies & build output
+node_modules
+.next
+out
+*.tsbuildinfo
+
+# Secrets & local data
+.env
+.env.*
+!.env.example
+.pgdata
+.pgdata*
+backups
+storage
+*.dump
+*.sql.enc
+*.sql.gz
+*.sirk.enc
+
+# Repository metadata, docs, research, tests
+.git
+.gitignore
+docs
+research_notes
+tests
+reports
+*.xlsx
+*.md
+npm-debug.log*
+.DS_Store
+tmp
