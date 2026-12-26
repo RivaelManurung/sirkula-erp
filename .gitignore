@@ -29,3 +29,9 @@ reports/*
 # OS / Editor
 .DS_Store
 *.log
+
+# Catatan internal (disimpan lokal, tidak dipublikasikan)
+docs/
+research_notes/
+AGENTS.md
+*.xlsx
