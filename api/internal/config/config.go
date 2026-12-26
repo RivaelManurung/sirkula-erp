@@ -26,6 +26,7 @@ type Config struct {
 	BackupDir           string
 	BackupOffsiteDir    string
 	BackupAutoEnabled   bool
+	UploadDir           string
 	SeedAdminName       string
 	SeedAdminEmail      string
 	SeedAdminPassword   string
@@ -120,6 +121,7 @@ func Load() (*Config, error) {
 		BackupDir:           getEnv("BACKUP_DIR", "./backups"),
 		BackupOffsiteDir:    strings.TrimSpace(os.Getenv("BACKUP_OFFSITE_DIR")),
 		BackupAutoEnabled:   backupAutoEnabled,
+		UploadDir:           getEnv("UPLOAD_DIR", "./uploads"),
 		SeedAdminName:       getEnv("SEED_ADMIN_NAME", "Admin Sirkula"),
 		SeedAdminEmail:      strings.TrimSpace(os.Getenv("SEED_ADMIN_EMAIL")),
 		SeedAdminPassword:   os.Getenv("SEED_ADMIN_PASSWORD"),

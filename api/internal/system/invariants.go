@@ -139,5 +139,194 @@ func RunF0Invariants(ctx context.Context, pool *pgxpool.Pool) (*InvariantReport,
 		Detail: fmt.Sprintf("Dokumen tanpa jejak audit: %d, ledger event tanpa audit post/cancel: %d", invT12DocBad, invT12LedgerBad),
 	})
 
+	// Run F1 invariant checks (INV-T01..T06, T13..T16) when tables exist.
+	f1Checks, f1OK, err := runF1Invariants(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	checks = append(checks, f1Checks...)
+	if !f1OK {
+		allOK = false
+	}
+
 	return &InvariantReport{OK: allOK, Checks: checks}, nil
+}
+
+func runF1Invariants(ctx context.Context, pool *pgxpool.Pool) ([]InvariantCheckResult, bool, error) {
+	var hasJournal bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.journal_entry') IS NOT NULL`).Scan(&hasJournal); err != nil || !hasJournal {
+		return nil, true, err
+	}
+
+	checks := []InvariantCheckResult{}
+	allOK := true
+	add := func(id string, bad int, msg string) {
+		ok := bad == 0
+		if !ok {
+			allOK = false
+		}
+		checks = append(checks, InvariantCheckResult{ID: id, OK: ok, Detail: fmt.Sprintf("%s: %d", msg, bad)})
+	}
+
+	// INV-T01: Every journal entry has SUM(debit) = SUM(credit).
+	var badT01 int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM (
+			SELECT e.id
+			FROM journal_entry e
+			LEFT JOIN journal_line l ON l.entry_id = e.id
+			GROUP BY e.id
+			HAVING COALESCE(sum(l.debit), 0) <> COALESCE(sum(l.credit), 0) OR count(l.id) < 2
+		) t
+	`).Scan(&badT01); err != nil {
+		return nil, false, err
+	}
+	add("INV-T01", badT01, "Jurnal tidak seimbang (debit != kredit)")
+
+	// INV-T02: Trial balance balanced across all posted lines.
+	var badT02 int
+	if err := pool.QueryRow(ctx, `
+		SELECT CASE WHEN COALESCE(sum(debit), 0) = COALESCE(sum(credit), 0) THEN 0 ELSE 1 END
+		FROM journal_line
+	`).Scan(&badT02); err != nil {
+		return nil, false, err
+	}
+	add("INV-T02", badT02, "Neraca saldo tidak seimbang")
+
+	// INV-T03: Asset = Liability + Equity + Income - Expense.
+	var badT03 int
+	if err := pool.QueryRow(ctx, `
+		SELECT CASE WHEN COALESCE(sum(
+			CASE a.root_type
+				WHEN 'asset' THEN l.debit - l.credit
+				WHEN 'expense' THEN l.debit - l.credit
+				ELSE l.debit - l.credit
+			END
+		), 0) = 0 THEN 0 ELSE 1 END
+		FROM journal_line l
+		JOIN account a ON a.id = l.account_id
+	`).Scan(&badT03); err != nil {
+		return nil, false, err
+	}
+	add("INV-T03", badT03, "Persamaan akuntansi (Aset = Kewajiban + Ekuitas + Laba Berjalan)")
+
+	// INV-T04: stock_balance matches SUM(stock_ledger) per item-warehouse.
+	var badT04 int
+	if err := pool.QueryRow(ctx, `
+		WITH agg AS (
+			SELECT item_id, warehouse_id, COALESCE(sum(qty_delta), 0) AS qty, COALESCE(sum(value_delta), 0) AS val
+			FROM stock_ledger
+			GROUP BY item_id, warehouse_id
+		)
+		SELECT count(*)
+		FROM stock_balance b
+		FULL OUTER JOIN agg a ON a.item_id = b.item_id AND a.warehouse_id = b.warehouse_id
+		WHERE COALESCE(b.qty, 0) <> COALESCE(a.qty, 0)
+		   OR COALESCE(b.value, 0) <> COALESCE(a.val, 0)
+	`).Scan(&badT04); err != nil {
+		return nil, false, err
+	}
+	add("INV-T04", badT04, "Selisih stock_balance vs SUM(stock_ledger)")
+
+	// INV-T05: qty >= 0; qty = 0 => value = 0.
+	var badT05 int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM stock_balance
+		WHERE qty < 0 OR (qty = 0 AND value <> 0)
+	`).Scan(&badT05); err != nil {
+		return nil, false, err
+	}
+	add("INV-T05", badT05, "Saldo stok negatif atau qty=0 dengan nilai<>0")
+
+	// INV-T06: Total stock_ledger value = GL balance of stock/stock_transit accounts.
+	var badT06 int
+	if err := pool.QueryRow(ctx, `
+		SELECT CASE WHEN
+			COALESCE((SELECT sum(value_delta) FROM stock_ledger), 0)
+			= COALESCE((
+				SELECT sum(l.debit - l.credit)
+				FROM journal_line l
+				JOIN account a ON a.id = l.account_id
+				WHERE a.account_type IN ('stock', 'stock_transit')
+			), 0)
+		THEN 0 ELSE 1 END
+	`).Scan(&badT06); err != nil {
+		return nil, false, err
+	}
+	add("INV-T06", badT06, "Selisih total nilai stock ledger vs buku besar persediaan")
+
+	// INV-T13: Every journal entry balanced per branch.
+	var badT13 int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM (
+			SELECT entry_id, branch_id
+			FROM journal_line
+			GROUP BY entry_id, branch_id
+			HAVING sum(debit) <> sum(credit)
+		) t
+	`).Scan(&badT13); err != nil {
+		return nil, false, err
+	}
+	add("INV-T13", badT13, "Jurnal tidak seimbang per cabang")
+
+	// INV-T14: Batch balance >= 0 and SUM(batch balance) = stock_balance.qty for batch-tracked items.
+	var badT14 int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM stock_batch_balance WHERE qty < 0
+	`).Scan(&badT14); err != nil {
+		return nil, false, err
+	}
+	var badT14Sum int
+	if err := pool.QueryRow(ctx, `
+		WITH bb AS (
+			SELECT item_id, warehouse_id, COALESCE(sum(qty), 0) AS qty
+			FROM stock_batch_balance
+			GROUP BY item_id, warehouse_id
+		)
+		SELECT count(*)
+		FROM stock_balance b
+		JOIN item i ON i.id = b.item_id
+		LEFT JOIN bb ON bb.item_id = b.item_id AND bb.warehouse_id = b.warehouse_id
+		WHERE i.has_batch = true
+		  AND b.qty <> COALESCE(bb.qty, 0)
+	`).Scan(&badT14Sum); err != nil {
+		return nil, false, err
+	}
+	add("INV-T14", badT14+badT14Sum, "Selisih atau saldo batch negatif")
+
+	// INV-T15: Serials with status='di_gudang' per item-warehouse = stock_balance.qty for serial-tracked items.
+	var badT15 int
+	if err := pool.QueryRow(ctx, `
+		WITH sc AS (
+			SELECT item_id, warehouse_id, count(*)::numeric(20,6) AS qty
+			FROM serial
+			WHERE status IN ('di_gudang', 'dalam_perjalanan') AND warehouse_id IS NOT NULL
+			GROUP BY item_id, warehouse_id
+		)
+		SELECT count(*)
+		FROM stock_balance b
+		JOIN item i ON i.id = b.item_id
+		LEFT JOIN sc ON sc.item_id = b.item_id AND sc.warehouse_id = b.warehouse_id
+		WHERE i.has_serial = true
+		  AND b.qty <> COALESCE(sc.qty, 0)
+	`).Scan(&badT15); err != nil {
+		return nil, false, err
+	}
+	add("INV-T15", badT15, "Selisih jumlah seri di gudang vs stock_balance")
+
+	// INV-T16: Open item targets do not flip sign (receivable/payable remaining >= 0).
+	var badT16 int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM (
+			SELECT target_type, target_id, kind, sum(amount) AS rem
+			FROM open_item_entry
+			GROUP BY target_type, target_id, kind
+			HAVING sum(amount) < 0
+		) t
+	`).Scan(&badT16); err != nil {
+		return nil, false, err
+	}
+	add("INV-T16", badT16, "Sisa open item berbalik tanda (negatif)")
+
+	return checks, allOK, nil
 }

@@ -10,9 +10,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"sirkula/api/internal/accounting"
 	"sirkula/api/internal/auth"
 	"sirkula/api/internal/config"
+	"sirkula/api/internal/imports"
+	"sirkula/api/internal/inventory"
 	"sirkula/api/internal/jobs"
+	"sirkula/api/internal/master"
+	"sirkula/api/internal/platform"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
 )
@@ -21,23 +26,34 @@ const ctxActorKey = "sirkula_actor"
 const ctxReqIDKey = "sirkula_request_id"
 
 type Server struct {
-	cfg     *config.Config
-	pool    *pgxpool.Pool
-	authSvc *auth.Service
-	sysSvc  *system.Service
-	jobSvc  *jobs.Service
+	cfg      *config.Config
+	pool     *pgxpool.Pool
+	authSvc  *auth.Service
+	sysSvc   *system.Service
+	jobSvc   *jobs.Service
+	master   *master.Service
+	acct     *accounting.Service
+	inv      *inventory.Service
+	platform *platform.Service
+	imp      *imports.Service
 }
 
 func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sysSvc *system.Service, jobSvc *jobs.Service) *gin.Engine {
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)
 	}
+	acctSvc := accounting.NewService(pool)
 	s := &Server{
-		cfg:     cfg,
-		pool:    pool,
-		authSvc: authSvc,
-		sysSvc:  sysSvc,
-		jobSvc:  jobSvc,
+		cfg:      cfg,
+		pool:     pool,
+		authSvc:  authSvc,
+		sysSvc:   sysSvc,
+		jobSvc:   jobSvc,
+		master:   master.NewService(pool),
+		acct:     acctSvc,
+		inv:      inventory.NewService(pool, &acctJournalPoster{acct: acctSvc}),
+		platform: platform.NewService(pool, cfg.UploadDir),
+		imp:      imports.NewService(pool),
 	}
 
 	r := gin.New()
@@ -125,6 +141,9 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	prot.GET("/system/jobs", s.handleListJobs)
 	prot.POST("/system/jobs/invariant-check", s.handleEnqueueInvariantJob)
 	prot.POST("/system/jobs/:id/retry", s.handleRetryJob)
+
+	// Phase F1 routes
+	s.registerF1Routes(prot)
 
 	return r
 }

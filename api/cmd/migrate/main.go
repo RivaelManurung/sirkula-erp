@@ -49,5 +49,8 @@ func main() {
 	}); err != nil {
 		log.Fatalf("seed error: %v", err)
 	}
-	log.Println("migrasi, role sirkula_app, dan seed F0 selesai")
+	if err := db.SeedF1(ctx, cfg.DatabaseMigrateURL); err != nil {
+		log.Fatalf("seed f1 error: %v", err)
+	}
+	log.Println("migrasi, role sirkula_app, seed F0, dan seed F1 selesai")
 }
