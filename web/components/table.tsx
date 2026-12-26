@@ -64,6 +64,8 @@ export function DataTable<T extends { id: string }>({
   bulkActions?: ReactNode;
 }) {
   const selectAllRef = useRef<HTMLInputElement>(null);
+  // Klik baris: pakai tautan/tombol di sel pertama bila ada, selain itu tampilkan rincian baris ini.
+  const [openedId, setOpenedId] = useState<string>();
   // Tanpa onPage (data sudah lengkap di klien), tabel memecah halaman sendiri.
   const [localOffset, setLocalOffset] = useState(0);
   const [localSize, setLocalSize] = useState(pageSizes[0]);
@@ -85,6 +87,17 @@ export function DataTable<T extends { id: string }>({
   useEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected;
   }, [someSelected]);
+
+  const opened = allRows.find((row) => row.id === openedId);
+
+  function openRow(row: T, event: { target: EventTarget; currentTarget: HTMLTableRowElement }) {
+    const target = event.target as HTMLElement;
+    if (target.closest("a, button, input, label, select, textarea, summary, dialog, [role=option]")) return;
+    if (window.getSelection()?.toString()) return;
+    const action = event.currentTarget.querySelector<HTMLElement>(".cell-action");
+    if (action) action.click();
+    else if (!totals) setOpenedId(row.id);
+  }
 
   function toggleAll() {
     if (!onSelectionChange) return;
@@ -111,6 +124,16 @@ export function DataTable<T extends { id: string }>({
     const nextDir: "asc" | "desc" = sortKey === columnKey && sortDir === "asc" ? "desc" : "asc";
     onSortChange(columnKey, nextDir);
   }
+
+  if (opened) return <section aria-label={`Rincian ${title}`}>
+    <div className="row-detail-bar">
+      <button type="button" className="button outline" onClick={() => setOpenedId(undefined)}><ChevronLeft /> Kembali</button>
+      <strong>{title}</strong>
+    </div>
+    <dl className="detail-grid detail-page">
+      {columns.map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{column.render(opened)}</dd></div>)}
+    </dl>
+  </section>;
 
   return <>
     {selectable && selected.size > 0 && (
@@ -166,7 +189,9 @@ export function DataTable<T extends { id: string }>({
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={row.id} className={selectable && selected.has(row.id) ? "row-selected" : undefined}>
+            <tr key={row.id} className={selectable && selected.has(row.id) ? "row-selected clickable" : "clickable"} tabIndex={0}
+              onClick={(event) => openRow(row, event)}
+              onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) openRow(row, event); }}>
               {selectable && (
                 <td className="col-check">
                   <input
