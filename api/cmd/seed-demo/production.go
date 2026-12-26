@@ -8,16 +8,16 @@ func seedProduction(t team, m masters) {
 	var wcID string
 	p.run("work-centers", func() {
 		wcID = p.ensure("/api/mfg/work-centers", "code", "WC-ROAST-01", obj{
-			"name":       "Mesin Pengaduk & Pengemas Kopi",
-			"branchId":   m.branches[0],
-			"hourlyRate": "125000",
-			"active":     true,
+			"name":             "Mesin Pengaduk & Pengemas Kopi",
+			"branchId":         m.branches[0],
+			"laborRatePerHour": "125000",
+			"active":           true,
 		})
 		p.ensure("/api/mfg/work-centers", "code", "WC-PACK-01", obj{
-			"name":       "Lini Pengemasan & Segel Foil",
-			"branchId":   m.branches[0],
-			"hourlyRate": "85000",
-			"active":     true,
+			"name":             "Lini Pengemasan & Segel Foil",
+			"branchId":         m.branches[0],
+			"laborRatePerHour": "85000",
+			"active":           true,
 		})
 	})
 
@@ -46,6 +46,7 @@ func seedProduction(t team, m masters) {
 			"uomId":     "uom-pcs",
 			"outputQty": "20",
 			"isDefault": true,
+			"routingId": routingID, // operasi perintah kerja disalin dari rute di BOM
 			"lines": []obj{
 				{"itemId": m.items["BHP-001"], "uomId": "uom-kg", "qty": "3", "scrapPct": "0"},
 				{"itemId": m.items["BHP-002"], "uomId": "uom-kg", "qty": "2", "scrapPct": "0"},
@@ -119,7 +120,10 @@ func seedProduction(t team, m masters) {
 			}
 		}
 
-		if opID != "" {
+		{
+			if opID == "" {
+				p.run("job-cards", func() { panic("perintah kerja tidak punya operasi") })
+			}
 			p.run("job-cards", func() {
 				p.ensureBy("/api/mfg/job-cards", func(row obj) bool {
 					return str(row, "workOrderId") == woID
