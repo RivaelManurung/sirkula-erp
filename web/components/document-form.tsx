@@ -22,7 +22,8 @@ export type Field = {
   render?: () => ReactNode;
 };
 
-export function DocumentForm({ title, description, fields, submitLabel = "Simpan", fullHref, onClose, onSave, onReload }: {
+export function DocumentForm({ title, description, fields, submitLabel = "Simpan", fullHref, page = false, onClose, onSave, onReload }: {
+  page?: boolean;
   fullHref?: string;
   title: string;
   description?: string;
@@ -45,7 +46,8 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
   }
 
   useEffect(() => {
-    dialog.current?.showModal();
+    if (page) dialog.current?.show();
+    else dialog.current?.showModal();
   }, []);
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
     };
   }, [busy, dirty]);
 
-  return <dialog className={fields.some((entry) => entry.render) ? "dialog full" : "dialog"} ref={dialog} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
+  return <dialog className={page ? "dialog page" : fields.some((entry) => entry.render) ? "dialog full" : "dialog"} ref={dialog} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
     <form ref={form} onChange={() => setDirty(true)} onInvalidCapture={(event) => {
       const control = event.target;
       if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) return;

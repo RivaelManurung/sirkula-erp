@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CircleAlert, Ellipsis, List, Plus, RefreshCw, SearchX, X } from "lucide-react";
+import { CircleAlert, Ellipsis, List, Plus, RefreshCw, SearchX, ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, apiAll, ApiError } from "@/lib/api";
 import type { Screen } from "@/lib/navigation";
 import { DocumentForm, type Field } from "./document-form";
@@ -131,7 +131,6 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const [detail, setDetail] = useState<Row>();
   const [edit, setEdit] = useState<Edit>();
   const [notice, setNotice] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
   const pendingDetail = useRef<AbortController | null>(null);
   const retry = useRef<{ payload: string; key: string } | null>(null);
   const newButton = useRef<HTMLElement | null>(null);
@@ -170,9 +169,6 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   }, [endpoint, revision, config.paged]);
 
   useEffect(() => () => pendingDetail.current?.abort(), []);
-  useEffect(() => {
-    if (detail && !edit && !dialog.current?.open) dialog.current?.showModal();
-  }, [detail, edit]);
 
   function update(values: Record<string, string>, replace = true) {
     const next = new URLSearchParams(window.location.search);
@@ -269,7 +265,35 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   }));
   const denied = current?.error instanceof ApiError && current.error.status === 403;
 
+  // tanpa endpoint detail, ambil baris terbaru dari daftar supaya isi ikut berubah setelah disimpan
+  const shown = detail && !config.detailEndpoint ? rows.find((row) => row.id === detail.id) ?? detail : detail;
+  const position = detail ? rows.findIndex((row) => row.id === detail.id) : -1;
+  const detailPage = shown && <>
+    <PageHeader title={`${screen.title} / ${labelOf(shown)}`}>
+      {!edit && <>
+      <button type="button" className="button outline" onClick={() => setDetail(undefined)}><ArrowLeft /> Kembali</button>
+      <button type="button" className="button icon-button" aria-label="Sebelumnya" title="Sebelumnya" disabled={position <= 0}
+        onClick={() => void openDetail(rows[position - 1])}><ChevronLeft /></button>
+      <button type="button" className="button icon-button" aria-label="Berikutnya" title="Berikutnya" disabled={position < 0 || position >= rows.length - 1}
+        onClick={() => void openDetail(rows[position + 1])}><ChevronRight /></button>
+      {config.actions?.(shown).map((action) => "href" in action
+        ? <a key={action.label} className="button outline" href={action.href} target={action.newTab ? "_blank" : undefined}
+          rel={action.newTab ? "noopener noreferrer" : undefined}>{action.label}</a>
+        : <button key={action.label} type="button" className="button primary" onClick={() => void openEdit(action.edit)}>{action.label}</button>)}
+      </>}
+    </PageHeader>
+    {notice && <p className="notice" role="status">{notice}</p>}
+    {!edit && <dl className="detail-grid detail-page">
+      {(config.details ?? config.columns).map((column) => (
+        <div key={column.key} className={typeof shown[column.key] === "object" && shown[column.key] !== null ? "wide" : undefined}>
+          <dt>{column.label}</dt><dd>{column.render ? column.render(shown) : display(shown[column.key])}</dd>
+        </div>
+      ))}
+    </dl>}
+  </>;
+
   return <>
+    {detailPage || <>
     <PageHeader title={screen.title}>
       {!config.single && <label className="view-picker button outline"><List />
         <Select aria-label="Tampilan daftar" value={compact ? "ringkas" : ""}
@@ -311,26 +335,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         action={filtersActive ? <button className="button" onClick={clear}>Hapus filter</button>
           : offset ? <button className="button" onClick={() => update({ offset: "" }, false)}>Halaman pertama</button>
           : createButton(false)} />}
-    {detail && !edit && <dialog className={config.wideDetail ? "dialog full" : "dialog"} ref={dialog} aria-label={labelOf(detail)} onClose={() => setDetail(undefined)}>
-      <header className="form-header">
-        <h2>{labelOf(detail)}</h2>
-        <button className="button icon-button" aria-label="Tutup" onClick={() => dialog.current?.close()}><X /></button>
-      </header>
-      <dl className="detail-grid">
-        {(config.details ?? config.columns).map((column) => (
-          <div key={column.key} className={typeof detail[column.key] === "object" && detail[column.key] !== null ? "wide" : undefined}>
-            <dt>{column.label}</dt><dd>{column.render ? column.render(detail) : display(detail[column.key])}</dd>
-          </div>
-        ))}
-      </dl>
-      {!!config.actions?.(detail).length && <footer className="form-footer inline-actions">
-        {config.actions(detail).map((action) => "href" in action
-          ? <a key={action.label} className="button" href={action.href} target={action.newTab ? "_blank" : undefined}
-            rel={action.newTab ? "noopener noreferrer" : undefined}>{action.label}</a>
-          : <button key={action.label} className="button" onClick={() => void openEdit(action.edit)}>{action.label}</button>)}
-      </footer>}
-    </dialog>}
-    {edit && <DocumentForm fullHref={edit.fullHref} title={edit.title} description={edit.description} fields={edit.fields} submitLabel={edit.label}
+    </>}
+    {edit && <DocumentForm key={detail?.id} page={!!detail} fullHref={edit.fullHref} title={edit.title} description={edit.description} fields={edit.fields} submitLabel={edit.label}
       onClose={() => setEdit(undefined)} onReload={edit.versioned ? () => {
         setEdit(undefined);
         if (detail) void openDetail(detail);
@@ -348,7 +354,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         });
         setNotice(result.warnings?.length ? result.warnings.map((warning) => warning.label).join(" · ") : "Perubahan tersimpan.");
         setEdit(undefined);
-        setDetail(undefined);
+        // tetap di halaman detail, muat ulang isinya
+        if (detail) void openDetail(detail);
         refresh();
       }} />}
   </>;
