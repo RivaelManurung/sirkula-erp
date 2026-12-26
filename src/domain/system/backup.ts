@@ -29,6 +29,38 @@ export const BACKUP_TABLES_ORDER = [
   "job_record",
   "backup_log",
   "audit_log",
+  // F1 Master & Accounting & Inventory
+  "warehouse",
+  "uom",
+  "item_category",
+  "tax_code",
+  "tax_rate",
+  "item",
+  "item_uom",
+  "item_barcode",
+  "payment_term",
+  "party",
+  "party_address",
+  "party_contact",
+  "dimension",
+  "attachment",
+  "account",
+  "account_mapping",
+  "journal_entry",
+  "journal_line",
+  "journal_draft",
+  "journal_draft_line",
+  "opening_ar_ap",
+  "batch",
+  "serial_number",
+  "stock_document",
+  "stock_document_line",
+  "stock_transfer",
+  "stock_transfer_line",
+  "stock_ledger",
+  "stock_balance",
+  "stock_batch_balance",
+  "import_batch",
 ] as const
 
 function deriveKey(passphrase: string, salt: Buffer): Buffer {
@@ -174,6 +206,9 @@ export async function restoreEncryptedBackup(options: {
     // Disable append-only triggers only for initial restore into empty DB (migrate role)
     await client.query(`ALTER TABLE "audit_log" DISABLE TRIGGER trg_audit_log_append_only`)
     await client.query(`ALTER TABLE "doc_ledger_event" DISABLE TRIGGER trg_doc_ledger_event_append_only`)
+    await client.query(`ALTER TABLE "journal_entry" DISABLE TRIGGER trg_journal_entry_append_only`)
+    await client.query(`ALTER TABLE "journal_line" DISABLE TRIGGER trg_journal_line_append_only`)
+    await client.query(`ALTER TABLE "stock_ledger" DISABLE TRIGGER trg_stock_ledger_append_only`)
 
     for (const table of BACKUP_TABLES_ORDER) {
       const rows = snapshot.tables[table] ?? []
@@ -200,6 +235,9 @@ export async function restoreEncryptedBackup(options: {
 
     await client.query(`ALTER TABLE "audit_log" ENABLE TRIGGER trg_audit_log_append_only`)
     await client.query(`ALTER TABLE "doc_ledger_event" ENABLE TRIGGER trg_doc_ledger_event_append_only`)
+    await client.query(`ALTER TABLE "journal_entry" ENABLE TRIGGER trg_journal_entry_append_only`)
+    await client.query(`ALTER TABLE "journal_line" ENABLE TRIGGER trg_journal_line_append_only`)
+    await client.query(`ALTER TABLE "stock_ledger" ENABLE TRIGGER trg_stock_ledger_append_only`)
     await client.query("COMMIT")
   } catch (err) {
     await client.query("ROLLBACK")

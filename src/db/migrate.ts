@@ -3,7 +3,13 @@ import fs from "node:fs"
 import path from "node:path"
 import { Pool } from "pg"
 
-const APPEND_ONLY_TABLES = ["audit_log", "doc_ledger_event"]
+const APPEND_ONLY_TABLES = [
+  "audit_log",
+  "doc_ledger_event",
+  "journal_entry",
+  "journal_line",
+  "stock_ledger",
+]
 
 function extractAppRoleCredentials(): { roleName: string; password: string } {
   const appUrl =
