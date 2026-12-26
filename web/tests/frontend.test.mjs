@@ -10,6 +10,12 @@ import {
   remainingQtyString,
 } from "../lib/purchasing.ts";
 import {
+  buildReceiptAllocations,
+  buildReceiptDeductions,
+  salesChainTypeToHref,
+  salesSlugToChainType,
+} from "../lib/sales.ts";
+import {
   addDecimal,
   calculateDocumentTotals,
   calculateLineAmounts,
@@ -92,6 +98,40 @@ test("payload pembayaran F2: potongan PPh/biaya bank dan alokasi tagihan", () =>
   assert.deepEqual(buildPaymentAllocations("payment", "bill-1", "1000000.00"), [{ billId: "bill-1", amount: "1000000.00" }]);
   assert.deepEqual(buildPaymentAllocations("advance", "bill-1", "1000000.00"), []);
   assert.deepEqual(buildPaymentAllocations("payment", "", "1000000.00"), []);
+});
+
+test("payload penerimaan pelanggan F3: potongan PPh/biaya bank/pembulatan, alokasi, dan rantai dokumen", () => {
+  assert.deepEqual(buildReceiptDeductions({ pphAmount: "0.00", bankFeeAmount: "", roundingAmount: "0" }), []);
+  assert.deepEqual(
+    buildReceiptDeductions({
+      pphAmount: "40000.00",
+      withholdingTypeId: "wt-pph23",
+      slipNo: "BP-001",
+      slipDate: "2026-12-26",
+      bankFeeAmount: "5000.00",
+      bankFeeAccountId: "acc-fee",
+      roundingAmount: "100.00",
+      roundingAccountId: "acc-round",
+    }),
+    [
+      { type: "pph", amount: "40000.00", withholdingTypeId: "wt-pph23", slipNo: "BP-001", slipDate: "2026-12-26" },
+      { type: "bank_fee", amount: "5000.00", accountId: "acc-fee" },
+      { type: "rounding", amount: "100.00", accountId: "acc-round" },
+    ],
+  );
+  assert.deepEqual(buildReceiptAllocations("receipt", "inv-1", "2000000.00"), [{ invoiceId: "inv-1", amount: "2000000.00" }]);
+  assert.deepEqual(buildReceiptAllocations("advance", "inv-1", "2000000.00"), []);
+  assert.deepEqual(buildReceiptAllocations("receipt", "inv-1", "0.00"), []);
+  assert.equal(salesSlugToChainType("sales-orders"), "sales_order");
+  assert.equal(salesSlugToChainType("delivery-notes"), "delivery_note");
+  assert.equal(salesSlugToChainType("sales-invoices"), "sales_invoice");
+  assert.equal(salesSlugToChainType("stock-disposals"), "stock_disposal");
+  assert.equal(salesSlugToChainType("unknown"), undefined);
+  assert.equal(salesChainTypeToHref("sales_order", "so-1"), "/sales/orders/so-1");
+  assert.equal(salesChainTypeToHref("delivery_note", "dn-1"), "/sales/deliveries/dn-1");
+  assert.equal(salesChainTypeToHref("sales_invoice", "inv-1"), "/sales/invoices/inv-1");
+  assert.equal(salesChainTypeToHref("credit_note", "cn-1"), "/sales/credit-notes/cn-1");
+  assert.equal(salesChainTypeToHref("unknown", "x"), undefined);
 });
 
 test("proxy membaca alamat upstream saat runtime dan meneruskan sesi & idempotensi", async (t) => {

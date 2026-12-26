@@ -1,0 +1,799 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { CircleAlert, Printer, ShieldAlert } from "lucide-react";
+import { DocumentForm } from "@/components/document-form";
+import { PageHeader } from "@/components/page-header";
+import { ResourceList, type ListConfig, type Pair, str } from "@/components/resource-list";
+import { useSession } from "@/components/session";
+import { DataTable, EmptyState, Status } from "@/components/table";
+import { api, ApiError, has } from "@/lib/api";
+import { formatDecimal } from "@/lib/decimal";
+import { screens } from "@/lib/navigation";
+import { reason as reasonField, statusColumn } from "@/lib/screen-fields";
+
+type Rec = Record<string, unknown> & { id: string };
+
+const money = (key: string, label: string) => ({
+  key,
+  label,
+  numeric: true,
+  render: (r: Rec) => formatDecimal(str(r, key) || "0"),
+});
+
+const textCol = (key: string, label: string) => ({
+  key,
+  label,
+  render: (r: Rec) => str(r, key) || "—",
+});
+
+const docStatus = statusColumn(
+  "status",
+  "Status",
+  {
+    draft: "Draft",
+    pending_approval: "Menunggu persetujuan",
+    approved: "Disetujui",
+    posted: "Diposting",
+    cancelled: "Dibatalkan",
+  },
+  ["posted"],
+  ["cancelled"],
+  ["pending_approval", "approved"],
+);
+
+const fulfillStatus = (key: string, label: string) =>
+  statusColumn(
+    key,
+    label,
+    { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup" },
+    ["penuh"],
+    [],
+    ["sebagian"],
+  );
+
+const payStatus = statusColumn(
+  "paymentStatus",
+  "Pembayaran",
+  { belum: "Belum", sebagian: "Sebagian", lunas: "Lunas" },
+  ["lunas"],
+  [],
+  ["sebagian"],
+);
+
+const findScreen = (path: string) => screens.find((s) => s.path === path);
+
+function salesListConfig(route: string, endpoint: string, item: string, columns: Pair[], extra: Partial<ListConfig> = {}): ListConfig {
+  return {
+    endpoint,
+    item,
+    columns,
+    paged: true,
+    createHref: `/sales/${route}/new`,
+    detailHref: (row) => `/sales/${route}/${encodeURIComponent(row.id)}`,
+    ...extra,
+  };
+}
+
+export function SalesListScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const statusFilter = {
+    key: "status",
+    label: "Status",
+    options: [
+      { value: "draft", label: "Draft" },
+      { value: "pending_approval", label: "Menunggu persetujuan" },
+      { value: "approved", label: "Disetujui" },
+      { value: "posted", label: "Diposting" },
+      { value: "cancelled", label: "Dibatalkan" },
+    ],
+  };
+
+  const configs: Record<string, ListConfig> = {
+    "/sales/quotations": salesListConfig("quotations", "/quotations", "penawaran", [
+      { key: "number", label: "Nomor" },
+      { key: "customerName", label: "Pelanggan" },
+      { key: "docDate", label: "Tanggal" },
+      { key: "validUntil", label: "Berlaku sampai" },
+      docStatus,
+      statusColumn("outcome", "Hasil", { terbuka: "Terbuka", menang: "Menang", kalah: "Kalah", kedaluwarsa: "Kedaluwarsa" }, ["menang"], ["kalah", "kedaluwarsa"]),
+      money("grandTotal", "Total"),
+    ], { filters: [statusFilter] }),
+
+    "/sales/orders": salesListConfig("orders", "/sales-orders", "pesanan penjualan", [
+      { key: "number", label: "Nomor" },
+      { key: "customerName", label: "Pelanggan" },
+      { key: "docDate", label: "Tanggal" },
+      docStatus,
+      fulfillStatus("deliveryStatus", "Kirim"),
+      fulfillStatus("invoiceStatus", "Faktur"),
+      money("grandTotal", "Total"),
+    ], { filters: [statusFilter] }),
+
+    "/sales/deliveries": salesListConfig("deliveries", "/delivery-notes", "surat jalan", [
+      { key: "number", label: "Nomor" },
+      { key: "customerName", label: "Pelanggan" },
+      { key: "docDate", label: "Tanggal" },
+      docStatus,
+      fulfillStatus("invoiceStatus", "Faktur"),
+    ], { filters: [statusFilter] }),
+
+    "/sales/invoices": salesListConfig("invoices", "/sales-invoices", "faktur penjualan", [
+      { key: "number", label: "Nomor" },
+      { key: "customerName", label: "Pelanggan" },
+      { key: "docDate", label: "Tanggal" },
+      docStatus,
+      money("grandTotal", "Total"),
+      money("outstandingAmount", "Sisa piutang"),
+      payStatus,
+    ], { filters: [statusFilter] }),
+
+    "/sales/receipts": salesListConfig("receipts", "/customer-receipts", "pembayaran pelanggan", [
+      { key: "number", label: "Nomor" },
+      { key: "customerName", label: "Pelanggan" },
+      { key: "docDate", label: "Tanggal" },
+      { key: "kind", label: "Jenis", render: (r) => (r.kind === "advance" ? "Uang muka" : "Pembayaran") },
+      docStatus,
+      money("amount", "Jumlah"),
+      money("bankAmount", "Kas/bank masuk"),
+    ], { filters: [statusFilter] }),
+
+    "/sales/returns": salesListConfig("returns", "/sales-returns", "retur penjualan", [
+      { key: "number", label: "Nomor" },
+      { key: "customerName", label: "Pelanggan" },
+      { key: "docDate", label: "Tanggal" },
+      docStatus,
+    ], { filters: [statusFilter] }),
+
+    "/sales/credit-notes": salesListConfig("credit-notes", "/credit-notes", "nota kredit/debit", [
+      { key: "number", label: "Nomor" },
+      { key: "customerName", label: "Pelanggan" },
+      { key: "direction", label: "Arah", render: (r) => (r.direction === "debit" ? "Nota Debit" : "Nota Kredit") },
+      { key: "kind", label: "Jenis", render: (r) => (r.kind === "return" ? "Retur" : "Koreksi harga") },
+      docStatus,
+      money("grandTotal", "Total"),
+    ], { filters: [statusFilter] }),
+
+    "/sales/offsets": salesListConfig("offsets", "/ar-ap-offsets", "kompensasi", [
+      { key: "number", label: "Nomor" },
+      { key: "partyName", label: "Kontak" },
+      { key: "kind", label: "Jenis", render: (r) => (r.kind === "small_diff" ? "Selisih kecil" : "Kompensasi") },
+      { key: "postingDate", label: "Tanggal" },
+      docStatus,
+      money("amount", "Nominal"),
+    ], { filters: [statusFilter] }),
+
+    "/sales/disposals": salesListConfig("disposals", "/stock-disposals", "pemusnahan stok", [
+      { key: "number", label: "Nomor" },
+      { key: "docDate", label: "Tanggal" },
+      { key: "reason", label: "Alasan" },
+      docStatus,
+    ], { filters: [statusFilter] }),
+  };
+
+  const config = configs[path];
+  if (!screen || !config) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
+  return <ResourceList screen={screen} config={config} />;
+}
+
+export function PriceListsScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const [parties, setParties] = useState<{ value: string; label: string }[]>([]);
+  const [groups, setGroups] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    api<{ data: { id: string; name: string }[] }>("/parties?kind=customer&limit=500")
+      .then((r) => setParties((r.data ?? []).map((p) => ({ value: p.id, label: p.name }))))
+      .catch(() => undefined);
+    api<{ data: { id: string; name: string }[] }>("/party-groups")
+      .then((r) => setGroups((r.data ?? []).map((g) => ({ value: g.id, label: g.name }))))
+      .catch(() => undefined);
+  }, []);
+
+  if (!screen) return null;
+  const config: ListConfig = {
+    endpoint: "/price-lists",
+    item: "daftar harga",
+    columns: [
+      { key: "code", label: "Kode" },
+      { key: "name", label: "Nama" },
+      { key: "effectiveFrom", label: "Mulai berlaku" },
+      { key: "effectiveTo", label: "Sampai" },
+      { key: "priority", label: "Prioritas", numeric: true },
+      { key: "active", label: "Aktif", render: (r) => (r.active ? "Ya" : "Tidak") },
+    ],
+    create: () => ({
+      title: "Daftar harga baru",
+      path: "/price-lists",
+      method: "POST",
+      label: "Simpan",
+      fields: [
+        { name: "code", label: "Kode", required: true },
+        { name: "name", label: "Nama", required: true },
+        { name: "partyId", label: "Pelanggan (opsional)", kind: "select", options: parties },
+        { name: "partyGroupId", label: "Grup pelanggan (opsional)", kind: "select", options: groups },
+        { name: "effectiveFrom", label: "Mulai berlaku", kind: "date", required: true },
+        { name: "effectiveTo", label: "Berlaku sampai", kind: "date" },
+        { name: "priority", label: "Prioritas", kind: "text", value: "0" },
+        { name: "active", label: "Aktif", kind: "check", value: true },
+      ],
+      mapValues: (v) => ({ ...v, priority: Number(v.priority || 0), currency: "IDR", active: v.active !== false }),
+    }),
+    actions: (row) => [
+      {
+        label: "Ubah",
+        edit: () => ({
+          title: `Ubah daftar harga — ${str(row, "name")}`,
+          path: `/price-lists/${encodeURIComponent(row.id)}`,
+          method: "PUT",
+          label: "Simpan",
+          fields: [
+            { name: "code", label: "Kode", required: true, value: str(row, "code") },
+            { name: "name", label: "Nama", required: true, value: str(row, "name") },
+            { name: "partyId", label: "Pelanggan (opsional)", kind: "select", options: parties, value: str(row, "partyId") },
+            { name: "partyGroupId", label: "Grup pelanggan (opsional)", kind: "select", options: groups, value: str(row, "partyGroupId") },
+            { name: "effectiveFrom", label: "Mulai berlaku", kind: "date", required: true, value: str(row, "effectiveFrom") },
+            { name: "effectiveTo", label: "Berlaku sampai", kind: "date", value: str(row, "effectiveTo") },
+            { name: "priority", label: "Prioritas", kind: "text", value: str(row, "priority") || "0" },
+            { name: "active", label: "Aktif", kind: "check", value: row.active !== false },
+          ],
+          mapValues: (v) => ({ ...v, priority: Number(v.priority || 0), currency: "IDR", active: v.active !== false }),
+        }),
+      },
+    ],
+  };
+  return <ResourceList screen={screen} config={config} />;
+}
+
+export function TaxWithholdingSlipsScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const [parties, setParties] = useState<{ value: string; label: string }[]>([]);
+  const [types, setTypes] = useState<{ value: string; label: string }[]>([]);
+  const [invoices, setInvoices] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    api<{ data: { id: string; name: string }[] }>("/parties?kind=customer&limit=500")
+      .then((r) => setParties((r.data ?? []).map((p) => ({ value: p.id, label: p.name }))))
+      .catch(() => undefined);
+    api<{ data: { id: string; code: string; name: string }[] }>("/withholding-types")
+      .then((r) => setTypes((r.data ?? []).map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` }))))
+      .catch(() => undefined);
+    api<{ data: { id: string; number?: string }[] }>("/sales-invoices?limit=200")
+      .then((r) => setInvoices((r.data ?? []).map((i) => ({ value: i.id, label: i.number || i.id }))))
+      .catch(() => undefined);
+  }, []);
+
+  if (!screen) return null;
+  const config: ListConfig = {
+    endpoint: "/tax-withholding-slips",
+    item: "bukti potong PPh masuk",
+    columns: [
+      { key: "slipNumber", label: "Nomor bukti potong" },
+      { key: "slipDate", label: "Tanggal" },
+      { key: "partyName", label: "Pelanggan" },
+      money("baseAmount", "DPP"),
+      money("taxAmount", "PPh"),
+    ],
+    create: () => ({
+      title: "Catat bukti potong PPh masuk",
+      path: "/tax-withholding-slips",
+      method: "POST",
+      label: "Simpan",
+      fields: [
+        { name: "partyId", label: "Pelanggan", kind: "select", options: parties, required: true },
+        { name: "invoiceId", label: "Faktur penjualan", kind: "select", options: invoices },
+        { name: "withholdingTypeId", label: "Jenis PPh", kind: "select", options: types, required: true },
+        { name: "slipNumber", label: "Nomor bukti potong", required: true },
+        { name: "slipDate", label: "Tanggal bukti potong", kind: "date", required: true },
+        { name: "baseAmount", label: "DPP", kind: "decimal", required: true },
+        { name: "taxAmount", label: "Nilai PPh", kind: "decimal", required: true },
+        { name: "notes", label: "Catatan", kind: "textarea" },
+      ],
+    }),
+  };
+  return <ResourceList screen={screen} config={config} />;
+}
+
+export function StockReservationsScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  if (!screen) return null;
+  const config: ListConfig = {
+    endpoint: "/stock-reservations",
+    item: "reservasi stok",
+    columns: [
+      { key: "salesOrderNumber", label: "Pesanan" },
+      { key: "itemName", label: "Barang" },
+      { key: "warehouseName", label: "Gudang" },
+      money("reservedQty", "Qty reservasi"),
+      money("remainingQty", "Sisa aktif"),
+      statusColumn("status", "Status", { aktif: "Aktif", terpenuhi: "Terpenuhi", dilepas: "Dilepas" }, ["aktif"], [], ["terpenuhi"]),
+    ],
+    filters: [
+      {
+        key: "status",
+        label: "Status",
+        options: [
+          { value: "aktif", label: "Aktif" },
+          { value: "terpenuhi", label: "Terpenuhi" },
+          { value: "dilepas", label: "Dilepas" },
+        ],
+      },
+    ],
+  };
+  return <ResourceList screen={screen} config={config} />;
+}
+
+export function SalesSettingsScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const user = useSession();
+  const canEdit = has(user, ["admin_settings:create"]);
+  const [data, setData] = useState<Record<string, unknown>>();
+  const [notice, setNotice] = useState("");
+  const [err, setErr] = useState("");
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    api<{ data: Record<string, unknown> }>("/sales-settings")
+      .then((r) => setData(r.data ?? {}))
+      .catch((e: unknown) => setErr(e instanceof Error ? e.message : "Gagal memuat pengaturan penjualan."));
+  }, []);
+
+  if (!screen) return null;
+  return (
+    <>
+      <PageHeader title={screen.title}>
+        {canEdit ? (
+          <button type="button" className="button primary" onClick={() => setEditing(true)}>
+            Ubah pengaturan
+          </button>
+        ) : null}
+      </PageHeader>
+      <div className="doc-body">
+        {err && <div className="form-message" role="alert"><CircleAlert size={16} /><p>{err}</p></div>}
+        {notice && <p className="notice" role="status">{notice}</p>}
+        {data && (
+          <dl className="detail-grid" style={{ maxWidth: 640, fontSize: 13 }}>
+            <dt>Wajib SO sebelum faktur</dt>
+            <dd>{data.requireSoBeforeInvoice !== false ? "Ya" : "Tidak"}</dd>
+            <dt>Wajib surat jalan sebelum faktur</dt>
+            <dd>{data.requireDeliveryBeforeInvoice !== false ? "Ya" : "Tidak"}</dd>
+            <dt>Limit kredit bawaan</dt>
+            <dd className="numeric">{formatDecimal(String(data.defaultCreditLimit ?? "0.00"))}</dd>
+            <dt>Blokir tunggakan lewat tempo (hari)</dt>
+            <dd>{String(data.overdueDaysBlock ?? 0)}</dd>
+            <dt>Kebijakan jual di bawah HPP</dt>
+            <dd>{String(data.belowCostPolicy ?? "warn")}</dd>
+            <dt>Kebijakan ubah harga SO ke faktur</dt>
+            <dd>{String(data.priceChangePolicy ?? "warn")}</dd>
+          </dl>
+        )}
+      </div>
+      {editing && data && (
+        <DocumentForm
+          title="Ubah pengaturan penjualan"
+          submitLabel="Simpan"
+          fields={[
+            { name: "requireSoBeforeInvoice", label: "Wajib SO sebelum faktur", kind: "check", value: data.requireSoBeforeInvoice !== false },
+            { name: "requireDeliveryBeforeInvoice", label: "Wajib surat jalan sebelum faktur", kind: "check", value: data.requireDeliveryBeforeInvoice !== false },
+            { name: "defaultCreditLimit", label: "Limit kredit bawaan (Rp)", kind: "decimal", value: String(data.defaultCreditLimit ?? "0.00") },
+            { name: "overdueDaysBlock", label: "Blokir tunggakan (hari)", kind: "text", value: String(data.overdueDaysBlock ?? 0) },
+            {
+              name: "belowCostPolicy",
+              label: "Kebijakan jual di bawah HPP",
+              kind: "select",
+              value: String(data.belowCostPolicy ?? "warn"),
+              options: [
+                { value: "warn", label: "Peringatan" },
+                { value: "block", label: "Blokir" },
+                { value: "allow", label: "Izinkan" },
+              ],
+            },
+            {
+              name: "priceChangePolicy",
+              label: "Kebijakan ubah harga SO ke faktur",
+              kind: "select",
+              value: String(data.priceChangePolicy ?? "warn"),
+              options: [
+                { value: "warn", label: "Peringatan" },
+                { value: "block", label: "Blokir" },
+                { value: "allow", label: "Izinkan" },
+              ],
+            },
+          ]}
+          onClose={() => setEditing(false)}
+          onSave={async (values) => {
+            const res = await api<{ data: Record<string, unknown> }>("/sales-settings", {
+              method: "PUT",
+              body: JSON.stringify({
+                requireSoBeforeInvoice: values.requireSoBeforeInvoice === true,
+                requireDeliveryBeforeInvoice: values.requireDeliveryBeforeInvoice === true,
+                defaultCreditLimit: String(values.defaultCreditLimit ?? "0.00"),
+                overdueDaysBlock: Number(values.overdueDaysBlock ?? 0),
+                belowCostPolicy: String(values.belowCostPolicy ?? "warn"),
+                priceChangePolicy: String(values.priceChangePolicy ?? "warn"),
+              }),
+            });
+            setData(res.data ?? {});
+            setEditing(false);
+            setNotice("Pengaturan penjualan disimpan.");
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function BatchTraceScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const user = useSession();
+  const canPost = has(user, ["inventory:post"]);
+  const [mode, setMode] = useState<"batch" | "serial">("batch");
+  const [targetId, setTargetId] = useState("");
+  const [batches, setBatches] = useState<{ value: string; label: string }[]>([]);
+  const [serials, setSerials] = useState<{ value: string; label: string }[]>([]);
+  const [result, setResult] = useState<Record<string, unknown>>();
+  const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
+  const [holdOpen, setHoldOpen] = useState(false);
+
+  useEffect(() => {
+    api<{ data: { id: string; batchNo?: string; itemName?: string; expiryDate?: string }[] }>("/inventory/batches")
+      .then((r) => setBatches((r.data ?? []).map((b) => ({ value: b.id, label: `${b.batchNo ?? b.id} — ${b.itemName ?? ""}` }))))
+      .catch(() => undefined);
+    api<{ data: { id: string; serialNo?: string; itemName?: string }[] }>("/inventory/serials")
+      .then((r) => setSerials((r.data ?? []).map((s) => ({ value: s.id, label: `${s.serialNo ?? s.id} — ${s.itemName ?? ""}` }))))
+      .catch(() => undefined);
+  }, []);
+
+  async function lookup() {
+    if (!targetId) {
+      setErr("Pilih batch atau nomor seri.");
+      return;
+    }
+    setErr("");
+    setNotice("");
+    try {
+      const endpoint = mode === "batch" ? `/inventory/trace/batch/${encodeURIComponent(targetId)}` : `/inventory/trace/serial/${encodeURIComponent(targetId)}`;
+      const res = await api<{ data: Record<string, unknown> }>(endpoint);
+      setResult(res.data);
+    } catch (e: unknown) {
+      setErr(e instanceof ApiError ? e.message : "Gagal menelusuri batch/seri.");
+    }
+  }
+
+  if (!screen) return null;
+  const rows = Array.isArray(result?.movements)
+    ? (result!.movements as Rec[])
+    : Array.isArray(result?.deliveries)
+      ? (result!.deliveries as Rec[])
+      : [];
+
+  return (
+    <>
+      <PageHeader title={screen.title} />
+      <div className="doc-body">
+        <div className="form-fields" style={{ marginBottom: 16 }}>
+          <label className="form-field">
+            <span>Mode</span>
+            <select value={mode} onChange={(e) => { setMode(e.target.value as "batch" | "serial"); setTargetId(""); setResult(undefined); }}>
+              <option value="batch">Batch / Lot</option>
+              <option value="serial">Nomor Seri</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span>{mode === "batch" ? "Pilih Batch" : "Pilih Nomor Seri"}</span>
+            <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+              <option value="">Pilih…</option>
+              {(mode === "batch" ? batches : serials).map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </label>
+          <div className="form-field" style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+            <button type="button" className="button primary" onClick={() => void lookup()}>Telusuri</button>
+            {mode === "batch" && targetId && canPost && (
+              <button type="button" className="button" onClick={() => setHoldOpen(true)}>Tahan Recall Batch</button>
+            )}
+          </div>
+        </div>
+        {err && <div className="form-message" role="alert"><CircleAlert size={16} /><p>{err}</p></div>}
+        {notice && <p className="notice" role="status">{notice}</p>}
+        {result && (
+          <>
+            <pre className="notice" style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>
+              {JSON.stringify(result, null, 2)}
+            </pre>
+            {rows.length > 0 && (
+              <DataTable
+                title="Riwayat pergerakan"
+                rows={rows.map((r, i) => ({ ...r, id: String(r.id ?? i) }))}
+                columns={[
+                  textCol("date", "Tanggal"),
+                  textCol("docNumber", "Dokumen"),
+                  textCol("partyName", "Pelanggan / Pemasok"),
+                  textCol("warehouseName", "Gudang"),
+                  { key: "qty", label: "Qty", numeric: true, render: (r: Rec) => formatDecimal(str(r, "qty") || "0") },
+                ]}
+              />
+            )}
+          </>
+        )}
+      </div>
+      {holdOpen && (
+        <DocumentForm
+          title="Tahan recall batch"
+          description="Status mutu batch akan diubah menjadi ditahan sehingga tidak dapat dikirim lagi."
+          submitLabel="Tahan batch"
+          fields={[reasonField(true)]}
+          onClose={() => setHoldOpen(false)}
+          onSave={async (values) => {
+            const res = await api<{ data: Record<string, unknown> }>(`/inventory/batches/${encodeURIComponent(targetId)}/recall-hold`, {
+              method: "POST",
+              body: JSON.stringify({ reason: String(values.reason ?? "") }),
+            });
+            setResult(res.data);
+            setHoldOpen(false);
+            setNotice("Batch berhasil ditahan untuk recall.");
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function ARAgingScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const user = useSession();
+  const [asOf, setAsOf] = useState(new Date().toISOString().slice(0, 10));
+  const [branchId, setBranchId] = useState("");
+  const [rows, setRows] = useState<Rec[]>([]);
+  const [err, setErr] = useState("");
+
+  async function load() {
+    setErr("");
+    const params = new URLSearchParams();
+    if (asOf) params.set("asOf", asOf);
+    if (branchId) params.set("branchId", branchId);
+    try {
+      const res = await api<{ data: Rec[] }>(`/reports/ar-aging?${params.toString()}`);
+      setRows((res.data ?? []).map((r, i) => ({ ...r, id: String(r.customerId ?? r.id ?? i) })));
+    } catch (e: unknown) {
+      setErr(e instanceof ApiError ? e.message : "Gagal memuat umur piutang.");
+    }
+  }
+
+  useEffect(() => { void load(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!screen) return null;
+  return (
+    <>
+      <PageHeader title={screen.title} />
+      <div className="doc-body">
+        <div className="form-fields" style={{ marginBottom: 16 }}>
+          <label className="form-field"><span>Per tanggal</span><input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+          <label className="form-field">
+            <span>Cabang</span>
+            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              <option value="">Semua cabang</option>
+              {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+          <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
+        </div>
+        {err && <div className="form-message" role="alert"><p>{err}</p></div>}
+        <DataTable
+          title="Umur piutang"
+          rows={rows}
+          columns={[
+            {
+              key: "customerName",
+              label: "Pelanggan",
+              render: (r) => (
+                <Link href={`/sales/customer-statement?customerId=${encodeURIComponent(String(r.customerId ?? r.id))}`}>
+                  {str(r, "customerName") || str(r, "partyName")}
+                </Link>
+              ),
+            },
+            money("current", "Belum jatuh tempo"),
+            money("bucket1_30", "1–30 hari"),
+            money("bucket31_60", "31–60 hari"),
+            money("bucket61_90", "61–90 hari"),
+            money("bucketOver90", ">90 hari"),
+            money("total", "Total"),
+          ]}
+        />
+      </div>
+    </>
+  );
+}
+
+export function CustomerStatementScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const user = useSession();
+  const [customers, setCustomers] = useState<{ value: string; label: string }[]>([]);
+  const [customerId, setCustomerId] = useState("");
+  const [from, setFrom] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
+  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [branchId, setBranchId] = useState("");
+  const [rows, setRows] = useState<Rec[]>([]);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    api<{ data: { id: string; name: string }[] }>("/parties?kind=customer&limit=500")
+      .then((r) => setCustomers((r.data ?? []).map((p) => ({ value: p.id, label: p.name }))))
+      .catch(() => undefined);
+  }, []);
+
+  async function load() {
+    if (!customerId) { setErr("Pilih pelanggan terlebih dahulu."); return; }
+    setErr("");
+    const params = new URLSearchParams({ customerId, from, to });
+    if (branchId) params.set("branchId", branchId);
+    try {
+      const res = await api<{ data: Rec[] | { rows?: Rec[] } }>(`/reports/customer-statement?${params.toString()}`);
+      const list = Array.isArray(res.data) ? res.data : res.data?.rows ?? [];
+      setRows(list.map((r, i) => ({ ...r, id: String(r.id ?? i) })));
+    } catch (e: unknown) {
+      setErr(e instanceof ApiError ? e.message : "Gagal memuat rekening pelanggan.");
+    }
+  }
+
+  if (!screen) return null;
+  const printHref = customerId
+    ? `/api/reports/customer-statement/print?customerId=${encodeURIComponent(customerId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ""}`
+    : undefined;
+
+  return (
+    <>
+      <PageHeader title={screen.title}>
+        {printHref ? (
+          <a className="button" href={printHref} target="_blank" rel="noreferrer">
+            <Printer size={14} /> Cetak
+          </a>
+        ) : null}
+      </PageHeader>
+      <div className="doc-body">
+        <div className="form-fields" style={{ marginBottom: 16 }}>
+          <label className="form-field">
+            <span>Pelanggan</span>
+            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+              <option value="">Pilih pelanggan</option>
+              {customers.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </label>
+          <label className="form-field"><span>Dari</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="form-field"><span>Sampai</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label className="form-field">
+            <span>Cabang</span>
+            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              <option value="">Semua cabang</option>
+              {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+          <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
+        </div>
+        {err && <div className="form-message" role="alert"><p>{err}</p></div>}
+        <DataTable
+          title="Rekening pelanggan"
+          rows={rows}
+          columns={[
+            textCol("date", "Tanggal"),
+            textCol("docNumber", "Nomor dokumen"),
+            textCol("description", "Uraian"),
+            money("debit", "Debit"),
+            money("credit", "Kredit"),
+            money("balance", "Saldo"),
+          ]}
+        />
+      </div>
+    </>
+  );
+}
+
+export function SalesReportScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const user = useSession();
+  const canCost = has(user, ["costing:view"]);
+  const [from, setFrom] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
+  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [branchId, setBranchId] = useState("");
+  const [groupBy, setGroupBy] = useState("item");
+  const [rows, setRows] = useState<Rec[]>([]);
+  const [err, setErr] = useState("");
+
+  async function load() {
+    setErr("");
+    const params = new URLSearchParams({ from, to, groupBy });
+    if (branchId) params.set("branchId", branchId);
+    try {
+      const res = await api<{ data: Rec[] }>(`/reports/sales?${params.toString()}`);
+      setRows((res.data ?? []).map((r, i) => ({ ...r, id: String(r.key ?? r.id ?? i) })));
+    } catch (e: unknown) {
+      setErr(e instanceof ApiError ? e.message : "Gagal memuat laporan penjualan.");
+    }
+  }
+
+  useEffect(() => { void load(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!screen) return null;
+  const cols = [
+    { key: "label", label: "Kelompok", render: (r: Rec) => str(r, "label") || str(r, "name") || str(r, "key") },
+    money("qty", "Qty"),
+    money("salesTotal", "Penjualan bersih"),
+    ...(canCost
+      ? [
+          money("cogsTotal", "HPP bersih"),
+          money("margin", "Margin"),
+          { key: "marginPercent", label: "Margin %", numeric: true, render: (r: Rec) => str(r, "marginPercent") || "0" },
+        ]
+      : []),
+  ];
+
+  return (
+    <>
+      <PageHeader title={screen.title} />
+      <div className="doc-body">
+        <div className="form-fields" style={{ marginBottom: 16 }}>
+          <label className="form-field"><span>Dari</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="form-field"><span>Sampai</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label className="form-field">
+            <span>Kelompokkan per</span>
+            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
+              <option value="item">Barang</option>
+              <option value="customer">Pelanggan</option>
+              <option value="salesperson">Sales</option>
+              <option value="branch">Cabang</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span>Cabang</span>
+            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              <option value="">Semua cabang</option>
+              {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+          <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
+        </div>
+        {err && <div className="form-message" role="alert"><p>{err}</p></div>}
+        <DataTable title="Laporan penjualan" rows={rows} columns={cols} />
+      </div>
+    </>
+  );
+}
+
+export function DeliveredNotInvoicedScreen({ path }: { path: string }) {
+  const screen = findScreen(path);
+  const [rows, setRows] = useState<Rec[]>([]);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    api<{ data: Rec[] }>("/reports/delivered-not-invoiced")
+      .then((r) => setRows((r.data ?? []).map((x, i) => ({ ...x, id: String(x.id ?? x.deliveryNoteLineId ?? i) }))))
+      .catch((e: unknown) => setErr(e instanceof ApiError ? e.message : "Gagal memuat laporan."));
+  }, []);
+
+  if (!screen) return null;
+  return (
+    <>
+      <PageHeader title={screen.title} />
+      <div className="doc-body">
+        {err && <div className="form-message" role="alert"><p>{err}</p></div>}
+        <DataTable
+          title="Dikirim belum difaktur"
+          rows={rows}
+          columns={[
+            textCol("deliveryNumber", "Surat jalan"),
+            textCol("customerName", "Pelanggan"),
+            textCol("itemName", "Barang"),
+            money("deliveredQty", "Qty kirim"),
+            money("invoicedQty", "Qty faktur"),
+            money("remainingQty", "Sisa belum faktur"),
+          ]}
+        />
+      </div>
+    </>
+  );
+}
+
+export { Status };

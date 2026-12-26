@@ -553,6 +553,31 @@ export function PartiesScreen() {
           ], row),
         }),
       },
+      ...(row.isCustomer ? [
+        {
+          label: "Pengaturan pelanggan",
+          edit: async () => {
+            const current = await api<{ data: Record<string, unknown> }>(`${idPath("/parties", row)}/customer-setting`)
+              .then((r) => r.data ?? {})
+              .catch(() => ({} as Record<string, unknown>));
+            return {
+              title: `Pengaturan pelanggan — ${str(row, "name")}`,
+              path: `${idPath("/parties", row)}/customer-setting`,
+              method: "PUT" as const,
+              description: "Atur wajib SO/surat jalan, limit kredit, sisa umur minimum, dan pembekuan pelanggan (SAL-23, SAL-29, INV-26).",
+              fields: [
+                field("requireSo", "Wajib SO sebelum faktur", { kind: "check", value: current.requireSo !== false }),
+                field("requireDelivery", "Wajib surat jalan sebelum faktur", { kind: "check", value: current.requireDelivery !== false }),
+                field("creditLimitOverride", "Override limit kredit (Rp)", { kind: "decimal", value: String(current.creditLimitOverride ?? "0.00") }),
+                field("overdueDaysBlock", "Blokir tunggakan (hari)", { value: String(current.overdueDaysBlock ?? 0) }),
+                field("minShelfLifeDays", "Sisa umur minimum (hari)", { value: String(current.minShelfLifeDays ?? 0) }),
+                field("frozen", "Bekukan pelanggan", { kind: "check", value: Boolean(current.frozen) }),
+                field("frozenReason", "Alasan pembekuan", { kind: "textarea", value: String(current.frozenReason ?? "") }),
+              ],
+            };
+          },
+        },
+      ] : []),
       ...(row.isSupplier ? [
         {
           label: "Pengaturan pemasok",

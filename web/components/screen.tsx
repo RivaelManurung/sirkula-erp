@@ -50,12 +50,42 @@ import {
   PurchasingReportScreen,
   WithholdingTypesScreen,
 } from "@/features/purchasing";
+import {
+  ARAgingScreen,
+  BatchTraceScreen,
+  CustomerStatementScreen,
+  DeliveredNotInvoicedScreen,
+  PriceListsScreen,
+  SalesListScreen,
+  SalesReportScreen,
+  SalesSettingsScreen,
+  StockReservationsScreen,
+  TaxWithholdingSlipsScreen,
+} from "@/features/sales";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
 
 const content = {
   "/dokumen": DocumentsScreen,
+  "/sales/quotations": () => <SalesListScreen path="/sales/quotations" />,
+  "/sales/orders": () => <SalesListScreen path="/sales/orders" />,
+  "/sales/deliveries": () => <SalesListScreen path="/sales/deliveries" />,
+  "/sales/invoices": () => <SalesListScreen path="/sales/invoices" />,
+  "/sales/receipts": () => <SalesListScreen path="/sales/receipts" />,
+  "/sales/returns": () => <SalesListScreen path="/sales/returns" />,
+  "/sales/credit-notes": () => <SalesListScreen path="/sales/credit-notes" />,
+  "/sales/offsets": () => <SalesListScreen path="/sales/offsets" />,
+  "/sales/price-lists": () => <PriceListsScreen path="/sales/price-lists" />,
+  "/sales/withholding-slips": () => <TaxWithholdingSlipsScreen path="/sales/withholding-slips" />,
+  "/sales/reservations": () => <StockReservationsScreen path="/sales/reservations" />,
+  "/sales/batch-trace": () => <BatchTraceScreen path="/sales/batch-trace" />,
+  "/sales/disposals": () => <SalesListScreen path="/sales/disposals" />,
+  "/sales/ar-aging": () => <ARAgingScreen path="/sales/ar-aging" />,
+  "/sales/customer-statement": () => <CustomerStatementScreen path="/sales/customer-statement" />,
+  "/sales/reports": () => <SalesReportScreen path="/sales/reports" />,
+  "/sales/delivered-not-invoiced": () => <DeliveredNotInvoicedScreen path="/sales/delivered-not-invoiced" />,
+  "/sales/settings": () => <SalesSettingsScreen path="/sales/settings" />,
   "/persediaan/barang": ItemsScreen,
   "/persediaan/stok": StockBalancesScreen,
   "/persediaan/batch-seri": BatchSerialScreen,

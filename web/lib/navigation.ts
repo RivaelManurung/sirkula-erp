@@ -2,7 +2,7 @@ import {
   ArrowLeftRight, BookOpen, Boxes, Building2, CalendarRange, ClipboardCheck,
   ClipboardList, FileSpreadsheet, FileStack, FolderTree, GitBranch, Hash, House,
   Landmark, Layers, MapPin, Package, Percent, ReceiptText, Ruler, Scale,
-  ScrollText, Settings2, ShieldCheck, SlidersHorizontal, Tag, Tags, Upload,
+  ScrollText, Settings2, ShieldCheck, ShoppingBag, SlidersHorizontal, Tag, Tags, Upload,
   UserCheck, Users, Wallet, Warehouse, type LucideIcon,
 } from "lucide-react";
 
@@ -38,6 +38,27 @@ export const inventoryScreens: Screen[] = [
   { path: "/persediaan/laporan-stok", title: "Laporan Stok & Nilai", description: "Laporan saldo dan valuasi stok per tanggal.", feature: "RPT-04", icon: Scale, permissions: ["inventory:view"] },
   { path: "/persediaan/satuan", title: "Satuan", description: "Master satuan ukur (UOM).", feature: "MD-04", icon: Ruler, permissions: ["items:view"] },
   { path: "/persediaan/kategori", title: "Kategori Barang", description: "Pengelompokan barang dan jasa.", feature: "MD-03", icon: Tags, permissions: ["items:view"] },
+];
+
+export const salesScreens: Screen[] = [
+  { path: "/sales/quotations", title: "Penawaran", description: "Penawaran harga pelanggan, revisi, dan konversi ke pesanan.", feature: "SAL-01", icon: FileStack, permissions: ["sales_orders:view"] },
+  { path: "/sales/orders", title: "Pesanan Penjualan", description: "Pesanan penjualan, reservasi stok, limit kredit, dan proforma.", feature: "SAL-02, 05, 10, 22", icon: ShoppingBag, permissions: ["sales_orders:view"] },
+  { path: "/sales/deliveries", title: "Surat Jalan", description: "Pengiriman parsial dengan FEFO, pilih seri, dan sisa umur minimum.", feature: "SAL-06, INV-26", icon: Package, permissions: ["delivery_notes:view"] },
+  { path: "/sales/invoices", title: "Faktur Penjualan", description: "Faktur dari surat jalan atau pesanan, serta jual langsung.", feature: "SAL-07, 24", icon: ReceiptText, permissions: ["invoices_payments:view"] },
+  { path: "/sales/receipts", title: "Pembayaran Pelanggan", description: "Terima pembayaran, uang muka pelanggan, PPh, dan alokasi.", feature: "SAL-08, FIN-06, TAX-04", icon: Wallet, permissions: ["invoices_payments:view"] },
+  { path: "/sales/returns", title: "Retur Penjualan", description: "Retur barang dari surat jalan atau faktur ke gudang karantina.", feature: "SAL-09", icon: ArrowLeftRight, permissions: ["delivery_notes:view"] },
+  { path: "/sales/credit-notes", title: "Nota Kredit & Debit", description: "Nota kredit retur atau koreksi harga jual tanpa gerak stok.", feature: "SAL-09, 25", icon: FileStack, permissions: ["invoices_payments:view"] },
+  { path: "/sales/offsets", title: "Kompensasi & Selisih", description: "Kompensasi piutang-utang pihak sama dan hapus selisih kecil.", feature: "FIN-24", icon: Scale, permissions: ["invoices_payments:view"] },
+  { path: "/sales/price-lists", title: "Daftar Harga", description: "Daftar harga per pelanggan atau grup bertanggal efektif.", feature: "SAL-03", icon: Tag, permissions: ["price_lists:view"] },
+  { path: "/sales/withholding-slips", title: "Bukti Potong PPh Masuk", description: "Catatan bukti potong PPh dari pelanggan sebagai kredit pajak.", feature: "TAX-04", icon: Percent, permissions: ["tax:view", "invoices_payments:view"] },
+  { path: "/sales/reservations", title: "Reservasi Stok", description: "Pantau reservasi stok aktif per pesanan dan gudang.", feature: "SAL-05", icon: Boxes, permissions: ["inventory:view", "sales_orders:view"] },
+  { path: "/sales/batch-trace", title: "Telusur & Recall Batch", description: "Lacak batch/seri dari pemasok ke pelanggan dan tahan recall.", feature: "INV-24", icon: Layers, permissions: ["inventory:view"] },
+  { path: "/sales/disposals", title: "Pemusnahan Stok", description: "Pemusnahan barang kedaluwarsa atau rusak dengan alasan wajib.", feature: "INV-25", icon: SlidersHorizontal, permissions: ["inventory:view"] },
+  { path: "/sales/ar-aging", title: "Umur Piutang", description: "Umur piutang usaha per pelanggan.", feature: "FIN-08", icon: Scale, permissions: ["financial_reports:view", "invoices_payments:view"] },
+  { path: "/sales/customer-statement", title: "Rekening Pelanggan", description: "Kartu piutang dan rekening koran pelanggan.", feature: "RPT-10", icon: ScrollText, permissions: ["financial_reports:view", "invoices_payments:view"] },
+  { path: "/sales/reports", title: "Laporan Penjualan", description: "Laporan penjualan dan margin per barang, pelanggan, sales, atau cabang.", feature: "RPT-02", icon: FileSpreadsheet, permissions: ["financial_reports:view", "sales_orders:view"] },
+  { path: "/sales/delivered-not-invoiced", title: "Dikirim Belum Difaktur", description: "Daftar surat jalan yang belum seluruhnya difaktur.", feature: "RPT-11", icon: ClipboardList, permissions: ["invoices_payments:view", "sales_orders:view"] },
+  { path: "/sales/settings", title: "Pengaturan Penjualan", description: "Kontrol urutan dokumen, limit kredit, batas diskon, dan penjaga harga.", feature: "SAL-04, 23, 27", icon: Settings2, permissions: ["sales_orders:view", "admin_settings:view"] },
 ];
 
 export const purchasingScreens: Screen[] = [
@@ -105,6 +126,7 @@ export const settings: Screen[] = [
 
 export const modules = [
   { title: "Ruang kerja", icon: House, screens: [home, documents] },
+  { title: "Penjualan", icon: ShoppingBag, screens: salesScreens },
   { title: "Persediaan", icon: Boxes, screens: inventoryScreens },
   { title: "Pembelian", icon: Package, screens: purchasingScreens },
   { title: "Kontak", icon: Users, screens: contactScreens },
