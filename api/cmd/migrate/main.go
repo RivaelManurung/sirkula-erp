@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 )
 
 func main() {
+	noSeed := flag.Bool("no-seed", false, "jalankan migrasi tanpa seed F0 (untuk pemulihan/restore)")
+	flag.Parse()
+
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("config error: %v", err)
@@ -17,8 +21,10 @@ func main() {
 	if cfg.DatabaseMigrateURL == "" {
 		log.Fatalf("DATABASE_MIGRATE_URL wajib diisi untuk migrasi")
 	}
-	if err := cfg.ValidateForSeed(); err != nil {
-		log.Fatalf("seed config error: %v", err)
+	if !*noSeed {
+		if err := cfg.ValidateForSeed(); err != nil {
+			log.Fatalf("seed config error: %v", err)
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -31,6 +37,10 @@ func main() {
 		if err := db.EnsureAppRole(ctx, cfg.DatabaseMigrateURL, cfg.AppDBPassword); err != nil {
 			log.Fatalf("ensure app role error: %v", err)
 		}
+	}
+	if *noSeed {
+		log.Println("migrasi dan role sirkula_app selesai tanpa seed (-no-seed); siap untuk restore")
+		return
 	}
 	if err := db.SeedF0(ctx, cfg.DatabaseMigrateURL, db.SeedOptions{
 		AdminName:     cfg.SeedAdminName,

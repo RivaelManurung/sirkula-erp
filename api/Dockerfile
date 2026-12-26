@@ -11,7 +11,8 @@ RUN go mod download
 COPY api/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server \
  && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/worker ./cmd/worker \
- && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate
+ && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate \
+ && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/restore ./cmd/restore
 
 FROM alpine:3.21 AS runner
 RUN apk add --no-cache ca-certificates tzdata \
@@ -21,8 +22,9 @@ WORKDIR /app
 COPY --from=builder /out/server /usr/local/bin/server
 COPY --from=builder /out/worker /usr/local/bin/worker
 COPY --from=builder /out/migrate /usr/local/bin/migrate
+COPY --from=builder /out/restore /usr/local/bin/restore
 
-RUN mkdir -p /backups && chown sirkula:sirkula /backups
+RUN mkdir -p /backups /backups-offsite && chown sirkula:sirkula /backups /backups-offsite
 USER sirkula
 
 EXPOSE 4600

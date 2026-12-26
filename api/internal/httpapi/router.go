@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -40,7 +41,14 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	}
 
 	r := gin.New()
-	_ = r.SetTrustedProxies(nil)
+	if len(cfg.TrustedProxies) > 0 {
+		if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+			log.Printf("peringatan: TRUSTED_PROXIES tidak valid (%v), fallback ke tanpa trusted proxy", err)
+			_ = r.SetTrustedProxies(nil)
+		}
+	} else {
+		_ = r.SetTrustedProxies(nil)
+	}
 	r.Use(gin.Recovery())
 	r.Use(s.requestIDMiddleware())
 	r.Use(s.securityHeadersMiddleware())
@@ -270,11 +278,14 @@ func (s *Server) handleLogout(c *gin.Context) {
 	token, _ := c.Cookie(auth.SessionCookieName)
 	reqID, _ := c.Get(ctxReqIDKey)
 	idStr, _ := reqID.(string)
-	_ = s.authSvc.Logout(c.Request.Context(), token, auth.LoginMeta{
+	if err := s.authSvc.Logout(c.Request.Context(), token, auth.LoginMeta{
 		IP:        c.ClientIP(),
 		UserAgent: c.Request.UserAgent(),
 		RequestID: idStr,
-	})
+	}); err != nil {
+		writeErr(c, err)
+		return
+	}
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie(auth.SessionCookieName, "", -1, "/", "", s.cfg.SessionCookieSecure, true)
 	c.JSON(http.StatusOK, gin.H{"ok": true})
@@ -722,20 +733,23 @@ func (s *Server) handleListAudit(c *gin.Context) {
 }
 
 func (s *Server) handleExportAudit(c *gin.Context) {
-	csvBytes, count, err := s.sysSvc.ExportAuditCSV(c.Request.Context(), currentActor(c), system.AuditFilter{
+	headersSent := false
+	_, err := s.sysSvc.StreamAuditCSV(c.Request.Context(), currentActor(c), system.AuditFilter{
 		Entity:   c.Query("entity"),
 		EntityID: c.Query("entityId"),
 		Action:   c.Query("action"),
 		BranchID: c.Query("branchId"),
 		ActorID:  c.Query("actorId"),
-	}, auditMeta(c))
-	if err != nil {
+	}, auditMeta(c), c.Writer, func(total int) {
+		headersSent = true
+		c.Header("X-Export-Count", strconv.Itoa(total))
+		c.Header("Content-Disposition", `attachment; filename="audit-log.csv"`)
+		c.Header("Content-Type", "text/csv; charset=utf-8")
+		c.Status(http.StatusOK)
+	})
+	if err != nil && !headersSent {
 		writeErr(c, err)
-		return
 	}
-	c.Header("X-Export-Count", strconv.Itoa(count))
-	c.Header("Content-Disposition", `attachment; filename="audit-log.csv"`)
-	c.Data(http.StatusOK, "text/csv; charset=utf-8", csvBytes)
 }
 
 func (s *Server) handleListSystemConfig(c *gin.Context) {

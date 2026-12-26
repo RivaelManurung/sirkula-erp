@@ -20,6 +20,7 @@ type Config struct {
 	SessionCookieSecure bool
 	SessionTTL          time.Duration
 	TrustedOrigins      []string
+	TrustedProxies      []string
 	GotenbergURL        string
 	BackupPassphrase    string
 	BackupDir           string
@@ -88,6 +89,13 @@ func Load() (*Config, error) {
 		}
 	}
 
+	var trustedProxies []string
+	for _, p := range strings.Split(os.Getenv("TRUSTED_PROXIES"), ",") {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			trustedProxies = append(trustedProxies, trimmed)
+		}
+	}
+
 	backupAutoEnabled := false
 	if raw := strings.TrimSpace(os.Getenv("BACKUP_AUTO_ENABLED")); raw != "" {
 		v, err := strconv.ParseBool(raw)
@@ -106,6 +114,7 @@ func Load() (*Config, error) {
 		SessionCookieSecure: cookieSecure,
 		SessionTTL:          time.Duration(ttlHours) * time.Hour,
 		TrustedOrigins:      origins,
+		TrustedProxies:      trustedProxies,
 		GotenbergURL:        strings.TrimSpace(os.Getenv("GOTENBERG_URL")),
 		BackupPassphrase:    strings.TrimSpace(os.Getenv("BACKUP_PASSPHRASE")),
 		BackupDir:           getEnv("BACKUP_DIR", "./backups"),

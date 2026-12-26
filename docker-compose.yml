@@ -49,11 +49,14 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET wajib diisi}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
       TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-http://127.0.0.1:4500}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       GOTENBERG_URL: http://gotenberg:3000
       BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE wajib diisi}
       BACKUP_DIR: /backups
+      BACKUP_OFFSITE_DIR: /backups-offsite
     volumes:
       - backups:/backups
+      - backups_offsite:/backups-offsite
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -69,6 +72,13 @@ services:
       # Hanya role aplikasi terbatas sirkula_app
       DATABASE_URL: postgres://sirkula_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD wajib diisi}@db:5432/sirkula?sslmode=disable
       API_ENV: production
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE wajib diisi}
+      BACKUP_DIR: /backups
+      BACKUP_OFFSITE_DIR: /backups-offsite
+      BACKUP_AUTO_ENABLED: ${BACKUP_AUTO_ENABLED:-true}
+    volumes:
+      - backups:/backups
+      - backups_offsite:/backups-offsite
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -96,3 +106,4 @@ services:
 volumes:
   pgdata:
   backups:
+  backups_offsite:
