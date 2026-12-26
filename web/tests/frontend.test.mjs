@@ -97,7 +97,7 @@ test("payload pembayaran F2: potongan PPh/biaya bank dan alokasi tagihan", () =>
   assert.equal(docSlugToChainType("purchase-orders"), "purchase_order");
   assert.equal(docSlugToChainType("vendor-bills"), "vendor_bill");
   assert.equal(docSlugToChainType("unknown"), undefined);
-  assert.equal(chainTypeToHref("goods_receipt", "gr-1"), "/pembelian/penerimaan/gr-1");
+  assert.equal(chainTypeToHref("goods_receipt", "gr-1"), "/purchasing/receipts/gr-1");
   assert.equal(chainTypeToHref("unknown", "x"), undefined);
   assert.deepEqual(buildPaymentAllocations("payment", "bill-1", "1000000.00"), [{ billId: "bill-1", amount: "1000000.00" }]);
   assert.deepEqual(buildPaymentAllocations("advance", "bill-1", "1000000.00"), []);
@@ -252,7 +252,7 @@ test("helper F4: CSV mutasi bank, aritmetika desimal eksak, dan payload batch pe
     computeShortageQty,
     formatPeriodLabel,
     buildPaymentBatchPayload,
-  } = await import("../lib/f4.ts");
+  } = await import("../lib/finance-labels.ts");
 
   const parsed = parseBankStatementCsv([
     "tanggal,keterangan,referensi,nominal,arah,saldo",
@@ -295,7 +295,7 @@ test("helper F5: kas sesi POS, checkout, subtotal baris, dan parser CSV harga pe
     computePosCheckoutBalance,
     parseVendorPriceListCsv,
     mulQtyPrice,
-  } = await import("../lib/f5.ts");
+  } = await import("../lib/distribution-labels.ts");
 
   assert.equal(mulQtyPrice("2.5", "10000.00"), "25000.00");
   assert.equal(computePosLineSubtotal({ qty: "3", unitPrice: "50000.00", discountPercent: "10" }), "135000.00");
@@ -344,7 +344,7 @@ test("helper F6: settlement marketplace, pelepasan aset, ambang UMKM, dan custom
     isValidCustomFieldKey,
     parseCustomFieldOptions,
     sumF6Decimals,
-  } = await import("../lib/f6.ts");
+  } = await import("../lib/asset-budget-labels.ts");
 
   assert.equal(sumF6Decimals(["9007199254740993.10", "0.90"]), "9007199254740994.00");
 

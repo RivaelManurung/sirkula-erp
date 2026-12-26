@@ -300,7 +300,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         setDoc(data); setEditing(false); custom.reload(); setNotice("Dokumen tersimpan.");
       } else {
         const { data } = await api<{ data: Row }>(`${cfg.apiBase}`, { method: "POST", body: JSON.stringify(body) });
-        router.replace(`/pembelian/${cfg.route}/${encodeURIComponent(String(data.id))}`);
+        router.replace(`/purchasing/${cfg.route}/${encodeURIComponent(String(data.id))}`);
       }
     } catch (e) {
       setProblem(e instanceof Error ? e.message : "Gagal menyimpan dokumen.");
@@ -318,7 +318,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     });
     setAction(undefined);
     if (action.key === "copy" && data?.id) {
-      router.replace(`/pembelian/${cfg.route}/${encodeURIComponent(String(data.id))}`);
+      router.replace(`/purchasing/${cfg.route}/${encodeURIComponent(String(data.id))}`);
       return;
     }
     if (action.key === "create-transfer") {

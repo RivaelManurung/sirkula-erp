@@ -35,7 +35,7 @@ export type FoundationDocument = {
 };
 
 export function documentHref(id: string) {
-  return `/dokumen/${encodeURIComponent(id)}`;
+  return `/documents/${encodeURIComponent(id)}`;
 }
 
 export function documentApiPath(id: string) {

@@ -15,10 +15,10 @@ import { useAll } from "@/lib/use-all";
 import "./admin.css";
 
 const bySetting = (path: string) => settings.find((item) => item.path === path)!;
-const company = bySetting("/pengaturan/perusahaan");
-const users = bySetting("/pengaturan/pengguna");
-const numbering = bySetting("/pengaturan/penomoran");
-const audit = bySetting("/pengaturan/audit");
+const company = bySetting("/settings/company");
+const users = bySetting("/settings/users");
+const numbering = bySetting("/settings/numbering");
+const audit = bySetting("/settings/audit");
 
 export function CompanyScreen() {
   const user = useSession();
@@ -199,7 +199,7 @@ export function AuditScreen() {
         const id = str(row, "entityId");
         if (!id) return "—";
         if (row.entity === "doc_record" && has(user, "documents:view")) return <Link
-          className="button outline" href={`/dokumen/${encodeURIComponent(id)}`}>Buka dokumen</Link>;
+          className="button outline" href={`/documents/${encodeURIComponent(id)}`}>Buka dokumen</Link>;
         if (row.entity === "app_user" || row.entity === "auth") return actorName(id, row.entity === "auth" ? row.actorEmail : undefined);
         return "—";
       } },

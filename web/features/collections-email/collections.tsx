@@ -10,7 +10,7 @@ import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
-import { promiseStatusLabels, reminderChannelLabels } from "@/lib/f5";
+import { promiseStatusLabels, reminderChannelLabels } from "@/lib/distribution-labels";
 
 type Rec = Record<string, unknown> & { id: string };
 

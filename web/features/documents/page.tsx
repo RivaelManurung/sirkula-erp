@@ -326,7 +326,7 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
           }}>
             <summary className="button icon-button" aria-label="Opsi dokumen"><Ellipsis /></summary>
             <div className="popover">
-              {canCreate && <Link href={`/dokumen/baru?salin=${encodeURIComponent(doc.id)}`}>Salin ke draft</Link>}
+              {canCreate && <Link href={`/documents/new?salin=${encodeURIComponent(doc.id)}`}>Salin ke draft</Link>}
               {canChangeData && doc.status !== "draft" && <button onClick={(event) => {
                 closeMenu(event.currentTarget);
                 setEditing(true);

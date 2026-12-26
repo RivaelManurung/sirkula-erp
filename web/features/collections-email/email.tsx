@@ -8,7 +8,7 @@ import { DocumentForm } from "@/components/document-form";
 import { api, apiAll, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { emailOutboxStatusLabels } from "@/lib/f5";
+import { emailOutboxStatusLabels } from "@/lib/distribution-labels";
 import { documentKinds, documentOptions } from "@/lib/document-options";
 
 type Rec = Record<string, unknown> & { id: string };

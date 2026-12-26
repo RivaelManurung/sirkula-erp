@@ -33,7 +33,7 @@ export const workspaces: Workspace[] = [
   {
     slug: "sales", module: "Penjualan", guide: "Jual dan tagih pelanggan",
     steps: [
-      { title: "Daftarkan pelanggan", importable: true, description: "Pelanggan dipakai di penawaran, pesanan, dan faktur.", href: "/kontak/daftar", action: "Buka kontak", endpoint: "/parties", match: (row) => row.isCustomer === true },
+      { title: "Daftarkan pelanggan", importable: true, description: "Pelanggan dipakai di penawaran, pesanan, dan faktur.", href: "/contacts/list", action: "Buka kontak", endpoint: "/parties", match: (row) => row.isCustomer === true },
       { title: "Buat pesanan penjualan", description: "Pesanan mengunci harga dan stok untuk pelanggan.", href: "/sales/orders", action: "Buka pesanan", endpoint: "/sales-orders" },
       { title: "Kirim barang", optional: true, description: "Surat jalan mengurangi stok sesuai batch.", href: "/sales/deliveries", action: "Buka surat jalan", endpoint: "/delivery-notes" },
       { title: "Terbitkan faktur", description: "Faktur mencatat piutang dan pajak keluaran.", href: "/sales/invoices", action: "Buka faktur", endpoint: "/sales-invoices" },
@@ -73,14 +73,14 @@ export const workspaces: Workspace[] = [
   {
     slug: "inventory", module: "Persediaan", guide: "Kelola barang dan stok",
     steps: [
-      { title: "Tambah barang", importable: true, description: "Tentukan satuan dan pelacakan batch atau nomor seri.", href: "/persediaan/barang", action: "Buka barang", endpoint: "/items" },
-      { title: "Muat saldo awal", importable: true, description: "Stok yang sudah ada dimasukkan sekali di awal.", href: "/persediaan/saldo-awal", action: "Buka saldo awal", endpoint: "/stock-openings" },
-      { title: "Pindahkan stok", optional: true, description: "Transfer antar gudang berjalan dua langkah.", href: "/persediaan/transfer", action: "Buka transfer", endpoint: "/stock-transfers" },
+      { title: "Tambah barang", importable: true, description: "Tentukan satuan dan pelacakan batch atau nomor seri.", href: "/inventory/items", action: "Buka barang", endpoint: "/items" },
+      { title: "Muat saldo awal", importable: true, description: "Stok yang sudah ada dimasukkan sekali di awal.", href: "/inventory/opening-stock", action: "Buka saldo awal", endpoint: "/stock-openings" },
+      { title: "Pindahkan stok", optional: true, description: "Transfer antar gudang berjalan dua langkah.", href: "/inventory/transfers", action: "Buka transfer", endpoint: "/stock-transfers" },
     ],
     stats: [
-      { label: "Barang", endpoint: "/items", href: "/persediaan/barang" },
-      { label: "Batch", endpoint: "/inventory/batches", href: "/persediaan/batch-seri" },
-      { label: "Transfer dalam perjalanan", endpoint: "/stock-transfers", href: "/persediaan/transfer", count: (rows) => rows.filter((row) => row.status === "dispatched" || row.status === "partially_received").length },
+      { label: "Barang", endpoint: "/items", href: "/inventory/items" },
+      { label: "Batch", endpoint: "/inventory/batches", href: "/inventory/batches-serials" },
+      { label: "Transfer dalam perjalanan", endpoint: "/stock-transfers", href: "/inventory/transfers", count: (rows) => rows.filter((row) => row.status === "dispatched" || row.status === "partially_received").length },
     ],
     chart: {
       title: "Nilai stok per gudang", empty: "Nilai persediaan di tiap gudang.", endpoint: "/reports/stock-valuation", money: true,
@@ -90,39 +90,39 @@ export const workspaces: Workspace[] = [
   {
     slug: "purchasing", module: "Pembelian", guide: "Beli dan bayar pemasok",
     steps: [
-      { title: "Daftarkan pemasok", importable: true, description: "Pemasok dipakai di pesanan dan tagihan.", href: "/kontak/daftar", action: "Buka kontak", endpoint: "/parties", match: (row) => row.isSupplier === true },
-      { title: "Buat pesanan pembelian", description: "Pesanan jadi acuan penerimaan dan tagihan.", href: "/pembelian/pesanan", action: "Buka pesanan", endpoint: "/purchase-orders" },
-      { title: "Terima barang", description: "Catat batch, kedaluwarsa, dan nomor seri saat barang datang.", href: "/pembelian/penerimaan", action: "Buka penerimaan", endpoint: "/goods-receipts" },
-      { title: "Catat tagihan pemasok", description: "Tagihan dicocokkan dengan pesanan dan penerimaan.", href: "/pembelian/tagihan", action: "Buka tagihan", endpoint: "/vendor-bills" },
+      { title: "Daftarkan pemasok", importable: true, description: "Pemasok dipakai di pesanan dan tagihan.", href: "/contacts/list", action: "Buka kontak", endpoint: "/parties", match: (row) => row.isSupplier === true },
+      { title: "Buat pesanan pembelian", description: "Pesanan jadi acuan penerimaan dan tagihan.", href: "/purchasing/orders", action: "Buka pesanan", endpoint: "/purchase-orders" },
+      { title: "Terima barang", description: "Catat batch, kedaluwarsa, dan nomor seri saat barang datang.", href: "/purchasing/receipts", action: "Buka penerimaan", endpoint: "/goods-receipts" },
+      { title: "Catat tagihan pemasok", description: "Tagihan dicocokkan dengan pesanan dan penerimaan.", href: "/purchasing/bills", action: "Buka tagihan", endpoint: "/vendor-bills" },
     ],
     stats: [
-      { label: "Pesanan pembelian", endpoint: "/purchase-orders", href: "/pembelian/pesanan" },
-      { label: "Pesanan belum selesai diposting", endpoint: "/purchase-orders", href: "/pembelian/pesanan", count: pending },
-      { label: "Menunggu persetujuan", endpoint: "/approvals?status=menunggu", href: "/pembelian/persetujuan" },
+      { label: "Pesanan pembelian", endpoint: "/purchase-orders", href: "/purchasing/orders" },
+      { label: "Pesanan belum selesai diposting", endpoint: "/purchase-orders", href: "/purchasing/orders", count: pending },
+      { label: "Menunggu persetujuan", endpoint: "/approvals?status=menunggu", href: "/purchasing/approvals" },
     ],
     chart: { title: "Pembelian per bulan", empty: "Nilai pesanan pembelian per bulan.", endpoint: "/purchase-orders", money: true, bars: perMonth },
   },
   {
     slug: "contacts", module: "Kontak", guide: "Kelola pelanggan dan pemasok",
     steps: [
-      { title: "Tambah kontak", importable: true, description: "Satu kontak bisa jadi pelanggan sekaligus pemasok.", href: "/kontak/daftar", action: "Buka kontak", endpoint: "/parties" },
+      { title: "Tambah kontak", importable: true, description: "Satu kontak bisa jadi pelanggan sekaligus pemasok.", href: "/contacts/list", action: "Buka kontak", endpoint: "/parties" },
     ],
     stats: [
-      { label: "Semua kontak", endpoint: "/parties", href: "/kontak/daftar" },
-      { label: "Pelanggan", endpoint: "/parties", href: "/kontak/daftar", count: (rows) => rows.filter((row) => row.isCustomer).length },
-      { label: "Pemasok", endpoint: "/parties", href: "/kontak/daftar", count: (rows) => rows.filter((row) => row.isSupplier).length },
+      { label: "Semua kontak", endpoint: "/parties", href: "/contacts/list" },
+      { label: "Pelanggan", endpoint: "/parties", href: "/contacts/list", count: (rows) => rows.filter((row) => row.isCustomer).length },
+      { label: "Pemasok", endpoint: "/parties", href: "/contacts/list", count: (rows) => rows.filter((row) => row.isSupplier).length },
     ],
   },
   {
     slug: "finance", module: "Keuangan", guide: "Catat kas, bank, dan jurnal",
     steps: [
-      { title: "Periksa bagan akun", description: "Akun bawaan belum diverifikasi akuntan.", href: "/keuangan/akun", action: "Buka bagan akun", endpoint: "/accounts" },
-      { title: "Catat transaksi kas atau bank", optional: true, description: "Penerimaan dan pengeluaran di luar tagihan.", href: "/keuangan/transaksi-kas", action: "Buka transaksi", endpoint: "/cash-transactions" },
+      { title: "Periksa bagan akun", description: "Akun bawaan belum diverifikasi akuntan.", href: "/finance/accounts", action: "Buka bagan akun", endpoint: "/accounts" },
+      { title: "Catat transaksi kas atau bank", optional: true, description: "Penerimaan dan pengeluaran di luar tagihan.", href: "/finance/cash-transactions", action: "Buka transaksi", endpoint: "/cash-transactions" },
     ],
     stats: [
-      { label: "Rekening kas dan bank", endpoint: "/bank-accounts", href: "/keuangan/rekening" },
-      { label: "Akun", endpoint: "/accounts", href: "/keuangan/akun" },
-      { label: "Item terbuka", endpoint: "/open-items", href: "/keuangan/open-item" },
+      { label: "Rekening kas dan bank", endpoint: "/bank-accounts", href: "/finance/bank-accounts" },
+      { label: "Akun", endpoint: "/accounts", href: "/finance/accounts" },
+      { label: "Item terbuka", endpoint: "/open-items", href: "/finance/open-items" },
     ],
     chart: {
       title: "Saldo kas dan bank", empty: "Saldo akun kas dan bank saat ini.", endpoint: "/reports/trial-balance", money: true,
@@ -132,19 +132,19 @@ export const workspaces: Workspace[] = [
   },
   {
     slug: "tax", module: "Pajak", guide: "Siapkan tarif pajak",
-    steps: [{ title: "Periksa kode pajak", description: "Tarif bawaan belum diverifikasi.", href: "/pajak/kode", action: "Buka kode pajak", endpoint: "/tax-codes" }],
-    stats: [{ label: "Kode pajak", endpoint: "/tax-codes", href: "/pajak/kode" }],
+    steps: [{ title: "Periksa kode pajak", description: "Tarif bawaan belum diverifikasi.", href: "/tax/codes", action: "Buka kode pajak", endpoint: "/tax-codes" }],
+    stats: [{ label: "Kode pajak", endpoint: "/tax-codes", href: "/tax/codes" }],
   },
   {
     slug: "settings", module: "Pengaturan", guide: "Siapkan perusahaan",
     steps: [
-      { title: "Lengkapi cabang", description: "Setiap dokumen tercatat pada satu cabang.", href: "/pengaturan/cabang", action: "Buka cabang", endpoint: "/branches" },
-      { title: "Tambah pengguna", description: "Beri peran sesuai tugas masing-masing.", href: "/pengaturan/pengguna", action: "Buka pengguna", endpoint: "/users" },
+      { title: "Lengkapi cabang", description: "Setiap dokumen tercatat pada satu cabang.", href: "/settings/branches", action: "Buka cabang", endpoint: "/branches" },
+      { title: "Tambah pengguna", description: "Beri peran sesuai tugas masing-masing.", href: "/settings/users", action: "Buka pengguna", endpoint: "/users" },
     ],
     stats: [
-      { label: "Cabang", endpoint: "/branches", href: "/pengaturan/cabang" },
-      { label: "Pengguna", endpoint: "/users", href: "/pengaturan/pengguna" },
-      { label: "Peran", endpoint: "/roles", href: "/pengaturan/pengguna" },
+      { label: "Cabang", endpoint: "/branches", href: "/settings/branches" },
+      { label: "Pengguna", endpoint: "/users", href: "/settings/users" },
+      { label: "Peran", endpoint: "/roles", href: "/settings/users" },
     ],
   },
 ];

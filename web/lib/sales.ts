@@ -93,12 +93,12 @@ const salesChainRoutes: Record<string, string> = {
   sales_return: "/sales/returns",
   credit_note: "/sales/credit-notes",
   stock_disposal: "/sales/disposals",
-  purchase_request: "/pembelian/permintaan",
-  purchase_order: "/pembelian/pesanan",
-  goods_receipt: "/pembelian/penerimaan",
-  vendor_bill: "/pembelian/tagihan",
-  payment: "/pembelian/pembayaran",
-  purchase_return: "/pembelian/retur",
+  purchase_request: "/purchasing/requests",
+  purchase_order: "/purchasing/orders",
+  goods_receipt: "/purchasing/receipts",
+  vendor_bill: "/purchasing/bills",
+  payment: "/purchasing/payments",
+  purchase_return: "/purchasing/returns",
 };
 
 export function salesChainTypeToHref(type: string, id: string): string | undefined {

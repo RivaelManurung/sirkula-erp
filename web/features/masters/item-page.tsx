@@ -127,7 +127,7 @@ export function ItemPage({ id }: { id: string }) {
         const body = Object.fromEntries(Object.entries(values).filter(([, entry]) => entry !== ""));
         const created = await api<{ data: Item }>("/items", { method: "POST", body: JSON.stringify(body) });
         setDirty(false);
-        router.replace(`/persediaan/barang/${created.data.id}`);
+        router.replace(`/inventory/items/${created.data.id}`);
         return;
       }
       delete values.sku;
@@ -146,7 +146,7 @@ export function ItemPage({ id }: { id: string }) {
 
   return <>
     <header className="page-header">
-      <h1><Link href="/persediaan/barang" className="muted">Barang</Link> / {item?.name ?? "Barang baru"}</h1>
+      <h1><Link href="/inventory/items" className="muted">Barang</Link> / {item?.name ?? "Barang baru"}</h1>
       <div className="header-actions">
         {isNew || dirty ? <span className="badge warn">Belum disimpan</span>
           : <span className="badge">{item?.active ? "Aktif" : "Nonaktif"}</span>}

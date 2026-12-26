@@ -58,19 +58,19 @@ export function docSlugToChainType(slug: string): string | undefined {
 }
 
 const chainRoutes: Record<string, string> = {
-  purchase_request: "permintaan",
-  purchase_order: "pesanan",
-  goods_receipt: "penerimaan",
-  vendor_bill: "tagihan",
-  payment: "pembayaran",
-  purchase_return: "retur",
-  debit_note: "nota-koreksi",
-  transfer_request: "permintaan-transfer",
+  purchase_request: "requests",
+  purchase_order: "orders",
+  goods_receipt: "receipts",
+  vendor_bill: "bills",
+  payment: "payments",
+  purchase_return: "returns",
+  debit_note: "debit-notes",
+  transfer_request: "transfer-requests",
 };
 
 export function chainTypeToHref(type: string, id: string): string | undefined {
   const route = chainRoutes[type];
-  return route ? `/pembelian/${route}/${encodeURIComponent(id)}` : undefined;
+  return route ? `/purchasing/${route}/${encodeURIComponent(id)}` : undefined;
 }
 
 export type PaymentDeductionBody = { type: "pph" | "bank_fee"; amount: string; withholdingTypeId?: string; accountId?: string };

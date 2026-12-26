@@ -21,7 +21,7 @@ export const home: Screen = {
 };
 
 export const documents: Screen = {
-  path: "/dokumen", title: "Dokumen", description: "Kelola draft dan pantau status dokumen.",
+  path: "/documents", title: "Dokumen", description: "Kelola draft dan pantau status dokumen.",
   feature: "ADM-07", icon: FileStack, permissions: ["documents:view"],
 };
 
@@ -36,18 +36,18 @@ export const relatedEntriesScreen: Screen = {
 };
 
 export const inventoryScreens: Screen[] = [
-  { path: "/persediaan/barang", title: "Barang & Jasa", description: "Master barang, jasa, satuan, pelacakan batch/seri, dan barcode.", feature: "MD-03–05", icon: Package, permissions: ["items:view"] },
-  { path: "/persediaan/stok", title: "Saldo Stok", description: "Pantau stok tersedia per barang dan gudang.", feature: "INV-01", icon: Boxes, permissions: ["inventory:view"] },
-  { path: "/persediaan/batch-seri", title: "Batch & Seri", description: "Pantau batch, kedaluwarsa, nomor seri, dan status mutu.", feature: "INV-10–11, 20", icon: Layers, permissions: ["inventory:view"] },
-  { path: "/persediaan/saldo-awal", title: "Saldo Awal Stok", description: "Muat saldo awal stok per gudang dan batch/seri.", feature: "INV-03", icon: FileSpreadsheet, permissions: ["inventory:view"] },
-  { path: "/persediaan/penyesuaian", title: "Penyesuaian Stok", description: "Penyesuaian kuantitas dan nilai stok dengan alasan wajib.", feature: "INV-04, 21", icon: SlidersHorizontal, permissions: ["inventory:view"] },
-  { path: "/persediaan/transfer", title: "Transfer Stok", description: "Transfer dua langkah lewat gudang transit dan penyelesaian selisih.", feature: "INV-05, 22", icon: ArrowLeftRight, permissions: ["inventory:view"] },
-  { path: "/persediaan/opname", title: "Stok Opname", description: "Hitung fisik per batch/seri dengan titik potong waktu hitung.", feature: "INV-06", icon: ClipboardCheck, permissions: ["inventory:view"] },
-  { path: "/persediaan/gudang", title: "Gudang", description: "Kelola gudang biasa, transit, dan karantina per cabang.", feature: "MD-02", icon: Warehouse, permissions: ["inventory:view", "branches:view"] },
-  { path: "/persediaan/kartu-stok", title: "Kartu Stok", description: "Riwayat mutasi stok per barang dan gudang.", feature: "INV-07", icon: ScrollText, permissions: ["inventory:view"] },
-  { path: "/persediaan/laporan-stok", title: "Laporan Stok & Nilai", description: "Laporan saldo dan valuasi stok per tanggal.", feature: "RPT-04", icon: Scale, permissions: ["inventory:view"] },
-  { path: "/persediaan/satuan", title: "Satuan", description: "Master satuan ukur (UOM).", feature: "MD-04", icon: Ruler, permissions: ["items:view"] },
-  { path: "/persediaan/kategori", title: "Kategori Barang", description: "Pengelompokan barang dan jasa.", feature: "MD-03", icon: Tags, permissions: ["items:view"] },
+  { path: "/inventory/items", title: "Barang & Jasa", description: "Master barang, jasa, satuan, pelacakan batch/seri, dan barcode.", feature: "MD-03–05", icon: Package, permissions: ["items:view"] },
+  { path: "/inventory/stock", title: "Saldo Stok", description: "Pantau stok tersedia per barang dan gudang.", feature: "INV-01", icon: Boxes, permissions: ["inventory:view"] },
+  { path: "/inventory/batches-serials", title: "Batch & Seri", description: "Pantau batch, kedaluwarsa, nomor seri, dan status mutu.", feature: "INV-10–11, 20", icon: Layers, permissions: ["inventory:view"] },
+  { path: "/inventory/opening-stock", title: "Saldo Awal Stok", description: "Muat saldo awal stok per gudang dan batch/seri.", feature: "INV-03", icon: FileSpreadsheet, permissions: ["inventory:view"] },
+  { path: "/inventory/adjustments", title: "Penyesuaian Stok", description: "Penyesuaian kuantitas dan nilai stok dengan alasan wajib.", feature: "INV-04, 21", icon: SlidersHorizontal, permissions: ["inventory:view"] },
+  { path: "/inventory/transfers", title: "Transfer Stok", description: "Transfer dua langkah lewat gudang transit dan penyelesaian selisih.", feature: "INV-05, 22", icon: ArrowLeftRight, permissions: ["inventory:view"] },
+  { path: "/inventory/stock-counts", title: "Stok Opname", description: "Hitung fisik per batch/seri dengan titik potong waktu hitung.", feature: "INV-06", icon: ClipboardCheck, permissions: ["inventory:view"] },
+  { path: "/inventory/warehouses", title: "Gudang", description: "Kelola gudang biasa, transit, dan karantina per cabang.", feature: "MD-02", icon: Warehouse, permissions: ["inventory:view", "branches:view"] },
+  { path: "/inventory/stock-card", title: "Kartu Stok", description: "Riwayat mutasi stok per barang dan gudang.", feature: "INV-07", icon: ScrollText, permissions: ["inventory:view"] },
+  { path: "/inventory/stock-reports", title: "Laporan Stok & Nilai", description: "Laporan saldo dan valuasi stok per tanggal.", feature: "RPT-04", icon: Scale, permissions: ["inventory:view"] },
+  { path: "/inventory/units", title: "Satuan", description: "Master satuan ukur (UOM).", feature: "MD-04", icon: Ruler, permissions: ["items:view"] },
+  { path: "/inventory/categories", title: "Kategori Barang", description: "Pengelompokan barang dan jasa.", feature: "MD-03", icon: Tags, permissions: ["items:view"] },
   { path: "/inventory/min-stock", title: "Stok Minimum", description: "Daftar barang di bawah batas stok minimum.", feature: "INV-08", icon: Boxes, permissions: ["inventory:view"] },
   { path: "/inventory/restock", title: "Saran Restock", description: "Saran pembelian ulang dari min/max, lead time, dan proyeksi stok.", feature: "INV-09", icon: ClipboardList, permissions: ["inventory:view", "purchase_orders:view"] },
   { path: "/inventory/variants", title: "Varian Barang", description: "Kelola varian ukuran atau warna dari satu barang induk.", feature: "MD-12", icon: Layers, permissions: ["items:view"] },
@@ -91,19 +91,19 @@ export const salesScreens: Screen[] = [
 ];
 
 export const purchasingScreens: Screen[] = [
-  { path: "/pembelian/permintaan", title: "Permintaan Pembelian", description: "Permintaan pembelian per cabang dan status dipesan.", feature: "PUR-01", icon: ClipboardList, permissions: ["purchase_orders:view"] },
-  { path: "/pembelian/pesanan", title: "Pesanan Pembelian", description: "Pesanan pembelian, revisi baris, tutup sisa, dan salin draft.", feature: "PUR-02, 14, 17", icon: Package, permissions: ["purchase_orders:view"] },
-  { path: "/pembelian/penerimaan", title: "Penerimaan Barang", description: "Penerimaan barang dengan batch, kedaluwarsa, dan nomor seri.", feature: "PUR-03, INV-27", icon: ClipboardCheck, permissions: ["goods_receipts:view"] },
-  { path: "/pembelian/tagihan", title: "Tagihan Pemasok", description: "Tagihan pemasok, cocok 3 arah, potongan PPh, dan tahan bayar.", feature: "PUR-04, 05, 08, 15", icon: ReceiptText, permissions: ["invoices_payments:view"] },
-  { path: "/pembelian/pembayaran", title: "Pembayaran Pemasok", description: "Pembayaran tagihan, uang muka pemasok, dan alokasi pembayaran.", feature: "FIN-06, PUR-07", icon: Wallet, permissions: ["invoices_payments:view"] },
-  { path: "/pembelian/retur", title: "Retur Pembelian", description: "Retur pembelian merujuk penerimaan asal.", feature: "PUR-06", icon: ArrowLeftRight, permissions: ["invoices_payments:view"] },
-  { path: "/pembelian/nota-koreksi", title: "Nota Koreksi Harga", description: "Koreksi harga beli tanpa pergerakan stok.", feature: "PUR-19", icon: FileStack, permissions: ["invoices_payments:view"] },
-  { path: "/pembelian/permintaan-transfer", title: "Permintaan Transfer", description: "Permintaan transfer antar cabang dan pembuatan transfer stok.", feature: "INV-23", icon: ArrowLeftRight, permissions: ["inventory:view"] },
-  { path: "/pembelian/template-syarat", title: "Template Syarat & Ketentuan", description: "Template syarat yang disalin ke dokumen pembelian.", feature: "DOC-09", icon: ScrollText, permissions: ["documents:view"] },
-  { path: "/pembelian/persetujuan", title: "Persetujuan", description: "Inbox persetujuan: setujui atau tolak permintaan.", feature: "APR-02", icon: ShieldCheck },
-  { path: "/pembelian/aturan-persetujuan", title: "Aturan Persetujuan", description: "Aturan persetujuan satu level per jenis dokumen dan nilai.", feature: "APR-01", icon: SlidersHorizontal, permissions: ["admin_settings:view"] },
-  { path: "/pembelian/aging-utang", title: "Umur Utang", description: "Umur utang usaha per pemasok.", feature: "FIN-07", icon: Scale, permissions: ["financial_reports:view"] },
-  { path: "/pembelian/laporan", title: "Laporan Pembelian", description: "Laporan pembelian, diterima belum ditagih, dan dipesan belum diterima.", feature: "RPT-03, 11", icon: FileSpreadsheet, permissions: ["financial_reports:view"] },
+  { path: "/purchasing/requests", title: "Permintaan Pembelian", description: "Permintaan pembelian per cabang dan status dipesan.", feature: "PUR-01", icon: ClipboardList, permissions: ["purchase_orders:view"] },
+  { path: "/purchasing/orders", title: "Pesanan Pembelian", description: "Pesanan pembelian, revisi baris, tutup sisa, dan salin draft.", feature: "PUR-02, 14, 17", icon: Package, permissions: ["purchase_orders:view"] },
+  { path: "/purchasing/receipts", title: "Penerimaan Barang", description: "Penerimaan barang dengan batch, kedaluwarsa, dan nomor seri.", feature: "PUR-03, INV-27", icon: ClipboardCheck, permissions: ["goods_receipts:view"] },
+  { path: "/purchasing/bills", title: "Tagihan Pemasok", description: "Tagihan pemasok, cocok 3 arah, potongan PPh, dan tahan bayar.", feature: "PUR-04, 05, 08, 15", icon: ReceiptText, permissions: ["invoices_payments:view"] },
+  { path: "/purchasing/payments", title: "Pembayaran Pemasok", description: "Pembayaran tagihan, uang muka pemasok, dan alokasi pembayaran.", feature: "FIN-06, PUR-07", icon: Wallet, permissions: ["invoices_payments:view"] },
+  { path: "/purchasing/returns", title: "Retur Pembelian", description: "Retur pembelian merujuk penerimaan asal.", feature: "PUR-06", icon: ArrowLeftRight, permissions: ["invoices_payments:view"] },
+  { path: "/purchasing/debit-notes", title: "Nota Koreksi Harga", description: "Koreksi harga beli tanpa pergerakan stok.", feature: "PUR-19", icon: FileStack, permissions: ["invoices_payments:view"] },
+  { path: "/purchasing/transfer-requests", title: "Permintaan Transfer", description: "Permintaan transfer antar cabang dan pembuatan transfer stok.", feature: "INV-23", icon: ArrowLeftRight, permissions: ["inventory:view"] },
+  { path: "/purchasing/terms-templates", title: "Template Syarat & Ketentuan", description: "Template syarat yang disalin ke dokumen pembelian.", feature: "DOC-09", icon: ScrollText, permissions: ["documents:view"] },
+  { path: "/purchasing/approvals", title: "Persetujuan", description: "Inbox persetujuan: setujui atau tolak permintaan.", feature: "APR-02", icon: ShieldCheck },
+  { path: "/purchasing/approval-rules", title: "Aturan Persetujuan", description: "Aturan persetujuan satu level per jenis dokumen dan nilai.", feature: "APR-01", icon: SlidersHorizontal, permissions: ["admin_settings:view"] },
+  { path: "/purchasing/ap-aging", title: "Umur Utang", description: "Umur utang usaha per pemasok.", feature: "FIN-07", icon: Scale, permissions: ["financial_reports:view"] },
+  { path: "/purchasing/reports", title: "Laporan Pembelian", description: "Laporan pembelian, diterima belum ditagih, dan dipesan belum diterima.", feature: "RPT-03, 11", icon: FileSpreadsheet, permissions: ["financial_reports:view"] },
   { path: "/purchasing/rfqs", title: "RFQ & Perbandingan", description: "Permintaan penawaran multi-pemasok dan perbandingan harga/lead time.", feature: "PUR-09", icon: Scale, permissions: ["purchase_orders:view"] },
   { path: "/purchasing/vendor-price-lists", title: "Daftar Harga Pemasok", description: "Harga pemasok bertanggal berlaku, lead time, dan impor CSV.", feature: "PUR-10", icon: Tag, permissions: ["purchase_orders:view", "contacts:view"] },
   { path: "/purchasing/landed-costs", title: "Landed Cost", description: "Sebar ongkir dan bea ke nilai barang penerimaan.", feature: "PUR-12", icon: ReceiptText, permissions: ["inventory:view", "invoices_payments:view"] },
@@ -113,33 +113,33 @@ export const purchasingScreens: Screen[] = [
 ];
 
 export const contactScreens: Screen[] = [
-  { path: "/kontak/daftar", title: "Kontak", description: "Master pelanggan dan pemasok.", feature: "MD-06", icon: Users, permissions: ["contacts:view"] },
-  { path: "/kontak/termin", title: "Termin Pembayaran", description: "Jadwal jatuh tempo dan porsi pembayaran.", feature: "MD-07", icon: CalendarRange, permissions: ["contacts:view", "accounting:view"] },
-  { path: "/kontak/grup", title: "Grup Kontak", description: "Kelompok pelanggan dan pemasok.", feature: "MD-14", icon: FolderTree, permissions: ["contacts:view"] },
-  { path: "/kontak/wilayah", title: "Wilayah", description: "Hierarki wilayah penjualan.", feature: "MD-14", icon: MapPin, permissions: ["contacts:view"] },
+  { path: "/contacts/list", title: "Kontak", description: "Master pelanggan dan pemasok.", feature: "MD-06", icon: Users, permissions: ["contacts:view"] },
+  { path: "/contacts/payment-terms", title: "Termin Pembayaran", description: "Jadwal jatuh tempo dan porsi pembayaran.", feature: "MD-07", icon: CalendarRange, permissions: ["contacts:view", "accounting:view"] },
+  { path: "/contacts/groups", title: "Grup Kontak", description: "Kelompok pelanggan dan pemasok.", feature: "MD-14", icon: FolderTree, permissions: ["contacts:view"] },
+  { path: "/contacts/territories", title: "Wilayah", description: "Hierarki wilayah penjualan.", feature: "MD-14", icon: MapPin, permissions: ["contacts:view"] },
 ];
 
 export const periods: Screen = {
-  path: "/keuangan/periode", title: "Periode", description: "Kelola periode akuntansi dan penguncian transaksi.",
+  path: "/finance/periods", title: "Periode", description: "Kelola periode akuntansi dan penguncian transaksi.",
   feature: "ADM-08", icon: CalendarRange, permissions: ["accounting:view", "documents:view", "admin_settings:view"],
 };
 
 export const financeScreens: Screen[] = [
-  { path: "/keuangan/jurnal", title: "Jurnal Umum", description: "Jurnal manual multi-baris dan reversal.", feature: "FIN-02, 14", icon: BookOpen, permissions: ["accounting:view"] },
-  { path: "/keuangan/template-jurnal", title: "Template Jurnal", description: "Template akun tanpa nominal untuk membuat draft jurnal.", feature: "FIN-23", icon: FileStack, permissions: ["accounting:view"] },
-  { path: "/keuangan/saldo-awal", title: "Saldo Awal Keuangan", description: "Saldo awal piutang, utang, dan uang muka per dokumen.", feature: "FIN-04", icon: Wallet, permissions: ["accounting:view"] },
-  { path: "/keuangan/open-item", title: "Open Item", description: "Buku pembantu piutang, utang, dan uang muka.", feature: "FIN-22", icon: ReceiptText, permissions: ["accounting:view", "invoices_payments:view"] },
-  { path: "/keuangan/akun", title: "Bagan Akun", description: "Hierarki bagan akun (COA).", feature: "MD-08", icon: Landmark, permissions: ["accounting:view"] },
+  { path: "/finance/journals", title: "Jurnal Umum", description: "Jurnal manual multi-baris dan reversal.", feature: "FIN-02, 14", icon: BookOpen, permissions: ["accounting:view"] },
+  { path: "/finance/journal-templates", title: "Template Jurnal", description: "Template akun tanpa nominal untuk membuat draft jurnal.", feature: "FIN-23", icon: FileStack, permissions: ["accounting:view"] },
+  { path: "/finance/opening-balances", title: "Saldo Awal Keuangan", description: "Saldo awal piutang, utang, dan uang muka per dokumen.", feature: "FIN-04", icon: Wallet, permissions: ["accounting:view"] },
+  { path: "/finance/open-items", title: "Open Item", description: "Buku pembantu piutang, utang, dan uang muka.", feature: "FIN-22", icon: ReceiptText, permissions: ["accounting:view", "invoices_payments:view"] },
+  { path: "/finance/accounts", title: "Bagan Akun", description: "Hierarki bagan akun (COA).", feature: "MD-08", icon: Landmark, permissions: ["accounting:view"] },
   periods,
-  { path: "/keuangan/tahun-buku", title: "Tahun Buku", description: "Kelola rentang tahun buku.", feature: "MD-13", icon: CalendarRange, permissions: ["accounting:view", "admin_settings:view"] },
-  { path: "/keuangan/buku-besar", title: "Buku Besar", description: "Mutasi dan saldo berjalan per akun.", feature: "RPT-09", icon: ScrollText, permissions: ["accounting:view", "financial_reports:view"] },
-  { path: "/keuangan/neraca-saldo", title: "Neraca Saldo", description: "Neraca saldo per tanggal potong dan cabang.", feature: "FIN-03", icon: Scale, permissions: ["accounting:view", "financial_reports:view"] },
-  { path: "/keuangan/dimensi", title: "Dimensi", description: "Master departemen dan proyek.", feature: "MD-11", icon: Tag, permissions: ["accounting:view"] },
-  { path: "/keuangan/pemetaan-akun", title: "Pemetaan Akun", description: "Akun default per transaksi, kategori, dan kontak.", feature: "MD-09", icon: FolderTree, permissions: ["accounting:view"] },
-  { path: "/keuangan/rekening", title: "Rekening Kas & Bank", description: "Rekening kas dan bank per cabang.", feature: "FIN-05", icon: Landmark, permissions: ["invoices_payments:view"] },
-  { path: "/keuangan/transfer-kas", title: "Transfer Kas/Bank", description: "Transfer antar rekening kas dan bank.", feature: "FIN-05", icon: ArrowLeftRight, permissions: ["invoices_payments:view"] },
-  { path: "/keuangan/transaksi-kas", title: "Transaksi Kas/Bank", description: "Penerimaan dan pengeluaran kas atau bank.", feature: "FIN-05", icon: Wallet, permissions: ["invoices_payments:view"] },
-  { path: "/keuangan/jenis-pph", title: "Jenis Potongan PPh", description: "Tarif potongan PPh bertanggal berlaku.", feature: "TAX-03", icon: Percent, permissions: ["tax:view", "accounting:view", "invoices_payments:view"] },
+  { path: "/finance/fiscal-years", title: "Tahun Buku", description: "Kelola rentang tahun buku.", feature: "MD-13", icon: CalendarRange, permissions: ["accounting:view", "admin_settings:view"] },
+  { path: "/finance/general-ledger", title: "Buku Besar", description: "Mutasi dan saldo berjalan per akun.", feature: "RPT-09", icon: ScrollText, permissions: ["accounting:view", "financial_reports:view"] },
+  { path: "/finance/trial-balance", title: "Neraca Saldo", description: "Neraca saldo per tanggal potong dan cabang.", feature: "FIN-03", icon: Scale, permissions: ["accounting:view", "financial_reports:view"] },
+  { path: "/finance/dimensions", title: "Dimensi", description: "Master departemen dan proyek.", feature: "MD-11", icon: Tag, permissions: ["accounting:view"] },
+  { path: "/finance/account-mappings", title: "Pemetaan Akun", description: "Akun default per transaksi, kategori, dan kontak.", feature: "MD-09", icon: FolderTree, permissions: ["accounting:view"] },
+  { path: "/finance/bank-accounts", title: "Rekening Kas & Bank", description: "Rekening kas dan bank per cabang.", feature: "FIN-05", icon: Landmark, permissions: ["invoices_payments:view"] },
+  { path: "/finance/cash-transfers", title: "Transfer Kas/Bank", description: "Transfer antar rekening kas dan bank.", feature: "FIN-05", icon: ArrowLeftRight, permissions: ["invoices_payments:view"] },
+  { path: "/finance/cash-transactions", title: "Transaksi Kas/Bank", description: "Penerimaan dan pengeluaran kas atau bank.", feature: "FIN-05", icon: Wallet, permissions: ["invoices_payments:view"] },
+  { path: "/finance/withholding-types", title: "Jenis Potongan PPh", description: "Tarif potongan PPh bertanggal berlaku.", feature: "TAX-03", icon: Percent, permissions: ["tax:view", "accounting:view", "invoices_payments:view"] },
   { path: "/finance/petty-cash", title: "Dana Kas Kecil", description: "Kelola dana tetap kas kecil per cabang.", feature: "FIN-09", icon: Wallet, permissions: ["invoices_payments:view"] },
   { path: "/finance/expense-claims", title: "Beban & Kas Kecil", description: "Beban, pengisian kembali, hitung fisik, dan reimbursement.", feature: "FIN-09", icon: ReceiptText, permissions: ["invoices_payments:view"] },
   { path: "/finance/bank-reconciliation", title: "Rekonsiliasi Bank", description: "Impor CSV anti-dobel dan pencocokan mutasi bank.", feature: "FIN-10", icon: Landmark, permissions: ["invoices_payments:view"] },
@@ -161,7 +161,7 @@ export const financeScreens: Screen[] = [
 ];
 
 export const taxScreens: Screen[] = [
-  { path: "/pajak/kode", title: "Kode Pajak", description: "Tarif bertanggal efektif, faktor DPP, dan kalkulator pajak.", feature: "MD-10, TAX-01", icon: Percent, permissions: ["tax:view", "accounting:view"] },
+  { path: "/tax/codes", title: "Kode Pajak", description: "Tarif bertanggal efektif, faktor DPP, dan kalkulator pajak.", feature: "MD-10, TAX-01", icon: Percent, permissions: ["tax:view", "accounting:view"] },
   { path: "/tax/efaktur", title: "e-Faktur & Coretax", description: "Status e-Faktur keluaran dan ekspor XML Coretax.", feature: "TAX-05, 06", icon: FileSpreadsheet, permissions: ["tax:view", "invoices_payments:view"] },
   { path: "/tax/ppn-summary", title: "Rekap PPN Masa", description: "Rekap PPN keluaran/masukan, kunci masa, dan pencocokan.", feature: "TAX-07, 13", icon: Scale, permissions: ["tax:view", "accounting:view"] },
   { path: "/tax/unification", title: "Bukti Potong Unifikasi", description: "Rekap dan ekspor CSV bukti potong PPh unifikasi.", feature: "TAX-08", icon: Percent, permissions: ["tax:view"] },
@@ -172,16 +172,16 @@ export const taxScreens: Screen[] = [
 ];
 
 export const settings: Screen[] = [
-  { path: "/pengaturan/perusahaan", title: "Perusahaan", description: "Kelola identitas dan informasi perpajakan perusahaan.", feature: "ADM-05", icon: Building2 },
-  { path: "/pengaturan/cabang", title: "Cabang", description: "Kelola cabang perusahaan.", feature: "MD-01", icon: GitBranch, permissions: ["branches:view"] },
-  { path: "/pengaturan/pengguna", title: "Pengguna & Peran", description: "Kelola akun, peran, dan cakupan cabang.", feature: "ADM-01–03, 20", icon: Users, permissions: ["admin_settings:view"] },
-  { path: "/pengaturan/hak-efektif", title: "Hak Efektif", description: "Ringkasan izin efektif pengguna per cabang.", feature: "ADM-22", icon: UserCheck },
-  { path: "/pengaturan/default-saya", title: "Default & Sandi", description: "Cabang/gudang bawaan dan ganti kata sandi.", feature: "ADM-20, 23", icon: SlidersHorizontal },
-  { path: "/pengaturan/penomoran", title: "Penomoran", description: "Atur pola nomor resmi dokumen.", feature: "ADM-06, 25", icon: Hash, permissions: ["admin_settings:view"] },
-  { path: "/pengaturan/impor", title: "Impor Data", description: "Unggah, validasi, pratinjau, dan commit CSV/Excel.", feature: "ADM-11", icon: Upload, permissions: ["admin_settings:view"] },
-  { path: "/pengaturan/sistem-aplikasi", title: "Pengaturan Sistem", description: "Zona waktu, format, sesi, aturan sandi, dan batas unggahan.", feature: "ADM-24", icon: Settings2, permissions: ["admin_settings:view"] },
-  { path: "/pengaturan/audit", title: "Audit", description: "Telusuri aktivitas dan perubahan data.", feature: "ADM-04", icon: ClipboardList, permissions: ["audit_log:view"] },
-  { path: "/pengaturan/sistem", title: "Sistem", description: "Pantau layanan, pekerjaan latar belakang, dan cadangan.", feature: "ADM-09–10, 13", icon: ShieldCheck, permissions: ["admin_settings:view", "audit_log:view"] },
+  { path: "/settings/company", title: "Perusahaan", description: "Kelola identitas dan informasi perpajakan perusahaan.", feature: "ADM-05", icon: Building2 },
+  { path: "/settings/branches", title: "Cabang", description: "Kelola cabang perusahaan.", feature: "MD-01", icon: GitBranch, permissions: ["branches:view"] },
+  { path: "/settings/users", title: "Pengguna & Peran", description: "Kelola akun, peran, dan cakupan cabang.", feature: "ADM-01–03, 20", icon: Users, permissions: ["admin_settings:view"] },
+  { path: "/settings/effective-permissions", title: "Hak Efektif", description: "Ringkasan izin efektif pengguna per cabang.", feature: "ADM-22", icon: UserCheck },
+  { path: "/settings/my-defaults", title: "Default & Sandi", description: "Cabang/gudang bawaan dan ganti kata sandi.", feature: "ADM-20, 23", icon: SlidersHorizontal },
+  { path: "/settings/numbering", title: "Penomoran", description: "Atur pola nomor resmi dokumen.", feature: "ADM-06, 25", icon: Hash, permissions: ["admin_settings:view"] },
+  { path: "/settings/import", title: "Impor Data", description: "Unggah, validasi, pratinjau, dan commit CSV/Excel.", feature: "ADM-11", icon: Upload, permissions: ["admin_settings:view"] },
+  { path: "/settings/application", title: "Pengaturan Sistem", description: "Zona waktu, format, sesi, aturan sandi, dan batas unggahan.", feature: "ADM-24", icon: Settings2, permissions: ["admin_settings:view"] },
+  { path: "/settings/audit", title: "Audit", description: "Telusuri aktivitas dan perubahan data.", feature: "ADM-04", icon: ClipboardList, permissions: ["audit_log:view"] },
+  { path: "/settings/system", title: "Sistem", description: "Pantau layanan, pekerjaan latar belakang, dan cadangan.", feature: "ADM-09–10, 13", icon: ShieldCheck, permissions: ["admin_settings:view", "audit_log:view"] },
   { path: "/settings/staging", title: "Staging & Kesiapan", description: "Status staging, cadangan, checklist uji, dan panduan bersih data uji.", feature: "ADM-27", icon: ShieldCheck, permissions: ["admin_settings:view"] },
   { path: "/settings/email", title: "Email & Notifikasi", description: "Konfigurasi SMTP opsional, kotak keluar, dan kirim dokumen via email.", feature: "ADM-15, DOC-07", icon: Settings2, permissions: ["admin_settings:view", "documents:view"] },
   { path: "/settings/print-templates", title: "Template Cetak", description: "Atur kop, kolom, dan catatan cetakan dokumen.", feature: "DOC-05", icon: FileText, permissions: ["admin_settings:view", "documents:view"] },

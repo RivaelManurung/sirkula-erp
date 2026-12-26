@@ -28,6 +28,6 @@ export function DocumentsScreen() {
       { key: "branchId", label: "Semua cabang", options: branches },
       { key: "docType", label: "Jenis dokumen", advanced: true },
     ],
-    createHref: has(user, "documents:create") && branches.length > 0 ? "/dokumen/baru" : undefined,
+    createHref: has(user, "documents:create") && branches.length > 0 ? "/documents/new" : undefined,
   }} />;
 }

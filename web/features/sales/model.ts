@@ -6,7 +6,7 @@ import type { Field } from "@/components/document-form";
 import type { Option } from "@/components/filter-bar";
 import { buildReceiptDeductions, isZeroDecimal } from "@/lib/sales";
 import { formatDecimal } from "@/lib/decimal";
-import { loadAll } from "../catalog-f5/options";
+import { loadAll } from "../catalog/options";
 import { mergeReceiptDeductions, receiptAllocations } from "./payload";
 
 export type Dict = Record<string, string>;

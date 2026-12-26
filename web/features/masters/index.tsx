@@ -58,7 +58,7 @@ async function namedScopes(rows: Row[]) {
 export function FiscalYearsScreen() {
   const user = useSession();
   const canEdit = has(user, "accounting:create");
-  const screen = findScreen("/keuangan/tahun-buku");
+  const screen = findScreen("/finance/fiscal-years");
   const statuses = { open: "Terbuka", closed: "Ditutup" };
   return <ResourceList screen={screen} config={{
     endpoint: "/fiscal-years", item: "Tahun buku",
@@ -89,14 +89,14 @@ export function FiscalYearsScreen() {
   }} />;
 }
 
-const accountReports = ["/keuangan/neraca-saldo", "/keuangan/buku-besar", "/finance/balance-sheet", "/finance/income-statement", "/finance/cash-flow", "/pembelian/aging-utang", "/sales/ar-aging"];
+const accountReports = ["/finance/trial-balance", "/finance/general-ledger", "/finance/balance-sheet", "/finance/income-statement", "/finance/cash-flow", "/purchasing/ap-aging", "/sales/ar-aging"];
 
 export function AccountsScreen() {
   const user = useSession();
   const asTable = useSearchParams().get("bentuk") === "tabel";
   const reports = accountReports.map(findScreen).filter((item) => item && (item.permissions ?? []).some((permission) => has(user, permission)));
   const canEdit = has(user, "accounting:create");
-  const screen = findScreen("/keuangan/akun");
+  const screen = findScreen("/finance/accounts");
   const rootTypes = { asset: "Aset", liability: "Kewajiban", equity: "Ekuitas", income: "Pendapatan", expense: "Beban" };
   const accountTypes: Record<string, string> = { cash: "Kas", bank: "Bank", receivable: "Piutang", payable: "Utang", advance_supplier: "Uang muka pemasok", advance_customer: "Uang muka pelanggan", stock: "Persediaan", stock_transit: "Persediaan transit", grni: "Diterima belum ditagih", tax_input: "Pajak masukan", tax_output: "Pajak keluaran", tax_prepaid: "Pajak dibayar dimuka", tax_payable: "Utang pajak", fixed_asset: "Aset tetap", accumulated_depreciation: "Akumulasi penyusutan", interbranch: "Antar cabang", equity: "Ekuitas", retained_earnings: "Laba ditahan", opening_clearing: "Kliring saldo awal", revenue: "Pendapatan", expense: "Beban", cogs: "Harga pokok", rounding: "Pembulatan", other: "Lainnya" };
   const columns = [
@@ -112,7 +112,7 @@ export function AccountsScreen() {
     columns,
     renderRows: asTable ? undefined : (rows, open) => <AccountTree rows={rows} onOpen={open} />,
     headerAction: () => <>
-      <Link className="button outline" href={asTable ? "/keuangan/akun" : "/keuangan/akun?bentuk=tabel"}>{asTable ? "Tampilan pohon" : "Tampilan tabel"}</Link>
+      <Link className="button outline" href={asTable ? "/finance/accounts" : "/finance/accounts?bentuk=tabel"}>{asTable ? "Tampilan pohon" : "Tampilan tabel"}</Link>
       <details className="menu">
         <summary className="button outline">Lihat</summary>
         <div className="popover">{reports.map((item) => <Link key={item.path} href={item.path}>{item.title}</Link>)}</div>
@@ -155,7 +155,7 @@ export function AccountsScreen() {
 export function DimensionsScreen() {
   const user = useSession();
   const canEdit = has(user, "accounting:create");
-  const screen = findScreen("/keuangan/dimensi");
+  const screen = findScreen("/finance/dimensions");
   const kinds = { department: "Departemen", project: "Proyek" };
   return <ResourceList screen={screen} config={{
     endpoint: "/dimensions", item: "Dimensi",
@@ -190,7 +190,7 @@ export function DimensionsScreen() {
 export function AccountMappingsScreen() {
   const user = useSession();
   const canEdit = has(user, "accounting:create");
-  const screen = findScreen("/keuangan/pemetaan-akun");
+  const screen = findScreen("/finance/account-mappings");
   const scopeTypes = { transaction: "Transaksi", item_category: "Kategori barang", party: "Kontak" };
   return <ResourceList screen={screen} config={{
     endpoint: "/account-mappings", item: "Pemetaan akun",
@@ -222,7 +222,7 @@ export function AccountMappingsScreen() {
 export function TaxCodesScreen() {
   const user = useSession();
   const canEdit = has(user, ["tax:create", "accounting:create"]);
-  const screen = findScreen("/pajak/kode");
+  const screen = findScreen("/tax/codes");
   const [calcResult, setCalcResult] = useState<Record<string, unknown> | null>(null);
   const [calcError, setCalcError] = useState("");
   const treatments = { taxable: "Kena pajak", zero_rated: "Tarif 0%", exempt: "Dibebaskan", non_object: "Bukan objek" };
@@ -318,7 +318,7 @@ export function TaxCodesScreen() {
 export function PaymentTermsScreen() {
   const user = useSession();
   const canEdit = has(user, ["contacts:create", "accounting:create"]);
-  const screen = findScreen("/kontak/termin");
+  const screen = findScreen("/contacts/payment-terms");
   return <ResourceList screen={screen} config={{
     endpoint: "/payment-terms", item: "Termin pembayaran",
     columns: [
@@ -350,7 +350,7 @@ export function PaymentTermsScreen() {
 export function WarehousesScreen() {
   const user = useSession();
   const canEdit = has(user, ["inventory:create", "branches:create"]);
-  const screen = findScreen("/persediaan/gudang");
+  const screen = findScreen("/inventory/warehouses");
   const types = { regular: "Biasa", transit: "Transit", quarantine: "Karantina" };
   return <ResourceList screen={screen} config={{
     endpoint: "/warehouses", item: "Gudang",
@@ -391,7 +391,7 @@ export function WarehousesScreen() {
 export function UomsScreen() {
   const user = useSession();
   const canEdit = has(user, "items:create");
-  const screen = findScreen("/persediaan/satuan");
+  const screen = findScreen("/inventory/units");
   return <ResourceList screen={screen} config={{
     endpoint: "/uoms", item: "Satuan",
     columns: [
@@ -426,7 +426,7 @@ export function UomsScreen() {
 export function ItemCategoriesScreen() {
   const user = useSession();
   const canEdit = has(user, "items:create");
-  const screen = findScreen("/persediaan/kategori");
+  const screen = findScreen("/inventory/categories");
   return <ResourceList screen={screen} config={{
     endpoint: "/item-categories", item: "Kategori barang",
     columns: [...pairs({ code: "Kode", name: "Nama" }), statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"])],
@@ -452,13 +452,13 @@ export function ItemCategoriesScreen() {
 export function ItemsScreen() {
   const user = useSession();
   const canEdit = has(user, "items:create");
-  const screen = findScreen("/persediaan/barang");
+  const screen = findScreen("/inventory/items");
   const itemTypes = { stock: "Stok", service: "Jasa" };
   const customColumns = useCustomColumns("item");
   const hasCustomItem = useHasCustomFields("item");
   return <ResourceList screen={screen} config={{
     endpoint: "/items", item: "Barang", paged: true,
-    detailHref: (row) => `/persediaan/barang/${row.id}`,
+    detailHref: (row) => `/inventory/items/${row.id}`,
     columns: [
       ...pairs({ sku: "SKU", name: "Nama" }),
       { key: "itemType", label: "Tipe", render: (r: Row) => itemTypes[str(r, "itemType") as keyof typeof itemTypes] ?? str(r, "itemType") },
@@ -479,7 +479,7 @@ export function ItemsScreen() {
       const uomOptions = options(uomsRes.data ?? []);
       const catOptions = options(catRes.data ?? []);
       return {
-        title: "Tambah barang / jasa", path: "/items", fullHref: "/persediaan/barang/new",
+        title: "Tambah barang / jasa", path: "/items", fullHref: "/inventory/items/new",
         fields: [
           field("sku", "SKU", { required: true }),
           field("name", "Nama", { required: true }),
@@ -501,7 +501,7 @@ export function ItemsScreen() {
 export function PartyGroupsScreen() {
   const user = useSession();
   const canEdit = has(user, "contacts:create");
-  const screen = findScreen("/kontak/grup");
+  const screen = findScreen("/contacts/groups");
   const kinds = { customer: "Pelanggan", supplier: "Pemasok", both: "Keduanya" };
   return <ResourceList screen={screen} config={{
     endpoint: "/party-groups", item: "Grup kontak",
@@ -526,7 +526,7 @@ export function PartyGroupsScreen() {
 export function TerritoriesScreen() {
   const user = useSession();
   const canEdit = has(user, "contacts:create");
-  const screen = findScreen("/kontak/wilayah");
+  const screen = findScreen("/contacts/territories");
   return <ResourceList screen={screen} config={{
     endpoint: "/territories", item: "Wilayah",
     columns: [...pairs({ code: "Kode", name: "Nama" }), statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"])],
@@ -546,7 +546,7 @@ export function PartiesScreen() {
   const user = useSession();
   const canEdit = has(user, "contacts:create");
   const canExport = has(user, "contacts:export");
-  const screen = findScreen("/kontak/daftar");
+  const screen = findScreen("/contacts/list");
   const kinds = { customer: "Pelanggan", supplier: "Pemasok", both: "Keduanya" };
   const customColumns = useCustomColumns("party");
   const hasCustomParty = useHasCustomFields("party");

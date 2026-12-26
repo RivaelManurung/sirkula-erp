@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bundleBody, repackBody } from "../features/catalog-f5/payload.ts";
+import { bundleBody, repackBody } from "../features/catalog/payload.ts";
 import { returnableLines, returnBody } from "../features/pos/payload.ts";
-import { priceListBody, priceListImportBody, quoteBody, rfqBody } from "../features/purchasing-f5/payload.ts";
+import { priceListBody, priceListImportBody, quoteBody, rfqBody } from "../features/procurement/payload.ts";
 import {
   invoiceRowsFromDelivery, mergeReceiptDeductions, receiptAllocations, receiptFormFromDoc,
   remainingQty, statementRows, trimDecimal,

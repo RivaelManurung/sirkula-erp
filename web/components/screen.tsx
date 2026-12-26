@@ -5,7 +5,7 @@ import { ShieldAlert } from "lucide-react";
 import { has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { AuditScreen, BranchesScreen, CompanyScreen, NumberingScreen, UsersScreen } from "@/features/admin";
-import { AppSettingsScreen, EffectiveAccessScreen, ImportsScreen, UserDefaultsScreen } from "@/features/admin/f1-admin";
+import { AppSettingsScreen, EffectiveAccessScreen, ImportsScreen, UserDefaultsScreen } from "@/features/admin/access-import";
 import { DocumentsScreen } from "@/features/documents";
 import { PeriodsScreen, SystemScreen } from "@/features/system";
 import {
@@ -71,26 +71,26 @@ import {
   IncomeStatementScreen,
   PaymentBatchesScreen,
   PettyCashFundsScreen,
-} from "@/features/finance-f4";
+} from "@/features/cash-bank";
 import {
   EFakturScreen,
   PPNSummaryScreen,
   StampDutyScreen,
   TaxCalendarScreen,
   UnificationTaxScreen,
-} from "@/features/tax-f4";
+} from "@/features/tax";
 import {
   AssignmentsScreen,
   MinStockScreen,
   RelatedEntriesScreen,
   StagingStatusScreen,
-} from "@/features/ops-f4";
+} from "@/features/collaboration";
 import {
   LandedCostsScreen,
   RestockSuggestionsScreen,
   RfqsScreen,
   VendorPriceListsScreen,
-} from "@/features/purchasing-f5";
+} from "@/features/procurement";
 import {
   BundlesScreen,
   ItemSubstitutesScreen,
@@ -98,27 +98,27 @@ import {
   PartnerItemCodesScreen,
   PromosScreen,
   RepacksScreen,
-} from "@/features/catalog-f5";
+} from "@/features/catalog";
 import {
   AtpScreen,
   BarcodeLabelsScreen,
   MobileWarehouseScreen,
   PickListsScreen,
   ShipmentsScreen,
-} from "@/features/fulfillment-f5";
+} from "@/features/fulfillment";
 import { PosSessionsScreen, PosTerminalScreen } from "@/features/pos";
 import { CollectionsScreen, EmailSettingsScreen } from "@/features/collections-email";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { EmptyState } from "./table";
-import { ExitsScreen, LoansScreen, PayrollRunsScreen, PayrollSetupScreen, PayslipsScreen } from "@/features/payroll-f7";
-import { AttendanceScreen, ContractsScreen, EmployeesScreen, HrSettingsScreen, LeaveScreen, OvertimeScreen } from "@/features/hr-f7";
-import { ActivitiesScreen, Customer360Screen, ForecastScreen, LeadsScreen, PipelineScreen, SalesTargetsScreen } from "@/features/crm-f7";
-import { ApiTokensScreen, CustomFieldsScreen, WebhooksScreen } from "@/features/platform-f6";
-import { AssetCategoriesScreen, FixedAssetsScreen } from "@/features/assets-f6";
-import { BadDebtWriteoffsScreen, BudgetsScreen, CashProjectionScreen, CurrenciesScreen, DeferredSchedulesScreen, PostDatedChequesScreen, RecurringJournalsScreen } from "@/features/finance-f6";
-import { DropShipsScreen, MarketplaceSettlementsScreen, Pph22MarketplaceScreen, UmkmTaxScreen, WarehouseBinsScreen } from "@/features/ops-f6";
-import { ApprovalDelegationsScreen, BulkApprovalsScreen, DocumentArchiveScreen, OverdueApprovalsScreen, PivotScreen, PrintTemplatesScreen } from "@/features/workflow-f6";
+import { ExitsScreen, LoansScreen, PayrollRunsScreen, PayrollSetupScreen, PayslipsScreen } from "@/features/payroll";
+import { AttendanceScreen, ContractsScreen, EmployeesScreen, HrSettingsScreen, LeaveScreen, OvertimeScreen } from "@/features/hr";
+import { ActivitiesScreen, Customer360Screen, ForecastScreen, LeadsScreen, PipelineScreen, SalesTargetsScreen } from "@/features/crm";
+import { ApiTokensScreen, CustomFieldsScreen, WebhooksScreen } from "@/features/integration";
+import { AssetCategoriesScreen, FixedAssetsScreen } from "@/features/assets";
+import { BadDebtWriteoffsScreen, BudgetsScreen, CashProjectionScreen, CurrenciesScreen, DeferredSchedulesScreen, PostDatedChequesScreen, RecurringJournalsScreen } from "@/features/treasury";
+import { DropShipsScreen, MarketplaceSettlementsScreen, Pph22MarketplaceScreen, UmkmTaxScreen, WarehouseBinsScreen } from "@/features/logistics";
+import { ApprovalDelegationsScreen, BulkApprovalsScreen, DocumentArchiveScreen, OverdueApprovalsScreen, PivotScreen, PrintTemplatesScreen } from "@/features/workflow";
 
 import { BomsScreen, RoutingsScreen, WorkCentersScreen } from "@/features/production/masters";
 import { JobCardsScreen, WorkOrdersScreen } from "@/features/production/orders";
@@ -139,7 +139,7 @@ const content = {
   "/production/subcontract-orders": SubcontractScreen,
   "/production/demand-forecasts": ForecastsScreen,
   "/production/mrp": MrpScreen,
-  "/dokumen": DocumentsScreen,
+  "/documents": DocumentsScreen,
   "/assignments": () => <AssignmentsScreen path="/assignments" />,
   "/related-entries": () => <RelatedEntriesScreen path="/related-entries" />,
   "/sales/quotations": () => <SalesListScreen path="/sales/quotations" />,
@@ -164,18 +164,18 @@ const content = {
   "/sales/collections": () => <CollectionsScreen path="/sales/collections" />,
   "/pos/sessions": () => <PosSessionsScreen path="/pos/sessions" />,
   "/pos/terminal": () => <PosTerminalScreen path="/pos/terminal" />,
-  "/persediaan/barang": ItemsScreen,
-  "/persediaan/stok": StockBalancesScreen,
-  "/persediaan/batch-seri": BatchSerialScreen,
-  "/persediaan/saldo-awal": StockOpeningsScreen,
-  "/persediaan/penyesuaian": StockAdjustmentsScreen,
-  "/persediaan/transfer": StockTransfersScreen,
-  "/persediaan/opname": StockCountsScreen,
-  "/persediaan/gudang": WarehousesScreen,
-  "/persediaan/kartu-stok": StockCardScreen,
-  "/persediaan/laporan-stok": StockValuationReportScreen,
-  "/persediaan/satuan": UomsScreen,
-  "/persediaan/kategori": ItemCategoriesScreen,
+  "/inventory/items": ItemsScreen,
+  "/inventory/stock": StockBalancesScreen,
+  "/inventory/batches-serials": BatchSerialScreen,
+  "/inventory/opening-stock": StockOpeningsScreen,
+  "/inventory/adjustments": StockAdjustmentsScreen,
+  "/inventory/transfers": StockTransfersScreen,
+  "/inventory/stock-counts": StockCountsScreen,
+  "/inventory/warehouses": WarehousesScreen,
+  "/inventory/stock-card": StockCardScreen,
+  "/inventory/stock-reports": StockValuationReportScreen,
+  "/inventory/units": UomsScreen,
+  "/inventory/categories": ItemCategoriesScreen,
   "/inventory/min-stock": () => <MinStockScreen path="/inventory/min-stock" />,
   "/inventory/restock": () => <RestockSuggestionsScreen path="/inventory/restock" />,
   "/inventory/variants": () => <ItemVariantsScreen path="/inventory/variants" />,
@@ -188,26 +188,26 @@ const content = {
   "/inventory/shipments": () => <ShipmentsScreen path="/inventory/shipments" />,
   "/inventory/mobile": () => <MobileWarehouseScreen path="/inventory/mobile" />,
   "/inventory/labels": () => <BarcodeLabelsScreen path="/inventory/labels" />,
-  "/pembelian/permintaan": () => <PurchaseListScreen path="/pembelian/permintaan" />,
-  "/pembelian/pesanan": () => <PurchaseListScreen path="/pembelian/pesanan" />,
-  "/pembelian/penerimaan": () => <PurchaseListScreen path="/pembelian/penerimaan" />,
-  "/pembelian/tagihan": () => <PurchaseListScreen path="/pembelian/tagihan" />,
-  "/pembelian/pembayaran": () => <PurchaseListScreen path="/pembelian/pembayaran" />,
-  "/pembelian/retur": () => <PurchaseListScreen path="/pembelian/retur" />,
-  "/pembelian/nota-koreksi": () => <PurchaseListScreen path="/pembelian/nota-koreksi" />,
-  "/pembelian/permintaan-transfer": () => <PurchaseListScreen path="/pembelian/permintaan-transfer" />,
-  "/pembelian/template-syarat": () => <PurchaseListScreen path="/pembelian/template-syarat" />,
-  "/pembelian/persetujuan": () => <ApprovalsScreen path="/pembelian/persetujuan" />,
-  "/pembelian/aturan-persetujuan": () => <ApprovalRulesScreen path="/pembelian/aturan-persetujuan" />,
-  "/pembelian/aging-utang": () => <APAgingScreen path="/pembelian/aging-utang" />,
-  "/pembelian/laporan": () => <PurchasingReportScreen path="/pembelian/laporan" />,
+  "/purchasing/requests": () => <PurchaseListScreen path="/purchasing/requests" />,
+  "/purchasing/orders": () => <PurchaseListScreen path="/purchasing/orders" />,
+  "/purchasing/receipts": () => <PurchaseListScreen path="/purchasing/receipts" />,
+  "/purchasing/bills": () => <PurchaseListScreen path="/purchasing/bills" />,
+  "/purchasing/payments": () => <PurchaseListScreen path="/purchasing/payments" />,
+  "/purchasing/returns": () => <PurchaseListScreen path="/purchasing/returns" />,
+  "/purchasing/debit-notes": () => <PurchaseListScreen path="/purchasing/debit-notes" />,
+  "/purchasing/transfer-requests": () => <PurchaseListScreen path="/purchasing/transfer-requests" />,
+  "/purchasing/terms-templates": () => <PurchaseListScreen path="/purchasing/terms-templates" />,
+  "/purchasing/approvals": () => <ApprovalsScreen path="/purchasing/approvals" />,
+  "/purchasing/approval-rules": () => <ApprovalRulesScreen path="/purchasing/approval-rules" />,
+  "/purchasing/ap-aging": () => <APAgingScreen path="/purchasing/ap-aging" />,
+  "/purchasing/reports": () => <PurchasingReportScreen path="/purchasing/reports" />,
   "/purchasing/rfqs": () => <RfqsScreen path="/purchasing/rfqs" />,
   "/purchasing/vendor-price-lists": () => <VendorPriceListsScreen path="/purchasing/vendor-price-lists" />,
   "/purchasing/landed-costs": () => <LandedCostsScreen path="/purchasing/landed-costs" />,
-  "/keuangan/rekening": () => <BankAccountsScreen path="/keuangan/rekening" />,
-  "/keuangan/transfer-kas": () => <PurchaseListScreen path="/keuangan/transfer-kas" />,
-  "/keuangan/transaksi-kas": () => <PurchaseListScreen path="/keuangan/transaksi-kas" />,
-  "/keuangan/jenis-pph": () => <WithholdingTypesScreen path="/keuangan/jenis-pph" />,
+  "/finance/bank-accounts": () => <BankAccountsScreen path="/finance/bank-accounts" />,
+  "/finance/cash-transfers": () => <PurchaseListScreen path="/finance/cash-transfers" />,
+  "/finance/cash-transactions": () => <PurchaseListScreen path="/finance/cash-transactions" />,
+  "/finance/withholding-types": () => <WithholdingTypesScreen path="/finance/withholding-types" />,
   "/finance/petty-cash": () => <PettyCashFundsScreen path="/finance/petty-cash" />,
   "/finance/expense-claims": () => <ExpenseClaimsScreen path="/finance/expense-claims" />,
   "/finance/bank-reconciliation": () => <BankReconciliationScreen path="/finance/bank-reconciliation" />,
@@ -216,37 +216,37 @@ const content = {
   "/finance/income-statement": () => <IncomeStatementScreen path="/finance/income-statement" />,
   "/finance/cash-flow": () => <CashFlowScreen path="/finance/cash-flow" />,
   "/finance/closing": () => <ClosingScreen path="/finance/closing" />,
-  "/kontak/daftar": PartiesScreen,
-  "/kontak/termin": PaymentTermsScreen,
-  "/kontak/grup": PartyGroupsScreen,
-  "/kontak/wilayah": TerritoriesScreen,
-  "/keuangan/jurnal": JournalsScreen,
-  "/keuangan/template-jurnal": JournalTemplatesScreen,
-  "/keuangan/saldo-awal": FinanceOpeningsScreen,
-  "/keuangan/open-item": OpenItemsScreen,
-  "/keuangan/akun": AccountsScreen,
-  "/keuangan/periode": PeriodsScreen,
-  "/keuangan/tahun-buku": FiscalYearsScreen,
-  "/keuangan/buku-besar": GeneralLedgerReportScreen,
-  "/keuangan/neraca-saldo": TrialBalanceReportScreen,
-  "/keuangan/dimensi": DimensionsScreen,
-  "/keuangan/pemetaan-akun": AccountMappingsScreen,
-  "/pajak/kode": TaxCodesScreen,
+  "/contacts/list": PartiesScreen,
+  "/contacts/payment-terms": PaymentTermsScreen,
+  "/contacts/groups": PartyGroupsScreen,
+  "/contacts/territories": TerritoriesScreen,
+  "/finance/journals": JournalsScreen,
+  "/finance/journal-templates": JournalTemplatesScreen,
+  "/finance/opening-balances": FinanceOpeningsScreen,
+  "/finance/open-items": OpenItemsScreen,
+  "/finance/accounts": AccountsScreen,
+  "/finance/periods": PeriodsScreen,
+  "/finance/fiscal-years": FiscalYearsScreen,
+  "/finance/general-ledger": GeneralLedgerReportScreen,
+  "/finance/trial-balance": TrialBalanceReportScreen,
+  "/finance/dimensions": DimensionsScreen,
+  "/finance/account-mappings": AccountMappingsScreen,
+  "/tax/codes": TaxCodesScreen,
   "/tax/efaktur": () => <EFakturScreen path="/tax/efaktur" />,
   "/tax/ppn-summary": () => <PPNSummaryScreen path="/tax/ppn-summary" />,
   "/tax/unification": () => <UnificationTaxScreen path="/tax/unification" />,
   "/tax/calendar": () => <TaxCalendarScreen path="/tax/calendar" />,
   "/tax/stamp-duty": () => <StampDutyScreen path="/tax/stamp-duty" />,
-  "/pengaturan/perusahaan": CompanyScreen,
-  "/pengaturan/cabang": BranchesScreen,
-  "/pengaturan/pengguna": UsersScreen,
-  "/pengaturan/hak-efektif": EffectiveAccessScreen,
-  "/pengaturan/default-saya": UserDefaultsScreen,
-  "/pengaturan/penomoran": NumberingScreen,
-  "/pengaturan/impor": ImportsScreen,
-  "/pengaturan/sistem-aplikasi": AppSettingsScreen,
-  "/pengaturan/audit": AuditScreen,
-  "/pengaturan/sistem": SystemScreen,
+  "/settings/company": CompanyScreen,
+  "/settings/branches": BranchesScreen,
+  "/settings/users": UsersScreen,
+  "/settings/effective-permissions": EffectiveAccessScreen,
+  "/settings/my-defaults": UserDefaultsScreen,
+  "/settings/numbering": NumberingScreen,
+  "/settings/import": ImportsScreen,
+  "/settings/application": AppSettingsScreen,
+  "/settings/audit": AuditScreen,
+  "/settings/system": SystemScreen,
   "/accounting/fixed-assets": () => <FixedAssetsScreen path="/accounting/fixed-assets" />,
   "/accounting/asset-categories": () => <AssetCategoriesScreen path="/accounting/asset-categories" />,
   "/sales/drop-ships": () => <DropShipsScreen path="/sales/drop-ships" />,

@@ -83,6 +83,6 @@ export function DocumentActivity({ doc, user }: { doc: FoundationDocument; user:
       {reason && <p>{reason}</p>}
     </li>)}</ol> : !canReadAudit || audit ? <p className="muted">Belum ada aktivitas.</p> : null}
     {moreAvailable && limit < 200 && <button className="button" onClick={() => setLimit((value) => Math.min(value + 20, 200))}>Tampilkan aktivitas terdahulu</button>}
-    {moreAvailable && limit === 200 && <p><a className="document-link" href={`/pengaturan/audit?entity=doc_record&entityId=${encodeURIComponent(doc.id)}&branchId=${encodeURIComponent(doc.branchId)}`}>Lihat riwayat lengkap di Audit</a></p>}
+    {moreAvailable && limit === 200 && <p><a className="document-link" href={`/settings/audit?entity=doc_record&entityId=${encodeURIComponent(doc.id)}&branchId=${encodeURIComponent(doc.branchId)}`}>Lihat riwayat lengkap di Audit</a></p>}
   </section>;
 }

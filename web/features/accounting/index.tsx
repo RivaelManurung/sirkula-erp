@@ -95,7 +95,7 @@ export function JournalsScreen() {
   const canCreate = has(user, "accounting:create");
   const canPost = has(user, "accounting:post");
   const canReverse = has(user, ["accounting:cancel", "accounting:post"]);
-  const screen = findScreen("/keuangan/jurnal");
+  const screen = findScreen("/finance/journals");
   const journalForm = async (row?: Row) => {
     const [accounts, doc] = await Promise.all([
       accountOptions(),
@@ -183,7 +183,7 @@ export function JournalsScreen() {
 export function JournalTemplatesScreen() {
   const user = useSession();
   const canCreate = has(user, "accounting:create");
-  const screen = findScreen("/keuangan/template-jurnal");
+  const screen = findScreen("/finance/journal-templates");
   return <ResourceList screen={screen} config={{
     endpoint: "/journal-templates",
     item: "Template jurnal",
@@ -241,7 +241,7 @@ export function FinanceOpeningsScreen() {
   const user = useSession();
   const canPost = has(user, "accounting:post");
   const canCancel = has(user, "accounting:cancel");
-  const screen = findScreen("/keuangan/saldo-awal");
+  const screen = findScreen("/finance/opening-balances");
   return <ResourceList screen={screen} config={{
     endpoint: "/finance-openings",
     item: "Saldo awal keuangan",
@@ -288,7 +288,7 @@ export function FinanceOpeningsScreen() {
 
 export function OpenItemsScreen() {
   const user = useSession();
-  const screen = findScreen("/keuangan/open-item");
+  const screen = findScreen("/finance/open-items");
   const kinds = { receivable: "Piutang", payable: "Utang", advance: "Uang muka" };
   return <ResourceList screen={screen} config={{
     endpoint: "/open-items",
@@ -309,7 +309,7 @@ export function OpenItemsScreen() {
 
 export function GeneralLedgerReportScreen() {
   const user = useSession();
-  const screen = findScreen("/keuangan/buku-besar");
+  const screen = findScreen("/finance/general-ledger");
   return <ResourceList screen={screen} config={{
     endpoint: "/reports/general-ledger",
     item: "Buku besar",
@@ -344,7 +344,7 @@ export function GeneralLedgerReportScreen() {
 
 export function TrialBalanceReportScreen() {
   const user = useSession();
-  const screen = findScreen("/keuangan/neraca-saldo");
+  const screen = findScreen("/finance/trial-balance");
   return <ResourceList screen={screen} config={{
     endpoint: "/reports/trial-balance",
     item: "Neraca saldo",

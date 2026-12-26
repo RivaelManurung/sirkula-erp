@@ -12,7 +12,7 @@ import { formatDecimal } from "@/lib/decimal";
 import {
   makeF5IdempotencyKey,
   posSessionStatusLabels,
-} from "@/lib/f5";
+} from "@/lib/distribution-labels";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; name: string };

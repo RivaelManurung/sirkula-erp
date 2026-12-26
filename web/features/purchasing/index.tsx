@@ -26,12 +26,12 @@ const docStatus = statusColumn("status", "Status", {
 const payStatus = statusColumn("paymentStatus", "Pembayaran", { belum: "Belum", sebagian: "Sebagian", lunas: "Lunas" }, ["lunas"], [], ["sebagian"]);
 const matchStatus = statusColumn("matchStatus", "Cocok 3 arah", { cocok: "Cocok", selisih: "Selisih", tidak_berlaku: "Tidak berlaku" }, ["cocok"], ["selisih"]);
 
-const base = (route: string) => `/pembelian/${route}`;
+const base = (route: string) => `/purchasing/${route}`;
 
 function listConfig(route: string, endpoint: string, columns: Pair[], extra: Partial<ListConfig> = {}): ListConfig {
   return {
     endpoint, item: route, columns, paged: true,
-    createHref: `${base(route)}/baru`, detailHref: (row) => `${base(route)}/${encodeURIComponent(row.id)}`, ...extra,
+    createHref: `${base(route)}/new`, detailHref: (row) => `${base(route)}/${encodeURIComponent(row.id)}`, ...extra,
   };
 }
 
@@ -39,41 +39,41 @@ export function PurchaseListScreen({ path }: { path: string }) {
   const kind = purchasingListKinds[path];
   const screen = findScreen(path);
   const configs: Record<string, ListConfig> = {
-    "permintaan": listConfig("permintaan", "/purchase-requests", [
+    "requests": listConfig("requests", "/purchase-requests", [
       { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "status", label: "Status", render: docStatus.render },
       statusColumn("orderStatus", "Dipesan", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
-    "pesanan": listConfig("pesanan", "/purchase-orders", [
+    "orders": listConfig("orders", "/purchase-orders", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal" }, docStatus,
       statusColumn("receiveStatus", "Diterima", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup" }, ["penuh"], [], ["sebagian"]),
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
       money("grandTotal", "Total"),
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
-    "penerimaan": listConfig("penerimaan", "/goods-receipts", [
+    "receipts": listConfig("receipts", "/goods-receipts", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal" }, docStatus,
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ]),
-    "tagihan": listConfig("tagihan", "/vendor-bills", [
+    "bills": listConfig("bills", "/vendor-bills", [
       { key: "vendorBillNo", label: "Nomor tagihan" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal" }, docStatus, matchStatus,
       money("amountPayable", "Jumlah dibayar"), money("outstandingAmount", "Sisa utang"), payStatus,
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
-    "pembayaran": listConfig("pembayaran", "/payments", [
+    "payments": listConfig("payments", "/payments", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal" }, docStatus,
       { key: "kind", label: "Jenis", render: (r) => r.kind === "advance" ? "Uang muka" : "Pembayaran" },
       money("amount", "Jumlah"), money("bankAmount", "Kas/bank keluar"),
     ]),
-    "retur": listConfig("retur", "/purchase-returns", [
+    "returns": listConfig("returns", "/purchase-returns", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "receiptNumber", label: "Penerimaan" }, { key: "docDate", label: "Tanggal" }, docStatus,
     ]),
-    "nota-koreksi": listConfig("nota-koreksi", "/debit-notes", [
+    "debit-notes": listConfig("debit-notes", "/debit-notes", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "billNumber", label: "Tagihan" },
       { key: "direction", label: "Arah", render: (r) => r.direction === "credit" ? "Kredit" : "Debit" }, docStatus, money("grandTotal", "Total"),
     ]),
-    "permintaan-transfer": listConfig("permintaan-transfer", "/transfer-requests", [
+    "transfer-requests": listConfig("transfer-requests", "/transfer-requests", [
       { key: "number", label: "Nomor" }, { key: "fromWarehouseName", label: "Gudang asal" }, { key: "toWarehouseName", label: "Gudang tujuan" }, { key: "docDate", label: "Tanggal" }, docStatus,
       statusColumn("dispatchStatus", "Dikirim", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ]),
-    "transfer-kas": listConfig("transfer-kas", "/cash-transfers", [
+    "cash-transfers": listConfig("cash-transfers", "/cash-transfers", [
       { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal" }, docStatus, money("amount", "Jumlah"), money("fee", "Biaya"),
     ], { createLabel: "Buat transfer" }),
     "transaksi-kas": listConfig("transaksi-kas", "/cash-transactions", [
@@ -438,17 +438,17 @@ export function PurchasingReportScreen({ path }: { path: string }) {
 }
 
 export const purchasingListKinds: Record<string, string> = {
-  "/pembelian/permintaan": "permintaan",
-  "/pembelian/pesanan": "pesanan",
-  "/pembelian/penerimaan": "penerimaan",
-  "/pembelian/tagihan": "tagihan",
-  "/pembelian/pembayaran": "pembayaran",
-  "/pembelian/retur": "retur",
-  "/pembelian/nota-koreksi": "nota-koreksi",
-  "/pembelian/permintaan-transfer": "permintaan-transfer",
-  "/pembelian/template-syarat": "terms-templates",
-  "/keuangan/transfer-kas": "transfer-kas",
-  "/keuangan/transaksi-kas": "transaksi-kas",
+  "/purchasing/requests": "requests",
+  "/purchasing/orders": "orders",
+  "/purchasing/receipts": "receipts",
+  "/purchasing/bills": "bills",
+  "/purchasing/payments": "payments",
+  "/purchasing/returns": "returns",
+  "/purchasing/debit-notes": "debit-notes",
+  "/purchasing/transfer-requests": "transfer-requests",
+  "/purchasing/terms-templates": "terms-templates",
+  "/finance/cash-transfers": "cash-transfers",
+  "/finance/cash-transactions": "transaksi-kas",
 };
 
 function findScreen(path: string) {

@@ -68,7 +68,7 @@ function Guide({ workspace, data }: { workspace: Workspace; data: Record<string,
           <p className="muted">{step.description}</p>
           <div className="inline-actions">
             <Link className="button primary" href={step.href}>{step.action} <ArrowRight /></Link>
-            {step.importable && <Link className="button" href="/pengaturan/impor"><Upload /> Impor</Link>}
+            {step.importable && <Link className="button" href="/settings/import"><Upload /> Impor</Link>}
             {!done[index] && <button type="button" className="button" onClick={() => skip(step.title)}>Lewati</button>}
           </div>
         </div>}

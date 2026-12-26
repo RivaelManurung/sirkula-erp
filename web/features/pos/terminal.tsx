@@ -18,7 +18,7 @@ import {
   posPaymentMethodLabels,
   posSaleStatusLabels,
   sumMoneyStrings,
-} from "@/lib/f5";
+} from "@/lib/distribution-labels";
 import { returnableLines, returnBody, type ReturnLine } from "./payload";
 
 type Rec = Record<string, unknown> & { id: string };

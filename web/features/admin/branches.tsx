@@ -16,7 +16,7 @@ import { useActorName } from "@/lib/use-actor-name";
 import { auditActions, auditLabel } from "./audit";
 import "@/components/document-page.css";
 
-const branches = settings.find((item) => item.path === "/pengaturan/cabang")!;
+const branches = settings.find((item) => item.path === "/settings/branches")!;
 const columns = [...pairs({ code: "Kode", name: "Nama", nitku: "NITKU", docSeries: "Seri dokumen" }), activeStatus];
 const descriptions = pairs({ address: "Alamat", phone: "Telepon" });
 const activityDate = dateColumn("at", "Waktu (WIB)", true);
@@ -35,7 +35,7 @@ export function BranchesScreen() {
   return <ResourceList screen={branches} config={{
     endpoint: "/branches", item: "Cabang", columns,
     detailHref: (row) => branchHref(row.id),
-    createHref: canCreate ? `${branches.path}/baru` : undefined,
+    createHref: canCreate ? `${branches.path}/new` : undefined,
     filters: [q(), { key: "active", label: "Semua status", options: choices({ true: "Aktif", false: "Nonaktif" }) }],
   }} />;
 }

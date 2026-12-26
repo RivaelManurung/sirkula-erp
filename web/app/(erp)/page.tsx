@@ -8,12 +8,12 @@ import { formatDecimal, isZeroDecimal } from "@/lib/decimal";
 
 // Kunci mengikuti respons GET /dashboard/queues (camelCase). Kunci tak dikenal tidak ditampilkan.
 const queueTiles = [
-  { key: "pendingApprovals", label: "Menunggu persetujuan", href: "/pembelian/persetujuan" },
+  { key: "pendingApprovals", label: "Menunggu persetujuan", href: "/purchasing/approvals" },
   { key: "openSalesOrders", label: "Pesanan penjualan terbuka", href: "/sales/orders" },
   { key: "deliveriesToday", label: "Pengiriman hari ini", href: "/sales/deliveries" },
   { key: "unpaidInvoices", label: "Faktur belum lunas", href: "/sales/invoices" },
   { key: "overdueInvoices", label: "Faktur lewat jatuh tempo", href: "/sales/ar-aging" },
-  { key: "heldBatches", label: "Batch ditahan", href: "/persediaan/batch-seri?qualityStatus=ditahan" },
+  { key: "heldBatches", label: "Batch ditahan", href: "/inventory/batches-serials?qualityStatus=ditahan" },
   { key: "lowStockItems", label: "Barang di bawah stok minimum", href: "/inventory/min-stock" },
   { key: "pendingSalesReturns", label: "Retur penjualan belum diposting", href: "/sales/returns" },
 ];

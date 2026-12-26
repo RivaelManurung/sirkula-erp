@@ -15,7 +15,7 @@ import { screens } from "@/lib/navigation";
 import { reason as reasonField, statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
-import { loadAll } from "../catalog-f5/options";
+import { loadAll } from "../catalog/options";
 import { salesDocRouteMap } from "@/lib/sales";
 import { salesDocPerms } from "./model";
 import { priceItemsBody, statementRows, trimDecimal } from "./payload";

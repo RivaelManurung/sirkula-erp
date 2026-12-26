@@ -13,7 +13,7 @@ import { settings } from "@/lib/navigation";
 import { choices, dateColumn, idPath, pairs, statusColumn } from "@/lib/screen-fields";
 import { useActorName } from "@/lib/use-actor-name";
 
-const system = settings.find((item) => item.path === "/pengaturan/sistem")!;
+const system = settings.find((item) => item.path === "/settings/system")!;
 const backupStatuses = { success: "Berhasil", completed: "Selesai", failed: "Gagal" };
 const offsiteStatuses = { synced: "Tersalin", failed: "Gagal menyalin", belum_dikonfigurasi: "Belum dikonfigurasi" };
 const jobStatuses = { queued: "Dalam antrean", running: "Berjalan", completed: "Selesai", failed: "Gagal" };

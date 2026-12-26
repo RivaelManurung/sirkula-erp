@@ -46,7 +46,7 @@ export function StockBalancesScreen() {
   const user = useSession();
   const canCost = has(user, "costing:view");
   const canExport = has(user, "inventory:export");
-  const screen = findScreen("/persediaan/stok");
+  const screen = findScreen("/inventory/stock");
   return <ResourceList screen={screen} config={{
     endpoint: "/inventory/balances",
     item: "Saldo stok",
@@ -72,7 +72,7 @@ export function StockBalancesScreen() {
 export function BatchSerialScreen() {
   const user = useSession();
   const canPost = has(user, "inventory:post");
-  const screen = findScreen("/persediaan/batch-seri");
+  const screen = findScreen("/inventory/batches-serials");
   const active = useSearchParams().get("bagian") === "seri" ? "seri" : "batch";
   const toolbar = <ScreenTabs path={screen.path} active={active} tabs={[
     { value: "batch", label: "Batch & kedaluwarsa" },
@@ -189,7 +189,7 @@ export function StockOpeningsScreen() {
   const canCreate = has(user, "inventory:create");
   const canPost = has(user, "inventory:post");
   const canCancel = has(user, "inventory:cancel");
-  const screen = findScreen("/persediaan/saldo-awal");
+  const screen = findScreen("/inventory/opening-stock");
   return <ResourceList screen={screen} config={{
     endpoint: "/stock-openings",
     item: "Saldo awal stok",
@@ -219,7 +219,7 @@ export function StockAdjustmentsScreen() {
   const canCreate = has(user, "inventory:create");
   const canPost = has(user, "inventory:post");
   const canCancel = has(user, "inventory:cancel");
-  const screen = findScreen("/persediaan/penyesuaian");
+  const screen = findScreen("/inventory/adjustments");
   const canCost = has(user, "costing:view");
   const active = useSearchParams().get("bagian") === "nilai" && canCost ? "nilai" : "qty";
   const toolbar = <ScreenTabs path={screen.path} active={active} tabs={[
@@ -274,7 +274,7 @@ export function StockTransfersScreen() {
   const user = useSession();
   const canPost = has(user, "inventory:post");
   const canCancel = has(user, "inventory:cancel");
-  const screen = findScreen("/persediaan/transfer");
+  const screen = findScreen("/inventory/transfers");
   const canCreate = has(user, "inventory:create");
   return <ResourceList screen={screen} config={{
     endpoint: "/stock-transfers",
@@ -395,7 +395,7 @@ export function StockCountsScreen() {
   const canCreate = has(user, "inventory:create");
   const canPost = has(user, "inventory:post");
   const canCancel = has(user, "inventory:cancel");
-  const screen = findScreen("/persediaan/opname");
+  const screen = findScreen("/inventory/stock-counts");
   return <ResourceList screen={screen} config={{
     endpoint: "/stock-counts",
     item: "Stok opname",
@@ -466,7 +466,7 @@ export function StockCountsScreen() {
 export function StockCardScreen() {
   const user = useSession();
   const canCost = has(user, "costing:view");
-  const screen = findScreen("/persediaan/kartu-stok");
+  const screen = findScreen("/inventory/stock-card");
   const items = useAll("/items?itemType=stock");
   return <ResourceList screen={screen} config={{
     endpoint: "/inventory/card",
@@ -477,8 +477,8 @@ export function StockCardScreen() {
         const id = encodeURIComponent(str(row, "sourceId"));
         const type = str(row, "sourceType").replace(/_(CANCEL|INSPECT)$/, "").toUpperCase();
         const routes: Record<string, string> = {
-          STOCK_OPENING: "/persediaan/saldo-awal", STOCK_ADJUSTMENT: "/persediaan/penyesuaian",
-          STOCK_TRANSFER: "/persediaan/transfer", STOCK_COUNT: "/persediaan/opname",
+          STOCK_OPENING: "/inventory/opening-stock", STOCK_ADJUSTMENT: "/inventory/adjustments",
+          STOCK_TRANSFER: "/inventory/transfers", STOCK_COUNT: "/inventory/stock-counts",
         };
         const number = str(row, "docNumber");
         const href = id && (routes[type] ? `${routes[type]}?document=${id}` :
@@ -505,7 +505,7 @@ export function StockCardScreen() {
 export function StockValuationReportScreen() {
   const user = useSession();
   const canCost = has(user, "costing:view");
-  const screen = findScreen("/persediaan/laporan-stok");
+  const screen = findScreen("/inventory/stock-reports");
   return <ResourceList screen={screen} config={{
     endpoint: "/reports/stock-valuation",
     item: "Laporan stok & nilai",
