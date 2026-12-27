@@ -454,6 +454,12 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 	docStatus := "draft"
 	if decision == "setujui" {
 		docStatus = a.OnApprove
+	} else if a.DocType == "purchase_order" && a.OnApprove == "posted" {
+		// PO-10: rejecting/returning a revision of a posted PO restores pre-revision lines/totals and keeps it posted.
+		docStatus = "posted"
+		if err := restorePORevisionSnapshotTx(ctx, tx, a.DocID, payload); err != nil {
+			return nil, err
+		}
 	}
 	if a.DocType == "party_bank_account" {
 		if decision == "setujui" {

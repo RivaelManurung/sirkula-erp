@@ -46,17 +46,34 @@ export function PurchaseListScreen({ path }: { path: string }) {
   const user = useSession();
   const kind = purchasingListKinds[path];
   const screen = findScreen(path);
+  const [vendors, setVendors] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    if (kind !== "orders") return;
+    apiAll<{ id: string; name: string; isSupplier?: boolean }>("/parties")
+      .then((r) => setVendors((r.data ?? []).filter((p) => p.isSupplier !== false).map((v) => ({ value: v.id, label: v.name }))))
+      .catch(() => undefined);
+  }, [kind]);
   const configs: Record<string, ListConfig> = {
     "requests": listConfig("requests", "/purchase-requests", [
       { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "status", label: "Status", render: docStatus.render },
       statusColumn("orderStatus", "Dipesan", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "orders": listConfig("orders", "/purchase-orders", [
-      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
+      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) },
+      { key: "neededDate", label: "Dibutuhkan", render: (r: Row) => str(r, "neededDate") ? showDate(str(r, "neededDate")) : "—" }, docStatus,
       statusColumn("receiveStatus", "Diterima", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup" }, ["penuh"], [], ["sebagian"]),
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
       money("grandTotal", "Total"),
-    ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
+    ], {
+      filters: [
+        { key: "q", label: "Cari nomor / pemasok", server: true },
+        { key: "status", label: "Status", server: true, options: [
+          { value: "draft", label: "Draft" }, { value: "pending_approval", label: "Menunggu persetujuan" },
+          { value: "approved", label: "Disetujui" }, { value: "posted", label: "Diposting" }, { value: "cancelled", label: "Dibatalkan" },
+        ] },
+        { key: "vendorId", label: "Pemasok", server: true, advanced: true, options: vendors },
+      ],
+    }),
     "receipts": listConfig("receipts", "/goods-receipts", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),

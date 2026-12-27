@@ -283,7 +283,7 @@ func computeReturnLinesTx(ctx context.Context, tx pgx.Tx, receiptID string, inpu
 		if baseQty.GreaterThan(rl.BaseQty) {
 			return nil, shared.Conflict("Baris " + itoa(lineNo) + ": jumlah retur melebihi jumlah diterima.")
 		}
-		unbilled := rl.BaseQty.Sub(rl.QtyBilled)
+		unbilled := rl.BaseQty.Sub(rl.QtyBilled).Sub(rl.QtyReturned)
 		if unbilled.IsNegative() {
 			unbilled = decimal.Zero
 		}
@@ -292,7 +292,8 @@ func computeReturnLinesTx(ctx context.Context, tx pgx.Tx, receiptID string, inpu
 			grniQty = unbilled
 		}
 		billedQty := baseQty.Sub(grniQty)
-		snap := snapshotFromLine(deref(rl.TaxCodeID), nil, strPtr(rl.Treatment), rl.Inclusive, rl.TaxRatePercent, rl.DPPNum, rl.DPPDen)
+		// rl.UnitCost is already tax-exclusive (PO line_net / ordered_base), so do not extract inclusive tax again (PO-07).
+		snap := snapshotFromLine(deref(rl.TaxCodeID), nil, strPtr(rl.Treatment), false, rl.TaxRatePercent, rl.DPPNum, rl.DPPDen)
 		net := decimal.Zero
 		tax := decimal.Zero
 		if billedQty.IsPositive() {

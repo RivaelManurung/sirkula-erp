@@ -72,7 +72,7 @@ export const serverListFields: Record<string, { filter: string; sort: string }> 
   "/sales-orders": { filter: "docNumber status branchId customerId docDate grandTotal createdAt updatedAt", sort: "docNumber docDate status grandTotal createdAt updatedAt" },
   "/delivery-notes": { filter: "docNumber status branchId customerId docDate createdAt updatedAt", sort: "docNumber docDate status createdAt updatedAt" },
   "/sales-invoices": { filter: "docNumber status branchId customerId docDate dueDate grandTotal createdAt updatedAt", sort: "docNumber docDate dueDate status grandTotal createdAt updatedAt" },
-  "/purchase-orders": { filter: "number status branchId supplierId docDate grandTotal createdAt updatedAt", sort: "number docDate status grandTotal createdAt updatedAt" },
+  "/purchase-orders": { filter: "number status branchId supplierId docDate neededDate grandTotal createdAt updatedAt", sort: "number docDate neededDate status grandTotal createdAt updatedAt" },
   "/goods-receipts": { filter: "number status branchId supplierId docDate createdAt updatedAt", sort: "number docDate status createdAt updatedAt" },
   "/vendor-bills": { filter: "number vendorBillNo status branchId supplierId docDate dueDate grandTotal createdAt updatedAt", sort: "number docDate dueDate status grandTotal createdAt updatedAt" },
 };

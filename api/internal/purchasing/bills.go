@@ -552,20 +552,54 @@ func computeBillMatchTx(ctx context.Context, tx pgx.Tx, vendorID, branchID, poID
 				return "", "", err
 			}
 			poPrice, _ := decimal.NewFromString(pl.UnitPrice)
-			diff := l.UnitPrice.Sub(poPrice).Abs()
-			if diff.IsPositive() {
-				// Compare total price variance against tolerance (per line).
-				lineDiff := diff.Mul(l.BaseQty)
-				poFactor, _ := decimal.NewFromString(pl.ConversionFactor)
-				if poFactor.IsZero() {
-					poFactor = decimal.NewFromInt(1)
-				}
-				// Normalize both prices to base UOM before comparing.
-				billBasePrice := l.UnitPrice.DivRound(l.Factor, 6)
-				poBasePrice := poPrice.DivRound(poFactor, 6)
-				lineDiff = billBasePrice.Sub(poBasePrice).Abs().Mul(l.BaseQty)
-				if lineDiff.GreaterThan(tolerance) {
+			poDiscPct, _ := decimal.NewFromString(pl.DiscountPercent)
+			poFactor, _ := decimal.NewFromString(pl.ConversionFactor)
+			if poFactor.IsZero() {
+				poFactor = decimal.NewFromInt(1)
+			}
+			poQty, _ := decimal.NewFromString(pl.Qty)
+			poOrderedBase := poQty.Mul(poFactor)
+			poLineNet, _ := decimal.NewFromString(pl.LineNet)
+
+			// Normalize both PO and bill net unit prices (excl. tax, after discount) to base UOM.
+			var poBaseNet decimal.Decimal
+			if pl.PriceInclusive && poOrderedBase.IsPositive() && poLineNet.IsPositive() {
+				poBaseNet = poLineNet.DivRound(poOrderedBase, 6)
+			} else {
+				poDiscFactor := decimal.NewFromInt(100).Sub(poDiscPct).Div(decimal.NewFromInt(100))
+				poBaseNet = poPrice.Mul(poDiscFactor).DivRound(poFactor, 6)
+			}
+			billBaseNet := decimal.Zero
+			if l.BaseQty.IsPositive() {
+				billBaseNet = l.Amounts.Net.DivRound(l.BaseQty, 6)
+			}
+			lineDiff := billBaseNet.Sub(poBaseNet).Abs().Mul(l.BaseQty)
+			if lineDiff.GreaterThan(tolerance) {
+				if !l.DiscPct.Equal(poDiscPct) {
+					issues = append(issues, fmt.Sprintf("Baris %d: harga/diskon tagihan berbeda dari PO (diskon %s%% vs %s%%, selisih %s > toleransi %s)", i+1, l.DiscPct.String(), poDiscPct.String(), shared.FormatMoney(lineDiff), shared.FormatMoney(tolerance)))
+				} else {
 					issues = append(issues, fmt.Sprintf("Baris %d: harga tagihan berbeda dari PO (selisih %s > toleransi %s)", i+1, shared.FormatMoney(lineDiff), shared.FormatMoney(tolerance)))
+				}
+			}
+
+			// Compare tax rate / amount against PO line snapshot.
+			poTaxRate, _ := decimal.NewFromString(pl.TaxRatePercent)
+			poTreatment := deref(pl.TaxTreatment)
+			billTaxRate := decimal.Zero
+			billTreatment := ""
+			if l.Snap != nil {
+				billTaxRate = l.Snap.RatePercent
+				billTreatment = l.Snap.Treatment
+			}
+			if !billTaxRate.Equal(poTaxRate) || (billTreatment != poTreatment && (billTaxRate.IsPositive() || poTaxRate.IsPositive())) {
+				poDPP := l.Amounts.Net
+				if pl.DPPDenominator > 0 && pl.DPPNumerator > 0 {
+					poDPP = poDPP.Mul(decimal.NewFromInt(int64(pl.DPPNumerator))).Div(decimal.NewFromInt(int64(pl.DPPDenominator)))
+				}
+				expectedTax := shared.RoundMoney(poDPP.Mul(poTaxRate).Div(decimal.NewFromInt(100)))
+				taxDiff := l.Amounts.Tax.Sub(expectedTax).Abs()
+				if taxDiff.GreaterThan(tolerance) || !billTaxRate.Equal(poTaxRate) {
+					issues = append(issues, fmt.Sprintf("Baris %d: pajak tagihan berbeda dari PO (%s%% vs %s%%, selisih %s)", i+1, billTaxRate.String(), poTaxRate.String(), shared.FormatMoney(taxDiff)))
 				}
 			}
 		}
@@ -665,6 +699,9 @@ func saveBillLinesTx(ctx context.Context, tx pgx.Tx, billID, vendorID, branchID,
 				}
 				if info.ReceiptStatus != "posted" {
 					return nil, subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, "", "", shared.Conflict("Baris " + itoa(lineNo) + ": penerimaan belum diposting.")
+				}
+				if info.InspectionStatus != "lulus" {
+					return nil, subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, "", "", shared.Conflict("Baris " + itoa(lineNo) + ": baris penerimaan belum lulus inspeksi.")
 				}
 				if info.ItemID != calc.ItemID {
 					return nil, subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, "", "", shared.BadRequest("Baris " + itoa(lineNo) + ": baris penerimaan bukan untuk barang ini.")
@@ -972,6 +1009,9 @@ func (s *Service) UpdateVendorBill(ctx context.Context, actor *auth.Actor, id st
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT id FROM vendor_bill WHERE id = $1 FOR UPDATE`, id); err != nil {
+		return nil, shared.Internal("Gagal mengunci tagihan.", err)
+	}
 	prev, err := s.loadBillTx(ctx, tx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Tagihan pemasok tidak ditemukan.")
@@ -981,9 +1021,6 @@ func (s *Service) UpdateVendorBill(ctx context.Context, actor *auth.Actor, id st
 	}
 	if err := auth.Authorize(actor, "invoices_payments:create", prev.BranchID); err != nil {
 		return nil, err
-	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM vendor_bill WHERE id = $1 FOR UPDATE`, id); err != nil {
-		return nil, shared.Internal("Gagal mengunci tagihan.", err)
 	}
 	if prev.Version != in.Version {
 		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
@@ -1213,11 +1250,11 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 			return &out, nil
 		}
 	}
-	b, err := s.loadBillTx(ctx, tx, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM vendor_bill WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci tagihan.", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM vendor_bill WHERE id = $1 FOR UPDATE`, id); err != nil {
+	b, err := s.loadBillTx(ctx, tx, id)
+	if err != nil {
 		return nil, shared.Internal("Gagal mengunci tagihan.", err)
 	}
 	if b.Version != version {
@@ -1530,11 +1567,11 @@ func (s *Service) CancelVendorBill(ctx context.Context, actor *auth.Actor, id st
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	b, err := s.loadBillTx(ctx, tx, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM vendor_bill WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci tagihan.", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM vendor_bill WHERE id = $1 FOR UPDATE`, id); err != nil {
+	b, err := s.loadBillTx(ctx, tx, id)
+	if err != nil {
 		return nil, shared.Internal("Gagal mengunci tagihan.", err)
 	}
 	if b.Version != version {

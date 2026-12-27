@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
@@ -150,13 +151,18 @@ func (s *Service) ListPurchaseRequests(ctx context.Context, actor *auth.Actor, b
 	}
 	limit, offset = normalizePaging(limit, offset)
 	q = "%" + strings.ToLower(strings.TrimSpace(q)) + "%"
+	branches := actor.BranchIDs
+	if branches == nil {
+		branches = []string{}
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+prCols+`, count(*) OVER()
 		FROM purchase_request r LEFT JOIN app_user u ON u.id = r.requester_id
 		WHERE ($1 = '' OR r.branch_id = $1) AND ($2 = '' OR r.status = $2)
 		  AND ($3 = '%%' OR lower(COALESCE(r.number, '')) LIKE $3 OR lower(COALESCE(r.notes, '')) LIKE $3)
+		  AND r.branch_id = ANY($6::text[])
 		ORDER BY r.created_at DESC, r.id DESC LIMIT $4 OFFSET $5
-	`, strings.TrimSpace(branchID), strings.TrimSpace(status), q, limit, offset)
+	`, strings.TrimSpace(branchID), strings.TrimSpace(status), q, limit, offset, branches)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca permintaan pembelian.", err)
 	}
@@ -504,6 +510,7 @@ type POLine struct {
 	LineTotal        string  `json:"lineTotal"`
 	SourceLineID     *string `json:"sourceLineId"`
 	WarehouseID      *string `json:"warehouseId"`
+	NeededDate       *string `json:"neededDate"`
 	Notes            *string `json:"notes"`
 }
 
@@ -518,49 +525,52 @@ type POCharge struct {
 }
 
 type PurchaseOrder struct {
-	ID                string        `json:"id"`
-	Number            *string       `json:"number"`
-	BranchID          string        `json:"branchId"`
-	DocDate           string        `json:"docDate"`
-	PostingDate       string        `json:"postingDate"`
-	VendorID          string        `json:"vendorId"`
-	VendorName        string        `json:"vendorName,omitempty"`
-	PaymentTermID     *string       `json:"paymentTermId"`
-	WarehouseID       string        `json:"warehouseId"`
-	WarehouseName     string        `json:"warehouseName,omitempty"`
-	PurchaseRequestID *string       `json:"purchaseRequestId"`
-	Status            string        `json:"status"`
-	Version           int           `json:"version"`
-	Currency          string        `json:"currency"`
-	ExchangeRate      string        `json:"exchangeRate"`
-	Subtotal          string        `json:"subtotal"`
-	DiscountTotal     string        `json:"discountTotal"`
-	TaxTotal          string        `json:"taxTotal"`
-	ChargesTotal      string        `json:"chargesTotal"`
-	GrandTotal        string        `json:"grandTotal"`
-	ShortClosed       bool          `json:"shortClosed"`
-	ShortCloseReason  *string       `json:"shortCloseReason"`
-	TermsTemplateID   *string       `json:"termsTemplateId"`
-	TermsText         *string       `json:"termsText"`
-	Notes             *string       `json:"notes"`
-	CancelReason      *string       `json:"cancelReason"`
-	PeriodID          *string       `json:"periodId"`
-	AmendedFromID     *string       `json:"amendedFromId"`
-	PrintCount        int           `json:"printCount"`
-	CreatedBy         string        `json:"createdBy"`
-	ApprovedBy        *string       `json:"approvedBy"`
-	ApprovedAt        *string       `json:"approvedAt"`
-	PostedBy          *string       `json:"postedBy"`
-	PostedAt          *string       `json:"postedAt"`
-	CancelledBy       *string       `json:"cancelledBy"`
-	CancelledAt       *string       `json:"cancelledAt"`
-	CreatedAt         string        `json:"createdAt"`
-	UpdatedAt         string        `json:"updatedAt"`
-	ReceiveStatus     string        `json:"receiveStatus,omitempty"`
-	BillStatus        string        `json:"billStatus,omitempty"`
-	Lines             []POLine      `json:"lines,omitempty"`
-	Charges           []POCharge    `json:"charges,omitempty"`
-	Approval          *approvalInfo `json:"approval,omitempty"`
+	ID                     string        `json:"id"`
+	Number                 *string       `json:"number"`
+	BranchID               string        `json:"branchId"`
+	DocDate                string        `json:"docDate"`
+	PostingDate            string        `json:"postingDate"`
+	NeededDate             *string       `json:"neededDate"`
+	VendorConfirmationNo   *string       `json:"vendorConfirmationNo"`
+	VendorConfirmationDate *string       `json:"vendorConfirmationDate"`
+	VendorID               string        `json:"vendorId"`
+	VendorName             string        `json:"vendorName,omitempty"`
+	PaymentTermID          *string       `json:"paymentTermId"`
+	WarehouseID            string        `json:"warehouseId"`
+	WarehouseName          string        `json:"warehouseName,omitempty"`
+	PurchaseRequestID      *string       `json:"purchaseRequestId"`
+	Status                 string        `json:"status"`
+	Version                int           `json:"version"`
+	Currency               string        `json:"currency"`
+	ExchangeRate           string        `json:"exchangeRate"`
+	Subtotal               string        `json:"subtotal"`
+	DiscountTotal          string        `json:"discountTotal"`
+	TaxTotal               string        `json:"taxTotal"`
+	ChargesTotal           string        `json:"chargesTotal"`
+	GrandTotal             string        `json:"grandTotal"`
+	ShortClosed            bool          `json:"shortClosed"`
+	ShortCloseReason       *string       `json:"shortCloseReason"`
+	TermsTemplateID        *string       `json:"termsTemplateId"`
+	TermsText              *string       `json:"termsText"`
+	Notes                  *string       `json:"notes"`
+	CancelReason           *string       `json:"cancelReason"`
+	PeriodID               *string       `json:"periodId"`
+	AmendedFromID          *string       `json:"amendedFromId"`
+	PrintCount             int           `json:"printCount"`
+	CreatedBy              string        `json:"createdBy"`
+	ApprovedBy             *string       `json:"approvedBy"`
+	ApprovedAt             *string       `json:"approvedAt"`
+	PostedBy               *string       `json:"postedBy"`
+	PostedAt               *string       `json:"postedAt"`
+	CancelledBy            *string       `json:"cancelledBy"`
+	CancelledAt            *string       `json:"cancelledAt"`
+	CreatedAt              string        `json:"createdAt"`
+	UpdatedAt              string        `json:"updatedAt"`
+	ReceiveStatus          string        `json:"receiveStatus,omitempty"`
+	BillStatus             string        `json:"billStatus,omitempty"`
+	Lines                  []POLine      `json:"lines,omitempty"`
+	Charges                []POCharge    `json:"charges,omitempty"`
+	Approval               *approvalInfo `json:"approval,omitempty"`
 }
 
 type POLineInput struct {
@@ -574,6 +584,7 @@ type POLineInput struct {
 	TaxCodeID       string `json:"taxCodeId"`
 	WarehouseID     string `json:"warehouseId"`
 	SourceLineID    string `json:"sourceLineId"`
+	NeededDate      string `json:"neededDate"`
 	Notes           string `json:"notes"`
 }
 
@@ -586,21 +597,25 @@ type POChargeInput struct {
 }
 
 type POInput struct {
-	Version           int             `json:"version"`
-	BranchID          string          `json:"branchId"`
-	DocDate           string          `json:"docDate"`
-	PostingDate       string          `json:"postingDate"`
-	VendorID          string          `json:"vendorId"`
-	PaymentTermID     string          `json:"paymentTermId"`
-	WarehouseID       string          `json:"warehouseId"`
-	PurchaseRequestID string          `json:"purchaseRequestId"`
-	TermsTemplateID   string          `json:"termsTemplateId"`
-	Notes             string          `json:"notes"`
-	Lines             []POLineInput   `json:"lines"`
-	Charges           []POChargeInput `json:"charges"`
+	Version                int             `json:"version"`
+	BranchID               string          `json:"branchId"`
+	DocDate                string          `json:"docDate"`
+	PostingDate            string          `json:"postingDate"`
+	NeededDate             string          `json:"neededDate"`
+	VendorConfirmationNo   string          `json:"vendorConfirmationNo"`
+	VendorConfirmationDate string          `json:"vendorConfirmationDate"`
+	VendorID               string          `json:"vendorId"`
+	PaymentTermID          string          `json:"paymentTermId"`
+	WarehouseID            string          `json:"warehouseId"`
+	PurchaseRequestID      string          `json:"purchaseRequestId"`
+	TermsTemplateID        string          `json:"termsTemplateId"`
+	Notes                  string          `json:"notes"`
+	Lines                  []POLineInput   `json:"lines"`
+	Charges                []POChargeInput `json:"charges"`
 }
 
-const poCols = `p.id, p.number, p.branch_id, p.doc_date::text, p.posting_date::text, p.vendor_id, COALESCE(v.name, ''),
+const poCols = `p.id, p.number, p.branch_id, p.doc_date::text, p.posting_date::text, p.needed_date::text,
+	p.vendor_confirmation_no, p.vendor_confirmation_date::text, p.vendor_id, COALESCE(v.name, ''),
 	p.payment_term_id, p.warehouse_id, COALESCE(w.name, ''), p.purchase_request_id, p.status, p.version, p.currency,
 	p.exchange_rate::text, p.subtotal::text, p.discount_total::text, p.tax_total::text, p.charges_total::text, p.grand_total::text,
 	p.short_closed, p.short_close_reason, p.terms_template_id, p.terms_text, p.notes, p.cancel_reason, p.period_id, p.amended_from_id,
@@ -609,7 +624,8 @@ const poCols = `p.id, p.number, p.branch_id, p.doc_date::text, p.posting_date::t
 
 func scanPO(row pgx.Row) (*PurchaseOrder, error) {
 	var p PurchaseOrder
-	err := row.Scan(&p.ID, &p.Number, &p.BranchID, &p.DocDate, &p.PostingDate, &p.VendorID, &p.VendorName,
+	err := row.Scan(&p.ID, &p.Number, &p.BranchID, &p.DocDate, &p.PostingDate, &p.NeededDate,
+		&p.VendorConfirmationNo, &p.VendorConfirmationDate, &p.VendorID, &p.VendorName,
 		&p.PaymentTermID, &p.WarehouseID, &p.WarehouseName, &p.PurchaseRequestID, &p.Status, &p.Version, &p.Currency,
 		&p.ExchangeRate, &p.Subtotal, &p.DiscountTotal, &p.TaxTotal, &p.ChargesTotal, &p.GrandTotal,
 		&p.ShortClosed, &p.ShortCloseReason, &p.TermsTemplateID, &p.TermsText, &p.Notes, &p.CancelReason, &p.PeriodID, &p.AmendedFromID,
@@ -634,7 +650,7 @@ func (s *Service) loadPOTx(ctx context.Context, tx pgx.Tx, id string) (*Purchase
 			l.uom_id, COALESCE(u.name, ''), l.conversion_factor::text, l.qty::text, l.qty_received::text, l.qty_billed::text, l.qty_returned::text,
 			l.unit_price::text, l.discount_percent::text, l.tax_code_id, l.tax_rate_id, l.tax_treatment, l.price_inclusive,
 			l.tax_rate_percent::text, l.dpp_numerator, l.dpp_denominator, l.tax_base::text, l.tax_amount::text,
-			l.line_subtotal::text, l.line_discount::text, l.line_net::text, l.line_total::text, l.source_line_id, l.warehouse_id, l.notes
+			l.line_subtotal::text, l.line_discount::text, l.line_net::text, l.line_total::text, l.source_line_id, l.warehouse_id, l.needed_date::text, l.notes
 		FROM purchase_order_line l
 		LEFT JOIN item i ON i.id = l.item_id
 		LEFT JOIN uom u ON u.id = l.uom_id
@@ -651,7 +667,7 @@ func (s *Service) loadPOTx(ctx context.Context, tx pgx.Tx, id string) (*Purchase
 			&l.UOMID, &l.UOMName, &l.ConversionFactor, &l.Qty, &l.QtyReceived, &l.QtyBilled, &l.QtyReturned,
 			&l.UnitPrice, &l.DiscountPercent, &l.TaxCodeID, &l.TaxRateID, &l.TaxTreatment, &l.PriceInclusive,
 			&l.TaxRatePercent, &l.DPPNumerator, &l.DPPDenominator, &l.TaxBase, &l.TaxAmount,
-			&l.LineSubtotal, &l.LineDiscount, &l.LineNet, &l.LineTotal, &l.SourceLineID, &l.WarehouseID, &l.Notes); err != nil {
+			&l.LineSubtotal, &l.LineDiscount, &l.LineNet, &l.LineTotal, &l.SourceLineID, &l.WarehouseID, &l.NeededDate, &l.Notes); err != nil {
 			return nil, shared.Internal("Gagal memindai baris PO.", err)
 		}
 		p.Lines = append(p.Lines, l)
@@ -777,6 +793,7 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 			"branchId":   {Column: "p.branch_id", Type: shared.FieldText},
 			"supplierId": {Column: "p.vendor_id", Type: shared.FieldText},
 			"docDate":    {Column: "p.doc_date", Type: shared.FieldDate},
+			"neededDate": {Column: "p.needed_date", Type: shared.FieldDate},
 			"grandTotal": {Column: "p.grand_total", Type: shared.FieldNumeric},
 			"createdAt":  {Column: "p.created_at", Type: shared.FieldTimestamp},
 			"updatedAt":  {Column: "p.updated_at", Type: shared.FieldTimestamp},
@@ -790,6 +807,7 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 		orderSQL, err = shared.BuildSortSQL(qp.SortBy, qp.SortDir, map[string]string{
 			"number":     "p.number",
 			"docDate":    "p.doc_date",
+			"neededDate": "p.needed_date",
 			"status":     "p.status",
 			"grandTotal": "p.grand_total",
 			"createdAt":  "p.created_at",
@@ -817,7 +835,8 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 	for rows.Next() {
 		var p PurchaseOrder
 		var c int
-		if err := rows.Scan(&p.ID, &p.Number, &p.BranchID, &p.DocDate, &p.PostingDate, &p.VendorID, &p.VendorName,
+		if err := rows.Scan(&p.ID, &p.Number, &p.BranchID, &p.DocDate, &p.PostingDate, &p.NeededDate,
+			&p.VendorConfirmationNo, &p.VendorConfirmationDate, &p.VendorID, &p.VendorName,
 			&p.PaymentTermID, &p.WarehouseID, &p.WarehouseName, &p.PurchaseRequestID, &p.Status, &p.Version, &p.Currency,
 			&p.ExchangeRate, &p.Subtotal, &p.DiscountTotal, &p.TaxTotal, &p.ChargesTotal, &p.GrandTotal,
 			&p.ShortClosed, &p.ShortCloseReason, &p.TermsTemplateID, &p.TermsText, &p.Notes, &p.CancelReason, &p.PeriodID, &p.AmendedFromID,
@@ -859,6 +878,35 @@ func (s *Service) GetPurchaseOrder(ctx context.Context, actor *auth.Actor, id st
 	return p, nil
 }
 
+func vendorPriceListPriceTx(ctx context.Context, tx pgx.Tx, vendorID, itemID, uomID, docDate string, qty decimal.Decimal) (decimal.Decimal, string, string, bool) {
+	if strings.TrimSpace(vendorID) == "" || strings.TrimSpace(itemID) == "" {
+		return decimal.Zero, "", "", false
+	}
+	if strings.TrimSpace(docDate) == "" {
+		docDate = time.Now().UTC().Format("2006-01-02")
+	}
+	if !qty.IsPositive() {
+		qty = decimal.NewFromInt(1)
+	}
+	var priceStr, lineUOM, effFrom string
+	err := tx.QueryRow(ctx, `
+		SELECT l.unit_price::text, l.uom_id, pl.effective_from::text
+		FROM vendor_price_list_line l
+		JOIN vendor_price_list pl ON pl.id = l.price_list_id
+		WHERE pl.vendor_id = $1 AND l.item_id = $2 AND pl.active = true
+		  AND pl.effective_from <= $3::date
+		  AND (pl.effective_to IS NULL OR pl.effective_to >= $3::date)
+		  AND l.min_qty <= $4::numeric
+		ORDER BY (l.uom_id = $5) DESC, l.min_qty DESC, pl.effective_from DESC, pl.created_at DESC
+		LIMIT 1
+	`, vendorID, itemID, docDate, shared.FormatQty(qty), strings.TrimSpace(uomID)).Scan(&priceStr, &lineUOM, &effFrom)
+	if err != nil {
+		return decimal.Zero, "", "", false
+	}
+	d, _ := decimal.NewFromString(priceStr)
+	return d, lineUOM, effFrom, true
+}
+
 func lastPurchasePriceTx(ctx context.Context, tx pgx.Tx, vendorID, itemID string) (decimal.Decimal, string, string, bool) {
 	var price, uomID, docDate string
 	err := tx.QueryRow(ctx, `
@@ -874,8 +922,9 @@ func lastPurchasePriceTx(ctx context.Context, tx pgx.Tx, vendorID, itemID string
 	return d, uomID, docDate, true
 }
 
-// LastPurchasePrice exposes the last posted purchase price for vendor+item (PUR-02).
-func (s *Service) LastPurchasePrice(ctx context.Context, actor *auth.Actor, vendorID, itemID string) (map[string]any, error) {
+// LastPurchasePrice exposes the last posted purchase price (or active vendor price list) for vendor+item (PUR-02, PO-38).
+// If uomID is provided and differs from the source UoM, converts the price using item_uom factors.
+func (s *Service) LastPurchasePrice(ctx context.Context, actor *auth.Actor, vendorID, itemID, uomID string) (map[string]any, error) {
 	if err := auth.Authorize(actor, "purchase_orders:view", ""); err != nil {
 		return nil, err
 	}
@@ -884,11 +933,40 @@ func (s *Service) LastPurchasePrice(ctx context.Context, actor *auth.Actor, vend
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	price, uomID, docDate, ok := lastPurchasePriceTx(ctx, tx, vendorID, itemID)
+	source := "last_po"
+	price, srcUOM, docDate, ok := lastPurchasePriceTx(ctx, tx, vendorID, itemID)
+	if vPrice, vUOM, vDate, vOK := vendorPriceListPriceTx(ctx, tx, vendorID, itemID, uomID, time.Now().UTC().Format("2006-01-02"), decimal.NewFromInt(1)); vOK {
+		price, srcUOM, docDate, ok = vPrice, vUOM, vDate, true
+		source = "vendor_price_list"
+	}
 	if !ok {
 		return map[string]any{"found": false}, nil
 	}
-	return map[string]any{"found": true, "unitPrice": shared.FormatMoney(price), "unitPriceRaw": price.StringFixed(6), "uomId": uomID, "docDate": docDate}, nil
+	targetUOM := strings.TrimSpace(uomID)
+	outUOM := srcUOM
+	converted := false
+	if targetUOM != "" && targetUOM != srcUOM {
+		srcFactor, err := conversionFactorTx(ctx, tx, itemID, srcUOM)
+		if err == nil && srcFactor.IsPositive() {
+			targetFactor, err2 := conversionFactorTx(ctx, tx, itemID, targetUOM)
+			if err2 != nil {
+				return nil, err2
+			}
+			price = price.Mul(targetFactor).DivRound(srcFactor, 6)
+			outUOM = targetUOM
+			converted = true
+		}
+	}
+	return map[string]any{
+		"found":        true,
+		"source":       source,
+		"unitPrice":    shared.FormatMoney(price),
+		"unitPriceRaw": price.StringFixed(6),
+		"uomId":        outUOM,
+		"sourceUomId":  srcUOM,
+		"converted":    converted,
+		"docDate":      docDate,
+	}, nil
 }
 
 func conversionFactorTx(ctx context.Context, tx pgx.Tx, itemID, uomID string) (decimal.Decimal, error) {
@@ -956,9 +1034,18 @@ func savePOLinesTx(ctx context.Context, tx pgx.Tx, poID, vendorID, branchID, war
 				return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Baris " + itoa(lineNo) + ": harga satuan tidak valid.")
 			}
 		} else {
-			last, _, _, ok := lastPurchasePriceTx(ctx, tx, vendorID, in.ItemID)
+			last, srcUOM, _, ok := vendorPriceListPriceTx(ctx, tx, vendorID, in.ItemID, uomID, docDate, qty)
+			if !ok {
+				last, srcUOM, _, ok = lastPurchasePriceTx(ctx, tx, vendorID, in.ItemID)
+			}
 			if !ok {
 				return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Baris " + itoa(lineNo) + ": harga satuan wajib diisi.")
+			}
+			if srcUOM != "" && srcUOM != uomID {
+				srcFactor, ferr := conversionFactorTx(ctx, tx, in.ItemID, srcUOM)
+				if ferr == nil && srcFactor.IsPositive() {
+					last = last.Mul(factor).DivRound(srcFactor, 6)
+				}
 			}
 			unitPrice = last
 		}
@@ -981,18 +1068,25 @@ func savePOLinesTx(ctx context.Context, tx pgx.Tx, poID, vendorID, branchID, war
 		if whID == "" {
 			whID = warehouseID
 		}
+		var lineNeeded *string
+		if nd := strings.TrimSpace(in.NeededDate); nd != "" {
+			if !validDate(nd) {
+				return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Baris " + itoa(lineNo) + ": tanggal dibutuhkan tidak valid.")
+			}
+			lineNeeded = &nd
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO purchase_order_line (
 				id, po_id, line_no, item_id, description, uom_id, conversion_factor, qty, unit_price, discount_percent,
 				tax_code_id, tax_rate_id, tax_treatment, price_inclusive, tax_rate_percent, dpp_numerator, dpp_denominator,
-				tax_base, tax_amount, line_subtotal, line_discount, line_net, line_total, source_line_id, warehouse_id, notes
+				tax_base, tax_amount, line_subtotal, line_discount, line_net, line_total, source_line_id, warehouse_id, needed_date, notes
 			) VALUES ($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9::numeric,$10::numeric,$11,$12,$13,$14,$15::numeric,$16,$17,
-				$18::numeric,$19::numeric,$20::numeric,$21::numeric,$22::numeric,$23::numeric,$24,$25,$26)
+				$18::numeric,$19::numeric,$20::numeric,$21::numeric,$22::numeric,$23::numeric,$24,$25,$26::date,$27)
 		`, shared.NewID("pol"), poID, lineNo, in.ItemID, strPtr(in.Description), uomID, shared.FormatFactor(factor), shared.FormatQty(qty),
 			unitPrice.StringFixed(6), discPct.StringFixed(4), strPtr(snap.TaxCodeID), strPtr(snap.TaxRateID), strPtr(snap.Treatment), snap.PriceInclusive,
 			snap.RatePercent.StringFixed(4), snap.DPPNum, snap.DPPDen, shared.FormatMoney(amt.TaxBase), shared.FormatMoney(amt.Tax),
 			shared.FormatMoney(amt.Subtotal), shared.FormatMoney(amt.Discount), shared.FormatMoney(amt.Net), shared.FormatMoney(amt.Total),
-			strPtr(in.SourceLineID), strPtr(whID), strPtr(in.Notes)); err != nil {
+			strPtr(in.SourceLineID), strPtr(whID), lineNeeded, strPtr(in.Notes)); err != nil {
 			return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.Internal("Gagal menyimpan baris PO.", err)
 		}
 		subtotal = subtotal.Add(amt.Subtotal)
@@ -1073,6 +1167,71 @@ func validatePOVendorWarehouseTx(ctx context.Context, tx pgx.Tx, branchID, vendo
 	return nil
 }
 
+// validatePRLineQuantitiesTx ensures PO lines referencing a PR do not exceed remaining PR qty (PO-16 / B19).
+func validatePRLineQuantitiesTx(ctx context.Context, tx pgx.Tx, prID, excludePOID string, inputs []POLineInput) error {
+	if strings.TrimSpace(prID) == "" {
+		return nil
+	}
+	pendingBySource := map[string]decimal.Decimal{}
+	for i, in := range inputs {
+		srcID := strings.TrimSpace(in.SourceLineID)
+		if srcID == "" {
+			continue
+		}
+		var prLinePRID string
+		var prItemID, prUOMID *string
+		var reqQtyStr string
+		err := tx.QueryRow(ctx, `
+			SELECT request_id, item_id, uom_id, qty::text
+			FROM purchase_request_line WHERE id = $1
+		`, srcID).Scan(&prLinePRID, &prItemID, &prUOMID, &reqQtyStr)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return shared.BadRequest("Baris " + itoa(i+1) + ": baris permintaan pembelian tidak ditemukan.")
+		}
+		if err != nil {
+			return shared.Internal("Gagal membaca baris permintaan pembelian.", err)
+		}
+		if prLinePRID != prID {
+			return shared.BadRequest("Baris " + itoa(i+1) + ": baris permintaan bukan milik permintaan pembelian yang dipilih.")
+		}
+		qty, err := shared.ParseQty(in.Qty)
+		if err != nil || !qty.IsPositive() {
+			continue
+		}
+		factor, err := conversionFactorTx(ctx, tx, in.ItemID, in.UOMID)
+		if err != nil {
+			return err
+		}
+		reqQty, _ := decimal.NewFromString(reqQtyStr)
+		reqFactor := decimal.NewFromInt(1)
+		if prItemID != nil && *prItemID != "" && prUOMID != nil && *prUOMID != "" {
+			if rf, rerr := conversionFactorTx(ctx, tx, *prItemID, *prUOMID); rerr == nil && rf.IsPositive() {
+				reqFactor = rf
+			}
+		}
+		reqBase := reqQty.Mul(reqFactor)
+		var orderedStr string
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(SUM(l.qty * l.conversion_factor), 0)::text
+			FROM purchase_order_line l JOIN purchase_order p ON p.id = l.po_id
+			WHERE l.source_line_id = $1 AND p.status <> 'cancelled' AND ($2 = '' OR p.id <> $2)
+		`, srcID, excludePOID).Scan(&orderedStr); err != nil {
+			return shared.Internal("Gagal menghitung sisa permintaan pembelian.", err)
+		}
+		alreadyOrdered, _ := decimal.NewFromString(orderedStr)
+		newBase := pendingBySource[srcID].Add(qty.Mul(factor))
+		pendingBySource[srcID] = newBase
+		if alreadyOrdered.Add(newBase).GreaterThan(reqBase) {
+			rem := reqBase.Sub(alreadyOrdered)
+			if rem.IsNegative() {
+				rem = decimal.Zero
+			}
+			return shared.Conflict("Baris " + itoa(i+1) + ": qty dipesan melebihi sisa permintaan pembelian (" + shared.FormatQty(rem) + ").")
+		}
+	}
+	return nil
+}
+
 func (s *Service) CreatePurchaseOrder(ctx context.Context, actor *auth.Actor, in POInput, meta system.AuditMeta) (*PurchaseOrder, error) {
 	if err := auth.Authorize(actor, "purchase_orders:create", in.BranchID); err != nil {
 		return nil, err
@@ -1115,13 +1274,30 @@ func (s *Service) CreatePurchaseOrder(ctx context.Context, actor *auth.Actor, in
 		if prStatus != "posted" {
 			return nil, shared.BadRequest("Permintaan pembelian belum diposting.")
 		}
+		if err := validatePRLineQuantitiesTx(ctx, tx, in.PurchaseRequestID, "", in.Lines); err != nil {
+			return nil, err
+		}
+	}
+	var neededDatePtr, confDatePtr *string
+	if nd := strings.TrimSpace(in.NeededDate); nd != "" {
+		if !validDate(nd) {
+			return nil, shared.BadRequest("Tanggal dibutuhkan tidak valid.")
+		}
+		neededDatePtr = &nd
+	}
+	if cd := strings.TrimSpace(in.VendorConfirmationDate); cd != "" {
+		if !validDate(cd) {
+			return nil, shared.BadRequest("Tanggal konfirmasi pemasok tidak valid.")
+		}
+		confDatePtr = &cd
 	}
 	id := shared.NewID("po")
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO purchase_order (id, branch_id, doc_date, posting_date, vendor_id, payment_term_id, warehouse_id,
-			purchase_request_id, status, version, terms_template_id, terms_text, notes, created_by)
-		VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, $8, 'draft', 1, $9, $10, $11, $12)
-	`, id, in.BranchID, docDate, postingDate, in.VendorID, strPtr(in.PaymentTermID), in.WarehouseID,
+		INSERT INTO purchase_order (id, branch_id, doc_date, posting_date, needed_date, vendor_confirmation_no, vendor_confirmation_date,
+			vendor_id, payment_term_id, warehouse_id, purchase_request_id, status, version, terms_template_id, terms_text, notes, created_by)
+		VALUES ($1, $2, $3::date, $4::date, $5::date, $6, $7::date, $8, $9, $10, $11, 'draft', 1, $12, $13, $14, $15)
+	`, id, in.BranchID, docDate, postingDate, neededDatePtr, strPtr(in.VendorConfirmationNo), confDatePtr,
+		in.VendorID, strPtr(in.PaymentTermID), in.WarehouseID,
 		strPtr(in.PurchaseRequestID), strPtr(ttID), strPtr(termsText), strPtr(in.Notes), actor.ID); err != nil {
 		return nil, shared.Internal("Gagal membuat PO.", err)
 	}
@@ -1152,6 +1328,9 @@ func (s *Service) UpdatePurchaseOrder(ctx context.Context, actor *auth.Actor, id
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT id FROM purchase_order WHERE id = $1 FOR UPDATE`, id); err != nil {
+		return nil, shared.Internal("Gagal mengunci PO.", err)
+	}
 	prev, err := s.loadPOTx(ctx, tx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Purchase order tidak ditemukan.")
@@ -1162,14 +1341,22 @@ func (s *Service) UpdatePurchaseOrder(ctx context.Context, actor *auth.Actor, id
 	if err := auth.Authorize(actor, "purchase_orders:create", prev.BranchID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM purchase_order WHERE id = $1 FOR UPDATE`, id); err != nil {
-		return nil, shared.Internal("Gagal mengunci PO.", err)
-	}
 	if prev.Version != in.Version {
 		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
 	}
 	if prev.Status != "draft" {
 		return nil, shared.Conflict("Hanya dokumen draft yang dapat diubah. Gunakan ubah baris untuk PO terkonfirmasi.")
+	}
+	if strings.TrimSpace(in.BranchID) != "" && strings.TrimSpace(in.BranchID) != prev.BranchID {
+		return nil, shared.BadRequest("Cabang PO tidak dapat diubah setelah dibuat.")
+	}
+	vendorID := prev.VendorID
+	if strings.TrimSpace(in.VendorID) != "" {
+		vendorID = strings.TrimSpace(in.VendorID)
+	}
+	warehouseID := prev.WarehouseID
+	if strings.TrimSpace(in.WarehouseID) != "" {
+		warehouseID = strings.TrimSpace(in.WarehouseID)
 	}
 	docDate := prev.DocDate
 	if strings.TrimSpace(in.DocDate) != "" {
@@ -1185,28 +1372,73 @@ func (s *Service) UpdatePurchaseOrder(ctx context.Context, actor *auth.Actor, id
 		}
 		postingDate = strings.TrimSpace(in.PostingDate)
 	}
-	paymentTerm := deref(prev.PaymentTermID)
-	if strings.TrimSpace(in.PaymentTermID) != "" {
-		paymentTerm = strings.TrimSpace(in.PaymentTermID)
+	paymentTerm := strings.TrimSpace(in.PaymentTermID)
+	if vendorID != prev.VendorID || warehouseID != prev.WarehouseID || paymentTerm != deref(prev.PaymentTermID) {
+		if err := validatePOVendorWarehouseTx(ctx, tx, prev.BranchID, vendorID, warehouseID, paymentTerm); err != nil {
+			return nil, err
+		}
+	}
+	prID := strings.TrimSpace(in.PurchaseRequestID)
+	if prID != "" {
+		if prID != deref(prev.PurchaseRequestID) {
+			var prBranch, prStatus string
+			err := tx.QueryRow(ctx, `SELECT branch_id, status FROM purchase_request WHERE id = $1`, prID).Scan(&prBranch, &prStatus)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, shared.BadRequest("Permintaan pembelian tidak ditemukan.")
+			}
+			if err != nil {
+				return nil, shared.Internal("Gagal membaca permintaan pembelian.", err)
+			}
+			if prBranch != prev.BranchID {
+				return nil, shared.BadRequest("Permintaan pembelian berasal dari cabang lain.")
+			}
+			if prStatus != "posted" {
+				return nil, shared.BadRequest("Permintaan pembelian belum diposting.")
+			}
+		}
+		if err := validatePRLineQuantitiesTx(ctx, tx, prID, id, in.Lines); err != nil {
+			return nil, err
+		}
 	}
 	ttID, termsText := deref(prev.TermsTemplateID), deref(prev.TermsText)
-	if strings.TrimSpace(in.TermsTemplateID) != "" && in.TermsTemplateID != ttID {
+	if strings.TrimSpace(in.TermsTemplateID) == "" {
+		ttID, termsText = "", ""
+	} else if strings.TrimSpace(in.TermsTemplateID) != ttID {
 		ttID, termsText, err = resolveTermsTx(ctx, tx, in.TermsTemplateID)
 		if err != nil {
 			return nil, err
 		}
 	}
-	notes := deref(prev.Notes)
-	if in.Notes != "" || prev.Notes == nil {
-		notes = in.Notes
+	notes := in.Notes
+	var neededDatePtr *string
+	if nd := strings.TrimSpace(in.NeededDate); nd != "" {
+		if !validDate(nd) {
+			return nil, shared.BadRequest("Tanggal dibutuhkan tidak valid.")
+		}
+		neededDatePtr = &nd
+	}
+	confNo := prev.VendorConfirmationNo
+	if strings.TrimSpace(in.VendorConfirmationNo) != "" {
+		v := strings.TrimSpace(in.VendorConfirmationNo)
+		confNo = &v
+	}
+	confDate := prev.VendorConfirmationDate
+	if cd := strings.TrimSpace(in.VendorConfirmationDate); cd != "" {
+		if !validDate(cd) {
+			return nil, shared.BadRequest("Tanggal konfirmasi pemasok tidak valid.")
+		}
+		confDate = &cd
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE purchase_order SET doc_date = $2::date, posting_date = $3::date, payment_term_id = $4, terms_template_id = $5,
-			terms_text = $6, notes = $7, version = version + 1, updated_at = now() WHERE id = $1
-	`, id, docDate, postingDate, strPtr(paymentTerm), strPtr(ttID), strPtr(termsText), strPtr(notes)); err != nil {
+		UPDATE purchase_order SET doc_date = $2::date, posting_date = $3::date, needed_date = $4::date,
+			vendor_confirmation_no = $5, vendor_confirmation_date = $6::date,
+			vendor_id = $7, warehouse_id = $8, purchase_request_id = $9, payment_term_id = $10,
+			terms_template_id = $11, terms_text = $12, notes = $13,
+			version = version + 1, updated_at = now() WHERE id = $1
+	`, id, docDate, postingDate, neededDatePtr, confNo, confDate, vendorID, warehouseID, strPtr(prID), strPtr(paymentTerm), strPtr(ttID), strPtr(termsText), strPtr(notes)); err != nil {
 		return nil, shared.Internal("Gagal memperbarui PO.", err)
 	}
-	sub, disc, tax, chg, grand, err := savePOLinesTx(ctx, tx, id, prev.VendorID, prev.BranchID, prev.WarehouseID, docDate, in.Lines, in.Charges, true)
+	sub, disc, tax, chg, grand, err := savePOLinesTx(ctx, tx, id, vendorID, prev.BranchID, warehouseID, docDate, in.Lines, in.Charges, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1287,9 +1519,13 @@ func (s *Service) PostPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 	if err != nil {
 		return nil, err
 	}
-	number, err := system.NextDocNumberTx(ctx, tx, "PURCHASE_ORDER", d.BranchID, d.PostingDate)
-	if err != nil {
-		return nil, err
+	number := deref(d.Number)
+	if strings.TrimSpace(number) == "" {
+		var err error
+		number, err = system.NextDocNumberTx(ctx, tx, "PURCHASE_ORDER", d.BranchID, d.PostingDate)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE purchase_order SET number = $2, period_id = $3, status = 'posted', posted_by = $4, posted_at = now(), version = version + 1, updated_at = now() WHERE id = $1`, id, number, periodID, actor.ID); err != nil {
 		return nil, shared.Internal("Gagal memposting PO.", err)
@@ -1452,11 +1688,11 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	d, err := s.loadPOTx(ctx, tx, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM purchase_order WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci PO.", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM purchase_order WHERE id = $1 FOR UPDATE`, id); err != nil {
+	d, err := s.loadPOTx(ctx, tx, id)
+	if err != nil {
 		return nil, shared.Internal("Gagal mengunci PO.", err)
 	}
 	if d.Version != version {
@@ -1530,10 +1766,28 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 			if newBase.LessThan(floor) {
 				return nil, shared.Conflict("Qty baris " + itoa(old.LineNo) + " tidak boleh di bawah qty diterima/ditagih (" + floor.StringFixed(6) + ").")
 			}
+			if recv.IsPositive() || billed.IsPositive() {
+				if in.ItemID != old.ItemID {
+					return nil, shared.Conflict("Barang pada baris " + itoa(old.LineNo) + " tidak dapat diubah karena sudah diterima/ditagih.")
+				}
+				if uomID != old.UOMID {
+					return nil, shared.Conflict("Satuan pada baris " + itoa(old.LineNo) + " tidak dapat diubah karena sudah diterima/ditagih.")
+				}
+			}
 		}
 		unitPrice, err := shared.ParseQty(in.UnitPrice)
 		if err != nil || unitPrice.IsNegative() {
 			return nil, shared.BadRequest("Baris " + itoa(lineNo) + ": harga satuan tidak valid.")
+		}
+		if old != nil {
+			recv, _ := decimal.NewFromString(old.QtyReceived)
+			billed, _ := decimal.NewFromString(old.QtyBilled)
+			if recv.IsPositive() || billed.IsPositive() {
+				oldPrice, _ := decimal.NewFromString(old.UnitPrice)
+				if !unitPrice.Equal(oldPrice) {
+					return nil, shared.Conflict("Harga pada baris " + itoa(old.LineNo) + " tidak dapat diubah karena sudah diterima/ditagih.")
+				}
+			}
 		}
 		discPct := decimal.Zero
 		if strings.TrimSpace(in.DiscountPercent) != "" {
@@ -1554,7 +1808,20 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 		if err != nil {
 			return nil, err
 		}
+		desc := strings.TrimSpace(in.Description)
+		notes := strings.TrimSpace(in.Notes)
 		whID := strings.TrimSpace(in.WarehouseID)
+		if old != nil {
+			if desc == "" {
+				desc = deref(old.Description)
+			}
+			if notes == "" {
+				notes = deref(old.Notes)
+			}
+			if whID == "" {
+				whID = deref(old.WarehouseID)
+			}
+		}
 		if whID == "" {
 			whID = d.WarehouseID
 		}
@@ -1566,11 +1833,11 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 					tax_base = $17::numeric, tax_amount = $18::numeric, line_subtotal = $19::numeric, line_discount = $20::numeric,
 					line_net = $21::numeric, line_total = $22::numeric, warehouse_id = $23, notes = $24
 				WHERE id = $1
-			`, old.ID, lineNo, in.ItemID, strPtr(in.Description), uomID, shared.FormatFactor(factor), shared.FormatQty(qty),
+			`, old.ID, lineNo, in.ItemID, strPtr(desc), uomID, shared.FormatFactor(factor), shared.FormatQty(qty),
 				unitPrice.StringFixed(6), discPct.StringFixed(4), strPtr(snap.TaxCodeID), strPtr(snap.TaxRateID), strPtr(snap.Treatment), snap.PriceInclusive,
 				snap.RatePercent.StringFixed(4), snap.DPPNum, snap.DPPDen, shared.FormatMoney(amt.TaxBase), shared.FormatMoney(amt.Tax),
 				shared.FormatMoney(amt.Subtotal), shared.FormatMoney(amt.Discount), shared.FormatMoney(amt.Net), shared.FormatMoney(amt.Total),
-				strPtr(whID), strPtr(in.Notes)); err != nil {
+				strPtr(whID), strPtr(notes)); err != nil {
 				return nil, shared.Internal("Gagal memperbarui baris PO.", err)
 			}
 		} else {
@@ -1625,8 +1892,23 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 	newStatus := "posted"
 	if rule != nil {
 		newStatus = "pending_approval"
-		if _, err := createApprovalRequestTx(ctx, tx, actor, "purchase_order", id, deref(d.Number), d.BranchID, "posted", grandTotal, rule); err != nil {
+		apr, err := createApprovalRequestTx(ctx, tx, actor, "purchase_order", id, deref(d.Number), d.BranchID, "posted", grandTotal, rule)
+		if err != nil {
 			return nil, err
+		}
+		if apr != nil {
+			revPayload, _ := json.Marshal(map[string]any{
+				"kind":          "po_revision",
+				"subtotal":      d.Subtotal,
+				"discountTotal": d.DiscountTotal,
+				"taxTotal":      d.TaxTotal,
+				"chargesTotal":  d.ChargesTotal,
+				"grandTotal":    d.GrandTotal,
+				"lines":         d.Lines,
+			})
+			if _, err := tx.Exec(ctx, `UPDATE approval_request SET payload = $2::jsonb WHERE id = $1`, apr.ID, string(revPayload)); err != nil {
+				return nil, shared.Internal("Gagal menyimpan snapshot revisi PO.", err)
+			}
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE purchase_order SET status = $2, updated_at = now() WHERE id = $1`, id, newStatus); err != nil {
@@ -1636,6 +1918,7 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 	if err != nil {
 		return nil, err
 	}
+	out.Approval, _ = latestApprovalTx(ctx, tx, "purchase_order", id)
 	if err := writeDocAuditTx(ctx, tx, actor, "purchase_order_revise_lines", "purchase_order", out.ID, out.BranchID, prev, out, reason, meta); err != nil {
 		return nil, err
 	}
@@ -1643,6 +1926,77 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 		return nil, shared.Internal("Gagal commit perubahan baris PO.", err)
 	}
 	return out, nil
+}
+
+// restorePORevisionSnapshotTx restores pre-revision PO lines and totals from approval_request.payload (PO-10).
+func restorePORevisionSnapshotTx(ctx context.Context, tx pgx.Tx, poID string, payload []byte) error {
+	if len(payload) == 0 {
+		return nil
+	}
+	var snap struct {
+		Kind          string   `json:"kind"`
+		Subtotal      string   `json:"subtotal"`
+		DiscountTotal string   `json:"discountTotal"`
+		TaxTotal      string   `json:"taxTotal"`
+		ChargesTotal  string   `json:"chargesTotal"`
+		GrandTotal    string   `json:"grandTotal"`
+		Lines         []POLine `json:"lines"`
+	}
+	if err := json.Unmarshal(payload, &snap); err != nil || snap.Kind != "po_revision" || len(snap.Lines) == 0 {
+		return nil
+	}
+	keepIDs := make([]string, 0, len(snap.Lines))
+	for _, l := range snap.Lines {
+		keepIDs = append(keepIDs, l.ID)
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM purchase_order_line WHERE id = $1 AND po_id = $2)`, l.ID, poID).Scan(&exists); err != nil {
+			return shared.Internal("Gagal memeriksa baris PO saat memulihkan revisi.", err)
+		}
+		if exists {
+			if _, err := tx.Exec(ctx, `
+				UPDATE purchase_order_line SET line_no = $2, item_id = $3, description = $4, uom_id = $5,
+					conversion_factor = $6::numeric, qty = $7::numeric, unit_price = $8::numeric, discount_percent = $9::numeric,
+					tax_code_id = $10, tax_rate_id = $11, tax_treatment = $12, price_inclusive = $13,
+					tax_rate_percent = $14::numeric, dpp_numerator = $15, dpp_denominator = $16,
+					tax_base = $17::numeric, tax_amount = $18::numeric, line_subtotal = $19::numeric,
+					line_discount = $20::numeric, line_net = $21::numeric, line_total = $22::numeric,
+					warehouse_id = $23, notes = $24
+				WHERE id = $1
+			`, l.ID, l.LineNo, l.ItemID, l.Description, l.UOMID, l.ConversionFactor, l.Qty, l.UnitPrice, l.DiscountPercent,
+				l.TaxCodeID, l.TaxRateID, l.TaxTreatment, l.PriceInclusive, l.TaxRatePercent, l.DPPNumerator, l.DPPDenominator,
+				l.TaxBase, l.TaxAmount, l.LineSubtotal, l.LineDiscount, l.LineNet, l.LineTotal, l.WarehouseID, l.Notes); err != nil {
+				return shared.Internal("Gagal memulihkan baris PO.", err)
+			}
+		} else {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO purchase_order_line (
+					id, po_id, line_no, item_id, description, uom_id, conversion_factor, qty, qty_received, qty_billed,
+					unit_price, discount_percent, tax_code_id, tax_rate_id, tax_treatment, price_inclusive,
+					tax_rate_percent, dpp_numerator, dpp_denominator, tax_base, tax_amount,
+					line_subtotal, line_discount, line_net, line_total, source_line_id, warehouse_id, notes
+				) VALUES ($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9::numeric,$10::numeric,$11::numeric,$12::numeric,
+					$13,$14,$15,$16,$17::numeric,$18,$19,$20::numeric,$21::numeric,$22::numeric,$23::numeric,$24::numeric,$25::numeric,$26,$27,$28)
+			`, l.ID, poID, l.LineNo, l.ItemID, l.Description, l.UOMID, l.ConversionFactor, l.Qty, l.QtyReceived, l.QtyBilled,
+				l.UnitPrice, l.DiscountPercent, l.TaxCodeID, l.TaxRateID, l.TaxTreatment, l.PriceInclusive,
+				l.TaxRatePercent, l.DPPNumerator, l.DPPDenominator, l.TaxBase, l.TaxAmount,
+				l.LineSubtotal, l.LineDiscount, l.LineNet, l.LineTotal, l.SourceLineID, l.WarehouseID, l.Notes); err != nil {
+				return shared.Internal("Gagal menyisipkan ulang baris PO.", err)
+			}
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM purchase_order_line WHERE po_id = $1 AND NOT (id = ANY($2::text[])) AND qty_received = 0 AND qty_billed = 0
+	`, poID, keepIDs); err != nil {
+		return shared.Internal("Gagal menghapus baris tambahan revisi PO.", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE purchase_order SET subtotal = $2::numeric, discount_total = $3::numeric, tax_total = $4::numeric,
+			charges_total = $5::numeric, grand_total = $6::numeric, updated_at = now()
+		WHERE id = $1
+	`, poID, snap.Subtotal, snap.DiscountTotal, snap.TaxTotal, snap.ChargesTotal, snap.GrandTotal); err != nil {
+		return shared.Internal("Gagal memulihkan total PO.", err)
+	}
+	return nil
 }
 
 // CopyPurchaseOrder implements ADM-26: new draft from an existing PO with recomputed prices/taxes.
@@ -1679,5 +2033,63 @@ func (s *Service) CopyPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 		return nil, shared.Internal("Gagal menandai salinan PO.", err)
 	}
 	out.AmendedFromID = &src.ID
+	return out, nil
+}
+
+// POVendorConfirmationInput holds vendor confirmation metadata recorded on a PO (PO-32).
+type POVendorConfirmationInput struct {
+	Version                int    `json:"version"`
+	VendorConfirmationNo   string `json:"vendorConfirmationNo"`
+	VendorConfirmationDate string `json:"vendorConfirmationDate"`
+}
+
+// SetPurchaseOrderVendorConfirmation records vendor confirmation number and date on a non-cancelled PO (PO-32).
+func (s *Service) SetPurchaseOrderVendorConfirmation(ctx context.Context, actor *auth.Actor, id string, in POVendorConfirmationInput, meta system.AuditMeta) (*PurchaseOrder, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT id FROM purchase_order WHERE id = $1 FOR UPDATE`, id); err != nil {
+		return nil, shared.Internal("Gagal mengunci PO.", err)
+	}
+	prev, err := s.loadPOTx(ctx, tx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Purchase order tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := auth.Authorize(actor, "purchase_orders:create", prev.BranchID); err != nil {
+		return nil, err
+	}
+	if prev.Version != in.Version {
+		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
+	}
+	if prev.Status == "cancelled" {
+		return nil, shared.Conflict("PO yang dibatalkan tidak dapat diisi konfirmasi pemasok.")
+	}
+	confNo := strings.TrimSpace(in.VendorConfirmationNo)
+	confDate := strings.TrimSpace(in.VendorConfirmationDate)
+	if confDate != "" && !validDate(confDate) {
+		return nil, shared.BadRequest("Tanggal konfirmasi pemasok tidak valid.")
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE purchase_order SET vendor_confirmation_no = $2, vendor_confirmation_date = $3::date,
+			version = version + 1, updated_at = now()
+		WHERE id = $1
+	`, id, strPtr(confNo), strPtr(confDate)); err != nil {
+		return nil, shared.Internal("Gagal menyimpan konfirmasi pemasok.", err)
+	}
+	out, err := s.loadPOTx(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeDocAuditTx(ctx, tx, actor, "purchase_order_vendor_confirmation", "purchase_order", out.ID, out.BranchID, prev, out, "", meta); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, shared.Internal("Gagal commit konfirmasi pemasok.", err)
+	}
 	return out, nil
 }

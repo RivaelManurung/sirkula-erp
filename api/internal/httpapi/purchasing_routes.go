@@ -310,7 +310,7 @@ func (s *Server) registerPurchasingRoutes(prot *gin.RouterGroup) {
 		c.JSON(http.StatusOK, gin.H{"data": data, "meta": gin.H{"total": total}})
 	})
 	prot.GET("/purchase-orders/last-price", func(c *gin.Context) {
-		data, err := p.LastPurchasePrice(c.Request.Context(), currentActor(c), c.Query("vendorId"), c.Query("itemId"))
+		data, err := p.LastPurchasePrice(c.Request.Context(), currentActor(c), c.Query("vendorId"), c.Query("itemId"), c.Query("uomId"))
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -420,6 +420,19 @@ func (s *Server) registerPurchasingRoutes(prot *gin.RouterGroup) {
 			return
 		}
 		c.JSON(http.StatusCreated, gin.H{"data": data})
+	})
+	prot.POST("/purchase-orders/:id/vendor-confirmation", func(c *gin.Context) {
+		var in purchasing.POVendorConfirmationInput
+		if err := c.ShouldBindJSON(&in); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
+			return
+		}
+		data, err := p.SetPurchaseOrderVendorConfirmation(c.Request.Context(), currentActor(c), c.Param("id"), in, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
 
 	// --- Goods receipts ---

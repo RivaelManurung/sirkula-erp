@@ -501,8 +501,10 @@ func saveGRLinesTx(ctx context.Context, tx pgx.Tx, receiptID, branchID, warehous
 				return err
 			}
 		}
-		// Compute tax base/amount snapshot for the received qty (used for return/billing references).
-		amt, err := computeLineAmounts(baseQty, unitCostBase, decimal.Zero, snap)
+		// unitCostBase is already tax-exclusive (PO line_net / ordered_base), so compute tax snapshot as exclusive (PO-07).
+		snapExcl := *snap
+		snapExcl.PriceInclusive = false
+		amt, err := computeLineAmounts(baseQty, unitCostBase, decimal.Zero, &snapExcl)
 		if err != nil {
 			return err
 		}
@@ -662,6 +664,9 @@ func (s *Service) UpdateGoodsReceipt(ctx context.Context, actor *auth.Actor, id 
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT id FROM goods_receipt WHERE id = $1 FOR UPDATE`, id); err != nil {
+		return nil, shared.Internal("Gagal mengunci penerimaan barang.", err)
+	}
 	prev, err := s.loadGRTx(ctx, tx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Penerimaan barang tidak ditemukan.")
@@ -671,9 +676,6 @@ func (s *Service) UpdateGoodsReceipt(ctx context.Context, actor *auth.Actor, id 
 	}
 	if err := auth.Authorize(actor, "goods_receipts:create", prev.BranchID); err != nil {
 		return nil, err
-	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM goods_receipt WHERE id = $1 FOR UPDATE`, id); err != nil {
-		return nil, shared.Internal("Gagal mengunci penerimaan barang.", err)
 	}
 	if prev.Version != in.Version {
 		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
@@ -788,11 +790,11 @@ func (s *Service) PostGoodsReceipt(ctx context.Context, actor *auth.Actor, id st
 			return &out, nil
 		}
 	}
-	g, err := s.loadGRTx(ctx, tx, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM goods_receipt WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci penerimaan barang.", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM goods_receipt WHERE id = $1 FOR UPDATE`, id); err != nil {
+	g, err := s.loadGRTx(ctx, tx, id)
+	if err != nil {
 		return nil, shared.Internal("Gagal mengunci penerimaan barang.", err)
 	}
 	if g.Version != version {
@@ -1063,11 +1065,11 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	g, err := s.loadGRTx(ctx, tx, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM goods_receipt WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci penerimaan barang.", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM goods_receipt WHERE id = $1 FOR UPDATE`, id); err != nil {
+	g, err := s.loadGRTx(ctx, tx, id)
+	if err != nil {
 		return nil, shared.Internal("Gagal mengunci penerimaan barang.", err)
 	}
 	if g.Version != in.Version {
@@ -1088,7 +1090,8 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 		return nil, err
 	}
 	postingAt := parsePostingAt(g.PostingDate)
-	rejectTotal := decimal.Zero
+	rejectByAcc := map[string]decimal.Decimal{}
+	reclassLines := []accounting.JournalLineInput{}
 	for _, dec := range in.Lines {
 		l, ok := lineByID[dec.LineID]
 		if !ok {
@@ -1103,6 +1106,11 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 		}
 		if decision == "tolak" && strings.TrimSpace(dec.Reason) == "" {
 			return nil, shared.BadRequest("Alasan wajib diisi untuk menolak baris inspeksi.")
+		}
+		if decision == "tolak" {
+			if mustDec(l.QtyBilled).IsPositive() || mustDec(l.QtyReturned).IsPositive() {
+				return nil, shared.Conflict("Baris " + itoa(l.LineNo) + " tidak dapat ditolak karena sudah ditagih atau diretur.")
+			}
 		}
 		// Load original stock ledger rows for this line to reverse/move them exactly.
 		rows, err := tx.Query(ctx, `
@@ -1166,6 +1174,21 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 				}); err != nil {
 					return nil, err
 				}
+				// Reclassify stock value if quarantine and destination warehouses use different inventory accounts (PO-09).
+				fromAcc, err := resolveStockAccountTx(ctx, tx, lg.whID)
+				if err != nil {
+					return nil, err
+				}
+				toAcc, err := resolveStockAccountTx(ctx, tx, g.WarehouseID)
+				if err != nil {
+					return nil, err
+				}
+				if fromAcc != toAcc && lg.value.IsPositive() {
+					reclassLines = append(reclassLines,
+						jLine(toAcc, g.BranchID, "", lg.value, decimal.Zero, "Transfer nilai stok lulus inspeksi ke gudang tujuan"),
+						jLine(fromAcc, g.BranchID, "", decimal.Zero, lg.value, "Transfer nilai stok keluar karantina lulus inspeksi"),
+					)
+				}
 			} else {
 				if _, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
 					ItemID: lg.itemID, WarehouseID: lg.whID, BranchID: g.BranchID, PostingAt: postingAt, PostingDate: postingDate,
@@ -1175,7 +1198,11 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 				}); err != nil {
 					return nil, err
 				}
-				rejectTotal = rejectTotal.Add(lg.value)
+				fromAcc, err := resolveStockAccountTx(ctx, tx, lg.whID)
+				if err != nil {
+					return nil, err
+				}
+				rejectByAcc[fromAcc] = rejectByAcc[fromAcc].Add(lg.value)
 			}
 		}
 		baseQty, _ := decimal.NewFromString(l.BaseQty)
@@ -1205,16 +1232,21 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 			}
 		}
 	}
+	jLines := append([]accounting.JournalLineInput{}, reclassLines...)
+	rejectTotal := decimal.Zero
+	for _, amt := range rejectByAcc {
+		rejectTotal = rejectTotal.Add(amt)
+	}
 	if rejectTotal.IsPositive() {
-		stockAcc, err := resolveStockAccountTx(ctx, tx, g.WarehouseID)
-		if err != nil {
-			return nil, err
+		jLines = append(jLines, jLine(grniAcc, g.BranchID, g.VendorID, rejectTotal, decimal.Zero, "Pembatalan GRNI barang ditolak inspeksi"))
+		for stockAcc, amt := range rejectByAcc {
+			if amt.IsPositive() {
+				jLines = append(jLines, jLine(stockAcc, g.BranchID, "", decimal.Zero, amt, "Pengurangan stok barang ditolak inspeksi"))
+			}
 		}
-		lines := []accounting.JournalLineInput{
-			jLine(grniAcc, g.BranchID, g.VendorID, rejectTotal, decimal.Zero, "Pembatalan GRNI barang ditolak inspeksi"),
-			jLine(stockAcc, g.BranchID, "", decimal.Zero, rejectTotal, "Pengurangan stok barang ditolak inspeksi"),
-		}
-		if _, _, err := postJournalTx(ctx, tx, actor, "JV", "JV", g.BranchID, postingDate, "goods_receipt_inspect", g.ID, "inspect:"+itoa(len(in.Lines))+":"+time.Now().UTC().Format("150405.000000"), "Inspeksi penerimaan "+deref(g.Number), lines, meta); err != nil {
+	}
+	if len(jLines) > 0 {
+		if _, _, err := postJournalTx(ctx, tx, actor, "JV", "JV", g.BranchID, postingDate, "goods_receipt_inspect", g.ID, "inspect:"+itoa(len(in.Lines))+":"+time.Now().UTC().Format("150405.000000"), "Inspeksi penerimaan "+deref(g.Number), jLines, meta); err != nil {
 			return nil, err
 		}
 	}
@@ -1254,11 +1286,11 @@ func (s *Service) CancelGoodsReceipt(ctx context.Context, actor *auth.Actor, id 
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	g, err := s.loadGRTx(ctx, tx, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM goods_receipt WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci penerimaan barang.", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM goods_receipt WHERE id = $1 FOR UPDATE`, id); err != nil {
+	g, err := s.loadGRTx(ctx, tx, id)
+	if err != nil {
 		return nil, shared.Internal("Gagal mengunci penerimaan barang.", err)
 	}
 	if g.Version != version {

@@ -432,7 +432,7 @@ func (s *Service) PostDebitNote(ctx context.Context, actor *auth.Actor, id strin
 	grand := mustDec(d.GrandTotal)
 	net := mustDec(d.Subtotal)
 	tax := mustDec(d.TaxTotal)
-	if d.BillID != nil {
+	if d.BillID != nil && d.Direction == "debit" {
 		outstanding, err := billOutstandingTx(ctx, tx, *d.BillID)
 		if err != nil {
 			return nil, err

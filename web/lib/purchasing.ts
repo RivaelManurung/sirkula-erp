@@ -207,3 +207,85 @@ export function billRows(poLines: Source[], receiptLines: Source[]): Fields[] {
     });
   });
 }
+
+/** URL lookup harga pembelian terakhir / daftar harga pemasok dengan konversi satuan (PO-04, PO-38). */
+export function poLastPriceUrl(vendorId: string, itemId: string, uomId?: string): string {
+  const qs = new URLSearchParams({ vendorId, itemId });
+  if (uomId) qs.set("uomId", uomId);
+  return `/purchase-orders/last-price?${qs}`;
+}
+
+/** Baris PO yang sudah diterima atau ditagih tidak boleh diubah barang, satuan, atau harganya (PO-06). */
+export function isPOLineLockedForPrice(line: Source): boolean {
+  return !isZeroDecimalString(str(line.qtyReceived, "0")) || !isZeroDecimalString(str(line.qtyBilled, "0"));
+}
+
+/** Payload revisi baris PO yang mempertahankan seluruh field baris lain (PO-05, PO-12, PO-30). */
+export function buildRevisePOLinesPayload(
+  docLines: Source[],
+  targetId: string,
+  patch: { qty: string; unitPrice: string; description?: string; notes?: string; warehouseId?: string; neededDate?: string },
+): Record<string, unknown>[] {
+  return docLines.map((l) => {
+    const id = str(l.id);
+    const isTarget = id === targetId;
+    const locked = isPOLineLockedForPrice(l);
+    return {
+      id,
+      itemId: str(l.itemId),
+      uomId: str(l.uomId),
+      qty: isTarget ? patch.qty : str(l.qty),
+      unitPrice: isTarget && !locked ? patch.unitPrice : str(l.unitPrice),
+      discountPercent: str(l.discountPercent, "0"),
+      taxCodeId: str(l.taxCodeId),
+      sourceLineId: str(l.sourceLineId),
+      warehouseId: isTarget && patch.warehouseId !== undefined ? patch.warehouseId : str(l.warehouseId),
+      description: isTarget && patch.description !== undefined ? patch.description : str(l.description),
+      notes: isTarget && patch.notes !== undefined ? patch.notes : str(l.notes),
+      neededDate: isTarget && patch.neededDate !== undefined ? patch.neededDate : str(l.neededDate),
+    };
+  });
+}
+
+export type TaxRateLike = { ratePercent: string; effectiveFrom: string; effectiveTo?: string | null };
+
+/** Pilih tarif pajak yang berlaku pada tanggal dokumen (bertanggal efektif, tanpa hardcode). */
+export function effectiveTaxRate(rates: TaxRateLike[] | undefined, docDate: string): string {
+  if (!rates?.length) return "0";
+  const date = (docDate || "").slice(0, 10);
+  const matching = rates
+    .filter((r) => (!date || r.effectiveFrom <= date) && (!date || !r.effectiveTo || r.effectiveTo >= date))
+    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
+  return matching[0]?.ratePercent ?? "0";
+}
+
+const TERBILANG_SATUAN = ["", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"];
+
+function terbilangInt(n: bigint): string {
+  if (n < ZERO) return `minus ${terbilangInt(-n)}`;
+  if (n < BigInt(12)) return TERBILANG_SATUAN[Number(n)];
+  if (n < BigInt(20)) return `${terbilangInt(n - BigInt(10))} belas`;
+  if (n < BigInt(100)) return `${terbilangInt(n / BigInt(10))} puluh ${terbilangInt(n % BigInt(10))}`.trim();
+  if (n < BigInt(200)) return `seratus ${terbilangInt(n - BigInt(100))}`.trim();
+  if (n < BigInt(1000)) return `${terbilangInt(n / BigInt(100))} ratus ${terbilangInt(n % BigInt(100))}`.trim();
+  if (n < BigInt(2000)) return `seribu ${terbilangInt(n - BigInt(1000))}`.trim();
+  if (n < BigInt(1_000_000)) return `${terbilangInt(n / BigInt(1000))} ribu ${terbilangInt(n % BigInt(1000))}`.trim();
+  if (n < BigInt(1_000_000_000)) return `${terbilangInt(n / BigInt(1_000_000))} juta ${terbilangInt(n % BigInt(1_000_000))}`.trim();
+  if (n < BigInt(1_000_000_000_000)) return `${terbilangInt(n / BigInt(1_000_000_000))} miliar ${terbilangInt(n % BigInt(1_000_000_000))}`.trim();
+  return `${terbilangInt(n / BigInt(1_000_000_000_000))} triliun ${terbilangInt(n % BigInt(1_000_000_000_000))}`.trim();
+}
+
+/** Konversi nominal rupiah kanonik ke teks terbilang Indonesia berbasis BigInt (tanpa float). */
+export function formatTerbilangIdr(amount: string): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec((amount || "0").trim());
+  if (!m) return "";
+  const intPart = BigInt(m[2]);
+  const senRaw = (m[3] ?? "").padEnd(2, "0").slice(0, 2);
+  const senPart = BigInt(senRaw || "0");
+  if (intPart === ZERO && senPart === ZERO) return "Nol rupiah";
+  const prefix = m[1] === "-" ? "minus " : "";
+  const main = intPart === ZERO ? "" : `${terbilangInt(intPart)} rupiah`;
+  const sen = senPart === ZERO ? "" : `${terbilangInt(senPart)} sen`;
+  const full = `${prefix}${[main, sen].filter(Boolean).join(" ")}`.trim().replace(/\s+/g, " ");
+  return full.charAt(0).toUpperCase() + full.slice(1);
+}

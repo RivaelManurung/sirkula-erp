@@ -546,3 +546,135 @@ test("tautan pencarian mengarah ke rincian yang sesuai dengan jenis data", async
   assert.equal(documentHref("tidak-dikenal", "uji"), undefined);
   assert.equal(entityForEndpoint("/sales-orders?status=draft"), "sales_order");
 });
+
+test("PO gap: reproduksi bug & kelengkapan frontend Purchase Order", async () => {
+  const { readFileSync } = await import("node:fs");
+  const workspace = readFileSync(new URL("../features/purchasing/workspace.tsx", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../features/purchasing/index.tsx", import.meta.url), "utf8");
+  const model = readFileSync(new URL("../features/purchasing/model.ts", import.meta.url), "utf8");
+  const { serverListFields } = await import("../lib/list-filters.ts");
+
+  // PO-04 (B4): lookup harga terakhir harus meneruskan uomId via poLastPriceUrl agar harga dikonversi satuan.
+  assert.match(workspace, /poLastPriceUrl\(header\.vendorId,/, "PO-04: lookup harga terakhir harus memakai poLastPriceUrl dengan uomId");
+
+  // PO-05 (B5): dialog revisi tidak boleh memaku value={docLines[0]...} di DocumentForm, harus memakai RevisePOLinesDialog.
+  assert.doesNotMatch(
+    workspace,
+    /title="Revisi baris PO"[\s\S]{0,600}name: "qty"[\s\S]{0,120}docLines\[0\]/,
+    "PO-05: qty default revisi tidak boleh tetap memakai docLines[0]",
+  );
+  assert.match(workspace, /function RevisePOLinesDialog\(/, "PO-05: harus memakai RevisePOLinesDialog stateful");
+
+  // PO-12 (B6): payload revisi harus mempertahankan description, notes, warehouseId, dan neededDate via buildRevisePOLinesPayload.
+  const reviseIdx = workspace.indexOf("/revise-lines");
+  assert.ok(reviseIdx > 0, "endpoint /revise-lines harus ada");
+  const reviseChunk = workspace.slice(Math.max(0, reviseIdx - 700), reviseIdx + 200);
+  assert.match(reviseChunk, /buildRevisePOLinesPayload\(/, "PO-12/PO-30: revisi baris harus memakai buildRevisePOLinesPayload");
+  for (const field of ["description", "notes", "warehouseId", "neededDate"]) {
+    assert.ok(reviseChunk.includes(field), `PO-12/PO-30: revisi baris harus menyertakan ${field}`);
+  }
+
+  // PO-17: detail PO menunggu persetujuan harus menyediakan aksi Setujui / Kembalikan / Tolak.
+  assert.match(workspace, /\/approvals\/\$\{encodeURIComponent/, "PO-17: detail PO harus memanggil API persetujuan");
+  assert.match(workspace, /Setujui/, "PO-17: tombol Setujui harus tersedia di detail PO");
+  assert.match(workspace, /Kembalikan/, "PO-17: tombol Kembalikan harus tersedia di detail PO");
+  assert.match(workspace, /Tolak/, "PO-17: tombol Tolak harus tersedia di detail PO");
+
+  // PO-20: tabel baris detail PO menampilkan diterima, ditagih, diretur, dan total.
+  assert.match(workspace, /qtyReceived/, "PO-20: detail baris PO harus menampilkan qtyReceived");
+  assert.match(workspace, /qtyBilled/, "PO-20: detail baris PO harus menampilkan qtyBilled");
+  assert.match(workspace, /qtyReturned/, "PO-20: detail baris PO harus menampilkan qtyReturned");
+  assert.match(workspace, /lineTotal/, "PO-20: detail baris PO harus menampilkan lineTotal");
+
+  // PO-21 (B16): detail PO membaca termsText dari API.
+  assert.match(workspace, /doc\.termsText/, "PO-21: detail PO harus membaca doc.termsText");
+
+  // PO-22 (B17): tombol batal draft sudah ada untuk purchase-orders.
+  assert.match(workspace, /status !== "draft" \|\| \["purchase-orders"/, "PO-22: draft PO bisa dibatalkan");
+
+  // PO-23: filter daftar PO memuat status approved & cancelled, q, vendorId, dan neededDate.
+  const poSection = index.slice(index.indexOf('"orders": listConfig'), index.indexOf('"receipts": listConfig'));
+  assert.match(poSection, /value: "approved"/, "PO-23: filter status PO harus memuat approved");
+  assert.match(poSection, /value: "cancelled"/, "PO-23: filter status PO harus memuat cancelled");
+  assert.match(poSection, /key: "q"/, "PO-23: daftar PO harus punya filter cari q");
+  assert.match(poSection, /key: "vendorId"/, "PO-23: daftar PO harus punya filter pemasok vendorId");
+  assert.match(serverListFields["/purchase-orders"].filter, /\bneededDate\b/, "PO-30: filter daftar PO mendukung neededDate");
+  assert.match(serverListFields["/purchase-orders"].sort, /\bneededDate\b/, "PO-30: sort daftar PO mendukung neededDate");
+
+  // PO-24 & PO-30: header PO memuat neededDate; kolom baris PO memuat neededDate, warehouseId, description, notes.
+  const poModel = model.slice(model.indexOf('"purchase-orders": {'), model.indexOf('"goods-receipts": {'));
+  assert.match(poModel, /name: "neededDate"/, "PO-30: header PO harus memuat neededDate");
+  assert.match(poModel, /key: "neededDate"/, "PO-30: kolom baris PO harus memuat neededDate");
+  assert.match(poModel, /key: "warehouseId"/, "PO-24: kolom baris PO harus memuat warehouseId");
+  assert.match(poModel, /key: "description"/, "PO-24: kolom baris PO harus memuat description");
+  assert.match(poModel, /key: "notes"/, "PO-24: kolom baris PO harus memuat notes");
+
+  // PO-32: konfirmasi pemasok tersedia di detail PO.
+  assert.match(workspace, /\/vendor-confirmation/, "PO-32: detail PO harus memanggil /vendor-confirmation");
+  assert.match(workspace, /vendorConfirmationNo/, "PO-32: detail PO menampilkan vendorConfirmationNo");
+
+  // PO-33: ringkasan form PO menghitung pajak & total akhir (dan terbilang).
+  assert.match(workspace, /calculateDocumentTotals/, "PO-33: form PO harus menghitung pajak & total akhir");
+  assert.match(workspace, /formatTerbilangIdr/, "PO-33: form PO harus menampilkan terbilang");
+});
+
+test("PO gap helpers: poLastPriceUrl, revisi baris, kunci harga, tarif efektif, terbilang", async () => {
+  const {
+    poLastPriceUrl,
+    isPOLineLockedForPrice,
+    buildRevisePOLinesPayload,
+    effectiveTaxRate,
+    formatTerbilangIdr,
+  } = await import("../lib/purchasing.ts");
+
+  assert.equal(poLastPriceUrl("v-1", "i-1", "u-pcs"), "/purchase-orders/last-price?vendorId=v-1&itemId=i-1&uomId=u-pcs");
+  assert.equal(poLastPriceUrl("v-1", "i-1"), "/purchase-orders/last-price?vendorId=v-1&itemId=i-1");
+
+  const docLines = [
+    {
+      id: "l1", itemId: "i1", uomId: "pcs", qty: "10", qtyReceived: "4", qtyBilled: "0",
+      unitPrice: "10000.00", discountPercent: "0", taxCodeId: "ppn",
+      sourceLineId: "prl-1", warehouseId: "wh-1", description: "Desc 1", notes: "Note 1", neededDate: "2026-12-30",
+    },
+    {
+      id: "l2", itemId: "i2", uomId: "dus", qty: "5", qtyReceived: "0", qtyBilled: "0",
+      unitPrice: "50000.00", discountPercent: "5", taxCodeId: "",
+      sourceLineId: "", warehouseId: "wh-2", description: "Desc 2", notes: "Note 2", neededDate: "2026-12-31",
+    },
+  ];
+  assert.equal(isPOLineLockedForPrice(docLines[0]), true);
+  assert.equal(isPOLineLockedForPrice(docLines[1]), false);
+
+  // PO-05 + PO-12 + PO-06: ubah baris 2 tanpa menimpa baris 1, tetap kirim description/notes/warehouseId/neededDate.
+  const rev2 = buildRevisePOLinesPayload(docLines, "l2", { qty: "7", unitPrice: "55000.00", description: "Desc 2 baru" });
+  assert.equal(rev2[0].qty, "10");
+  assert.equal(rev2[0].unitPrice, "10000.00");
+  assert.equal(rev2[0].warehouseId, "wh-1");
+  assert.equal(rev2[0].description, "Desc 1");
+  assert.equal(rev2[0].notes, "Note 1");
+  assert.equal(rev2[0].neededDate, "2026-12-30");
+  assert.equal(rev2[1].qty, "7");
+  assert.equal(rev2[1].unitPrice, "55000.00");
+  assert.equal(rev2[1].description, "Desc 2 baru");
+  assert.equal(rev2[1].notes, "Note 2");
+  assert.equal(rev2[1].warehouseId, "wh-2");
+
+  // PO-06: harga pada baris yang sudah diterima tetap terkunci.
+  const rev1 = buildRevisePOLinesPayload(docLines, "l1", { qty: "12", unitPrice: "99999.00" });
+  assert.equal(rev1[0].qty, "12");
+  assert.equal(rev1[0].unitPrice, "10000.00");
+
+  // Tarif pajak bertanggal efektif.
+  const rates = [
+    { ratePercent: "10", effectiveFrom: "2020-01-01", effectiveTo: "2022-03-31" },
+    { ratePercent: "11", effectiveFrom: "2022-04-01", effectiveTo: null },
+  ];
+  assert.equal(effectiveTaxRate(rates, "2021-05-01"), "10");
+  assert.equal(effectiveTaxRate(rates, "2026-12-27"), "11");
+  assert.equal(effectiveTaxRate([], "2026-12-27"), "0");
+
+  // Terbilang berbasis BigInt (tanpa float).
+  assert.equal(formatTerbilangIdr("0.00"), "Nol rupiah");
+  assert.equal(formatTerbilangIdr("150000.00"), "Seratus lima puluh ribu rupiah");
+  assert.equal(formatTerbilangIdr("1250000.50"), "Satu juta dua ratus lima puluh ribu rupiah lima puluh sen");
+});

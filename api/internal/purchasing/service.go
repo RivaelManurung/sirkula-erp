@@ -361,6 +361,7 @@ type approvalRule struct {
 	MinAmount decimal.Decimal
 	RoleID    string
 	Active    bool
+	Level     int
 }
 
 func findApprovalRuleTx(ctx context.Context, tx pgx.Tx, docType, branchID string, amount decimal.Decimal) (*approvalRule, error) {
@@ -417,30 +418,79 @@ func scanApproval(row pgx.Row) (*approvalInfo, error) {
 	return &a, nil
 }
 
-func createApprovalRequestTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, docType, docID, docNumber, branchID, onApproveStatus string, amount decimal.Decimal, rule *approvalRule) (*approvalInfo, error) {
-	if rule == nil {
-		var err error
-		rule, err = findApprovalRuleTx(ctx, tx, docType, branchID, amount)
-		if err != nil {
-			return nil, err
-		}
+func findApprovalRulesTx(ctx context.Context, tx pgx.Tx, docType, branchID string, amount decimal.Decimal) ([]approvalRule, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id, doc_type, branch_id, COALESCE(threshold_value, min_amount)::text, role_id, active, COALESCE(level, 1)
+		FROM approval_rule
+		WHERE doc_type = $1 AND active = true
+		  AND (branch_id IS NULL OR branch_id = $2)
+		  AND (trigger_kind = 'manual' OR COALESCE(threshold_value, min_amount) <= $3::numeric)
+		ORDER BY COALESCE(level, 1) ASC, (branch_id IS NOT NULL) DESC, COALESCE(threshold_value, min_amount) DESC, id ASC
+	`, docType, branchID, shared.FormatMoney(amount))
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca aturan persetujuan.", err)
 	}
-	if rule == nil {
+	defer rows.Close()
+	seenLevel := map[int]bool{}
+	var out []approvalRule
+	for rows.Next() {
+		var r approvalRule
+		var minAmt string
+		var level int
+		if err := rows.Scan(&r.ID, &r.DocType, &r.BranchID, &minAmt, &r.RoleID, &r.Active, &level); err != nil {
+			return nil, shared.Internal("Gagal memindai aturan persetujuan.", err)
+		}
+		if seenLevel[level] {
+			continue
+		}
+		seenLevel[level] = true
+		r.MinAmount, _ = decimal.NewFromString(minAmt)
+		r.Level = level
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func createApprovalRequestTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, docType, docID, docNumber, branchID, onApproveStatus string, amount decimal.Decimal, rule *approvalRule) (*approvalInfo, error) {
+	rules, err := findApprovalRulesTx(ctx, tx, docType, branchID, amount)
+	if err != nil {
+		return nil, err
+	}
+	if len(rules) == 0 && rule != nil {
+		rCopy := *rule
+		if rCopy.Level <= 0 {
+			rCopy.Level = 1
+		}
+		rules = []approvalRule{rCopy}
+	}
+	if len(rules) == 0 {
 		return nil, nil
 	}
+	first := rules[0]
 	snap, _ := json.Marshal(map[string]any{
-		"ruleId": rule.ID, "docType": rule.DocType, "branchId": rule.BranchID,
-		"minAmount": shared.FormatMoney(rule.MinAmount), "roleId": rule.RoleID,
+		"ruleId": first.ID, "docType": first.DocType, "branchId": first.BranchID,
+		"minAmount": shared.FormatMoney(first.MinAmount), "roleId": first.RoleID,
+		"levels": len(rules),
 	})
 	id := shared.NewID("apr")
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO approval_request (id, doc_type, doc_id, doc_number, branch_id, amount, rule_id, required_role_id, on_approve_status, status, requested_by, snapshot)
-		VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, 'menunggu', $10, $11::jsonb)
-	`, id, docType, docID, strPtr(docNumber), branchID, shared.FormatMoney(amount), rule.ID, rule.RoleID, onApproveStatus, actor.ID, string(snap)); err != nil {
+		INSERT INTO approval_request (id, doc_type, doc_id, doc_number, branch_id, amount, rule_id, required_role_id, on_approve_status, status, requested_by, snapshot, current_level)
+		VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, 'menunggu', $10, $11::jsonb, $12)
+	`, id, docType, docID, strPtr(docNumber), branchID, shared.FormatMoney(amount), first.ID, first.RoleID, onApproveStatus, actor.ID, string(snap), first.Level); err != nil {
 		if isUniqueViolation(err) {
 			return nil, shared.Conflict("Dokumen masih memiliki permintaan persetujuan yang menunggu.")
 		}
 		return nil, shared.Internal("Gagal membuat permintaan persetujuan.", err)
+	}
+	if len(rules) > 1 {
+		for _, r := range rules {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO approval_step (id, request_id, level, rule_id, role_id, status)
+				VALUES ($1, $2, $3, $4, $5, 'menunggu')
+			`, shared.NewID("aps"), id, r.Level, r.ID, r.RoleID); err != nil {
+				return nil, shared.Internal("Gagal membuat tahap persetujuan berjenjang.", err)
+			}
+		}
 	}
 	return scanApproval(tx.QueryRow(ctx, `SELECT `+approvalCols+` FROM approval_request r LEFT JOIN role ro ON ro.id = r.required_role_id WHERE r.id = $1`, id))
 }

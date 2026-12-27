@@ -25,18 +25,22 @@ type printLine struct {
 }
 
 type printDoc struct {
-	DocType     string
-	Title       string
-	Number      string
-	DocDate     string
-	PostingDate string
-	Party       string
-	Branch      string
-	Status      string
-	Notes       string
-	Lines       []printLine
-	Totals      [][2]string
-	SignLabel   string
+	DocType      string
+	Title        string
+	Number       string
+	DocDate      string
+	PostingDate  string
+	Party        string
+	PartyAddress string
+	PaymentTerm  string
+	Warehouse    string
+	TermsText    string
+	Branch       string
+	Status       string
+	Notes        string
+	Lines        []printLine
+	Totals       [][2]string
+	SignLabel    string
 }
 
 // PrintPurchaseOrder renders a purchase order as printable HTML (DOC-02, DOC-10).
@@ -50,10 +54,28 @@ func (s *Service) PrintPurchaseOrder(ctx context.Context, actor *auth.Actor, id 
 	}
 	lines := []printLine{}
 	for i, l := range po.Lines {
-		lines = append(lines, printLine{No: i + 1, Description: strings.TrimSpace(l.ItemName + " " + deref(l.Description)), Qty: l.Qty, Unit: l.UOMName, Price: l.UnitPrice, Total: l.LineTotal})
+		desc := strings.TrimSpace(l.ItemName)
+		if d := strings.TrimSpace(deref(l.Description)); d != "" && !strings.EqualFold(d, desc) {
+			if desc == "" {
+				desc = d
+			} else {
+				desc = desc + " - " + d
+			}
+		}
+		lines = append(lines, printLine{No: i + 1, Description: desc, Qty: l.Qty, Unit: l.UOMName, Price: l.UnitPrice, Total: l.LineTotal})
 	}
-	d := printDoc{Title: "PESANAN PEMBELIAN", Number: deref(po.Number), DocDate: po.DocDate, PostingDate: po.PostingDate, Party: po.VendorName,
-		Status: po.Status, Notes: deref(po.Notes), Lines: lines, SignLabel: "Disetujui oleh",
+	var vendorAddr, payTermName string
+	_ = s.pool.QueryRow(ctx, `
+		SELECT COALESCE(address, '') || CASE WHEN COALESCE(city, '') <> '' THEN ', ' || city ELSE '' END
+		FROM party_address WHERE party_id = $1
+		ORDER BY is_default DESC, (address_type = 'billing') DESC, created_at ASC LIMIT 1
+	`, po.VendorID).Scan(&vendorAddr)
+	if po.PaymentTermID != nil && *po.PaymentTermID != "" {
+		_ = s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM payment_term WHERE id = $1`, *po.PaymentTermID).Scan(&payTermName)
+	}
+	d := printDoc{Title: "PESANAN PEMBELIAN", Number: deref(po.Number), DocDate: po.DocDate, PostingDate: po.PostingDate,
+		Party: po.VendorName, PartyAddress: vendorAddr, PaymentTerm: payTermName, Warehouse: po.WarehouseName,
+		TermsText: deref(po.TermsText), Status: po.Status, Notes: deref(po.Notes), Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: [][2]string{{"Subtotal", po.Subtotal}, {"Diskon", po.DiscountTotal}, {"Pajak", po.TaxTotal}, {"Biaya", po.ChargesTotal}, {"Total", po.GrandTotal}}}
 	_ = s.bumpPrintCount(ctx, "purchase_order", id)
 	d.DocType = "purchase_order"
@@ -221,7 +243,17 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	tpl := printtpl.Load(ctx, s.pool, d.DocType)
 	b.WriteString(tpl.Header())
 	b.WriteString(`<table class="meta"><tr><td>Tanggal dokumen</td><td>` + html.EscapeString(d.DocDate) + `</td><td>Tanggal posting</td><td>` + html.EscapeString(d.PostingDate) + `</td></tr>`)
-	b.WriteString(`<tr><td>Pihak</td><td>` + html.EscapeString(d.Party) + `</td><td colspan="2"></td></tr></table>`)
+	b.WriteString(`<tr><td>Pihak</td><td>` + html.EscapeString(d.Party) + `</td>`)
+	if d.Warehouse != "" {
+		b.WriteString(`<td>Gudang tujuan</td><td>` + html.EscapeString(d.Warehouse) + `</td>`)
+	} else {
+		b.WriteString(`<td colspan="2"></td>`)
+	}
+	b.WriteString(`</tr>`)
+	if d.PartyAddress != "" || d.PaymentTerm != "" {
+		b.WriteString(`<tr><td>Alamat</td><td>` + html.EscapeString(orDash(d.PartyAddress)) + `</td><td>Termin bayar</td><td>` + html.EscapeString(orDash(d.PaymentTerm)) + `</td></tr>`)
+	}
+	b.WriteString(`</table>`)
 	tplLines := make([]printtpl.Line, len(d.Lines))
 	for i, l := range d.Lines {
 		tplLines[i] = printtpl.Line(l)
@@ -249,6 +281,9 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	}
 	if d.Notes != "" {
 		b.WriteString(`<div class="note">Catatan: ` + html.EscapeString(d.Notes) + `</div>`)
+	}
+	if d.TermsText != "" {
+		b.WriteString(`<div class="note">Syarat &amp; Ketentuan: ` + html.EscapeString(d.TermsText) + `</div>`)
 	}
 	b.WriteString(tpl.Footer())
 	b.WriteString(`<div class="sign"><div>Dibuat oleh</div><div>` + html.EscapeString(d.SignLabel) + `</div></div>`)

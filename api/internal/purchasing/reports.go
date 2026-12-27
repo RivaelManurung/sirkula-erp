@@ -133,7 +133,7 @@ func (s *Service) PurchasingReport(ctx context.Context, actor *auth.Actor, from,
 		return nil, err
 	}
 	if from == "" {
-		from = time.Now().UTC().Format("2006-01-01")
+		from = time.Now().UTC().Format("2006-01") + "-01"
 	}
 	if to == "" {
 		to = time.Now().UTC().Format("2006-01-02")

@@ -22,7 +22,7 @@ export type Opts = {
   warehouses: (Option & { branchId?: string })[];
   banks: (Option & { branchId: string; accountId: string })[];
   uoms: (Option & { isIntegerOnly?: boolean })[];
-  taxCodes: Option[];
+  taxCodes: (Option & { priceInclusive?: boolean; rates?: { ratePercent: string; effectiveFrom: string; effectiveTo?: string | null }[] })[];
   terms: Option[];
   termsTemplates: Option[];
   withholding: Option[];
@@ -107,7 +107,7 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     list<{ id: string; name: string; branchId?: string; active?: boolean; type?: string }>("/warehouses?active=true").catch(() => []),
     scoped<{ id: string; name: string; branchId: string; active?: boolean; accountId: string }>("/bank-accounts", allow("invoices_payments:view", "accounting:view")),
     list<{ id: string; name: string; isIntegerOnly?: boolean }>("/uoms").catch(() => []),
-    list<{ id: string; code: string; name: string }>("/tax-codes").catch(() => []),
+    list<{ id: string; code: string; name: string; priceInclusive?: boolean; rates?: { ratePercent: string; effectiveFrom: string; effectiveTo?: string | null }[] }>("/tax-codes").catch(() => []),
     list<{ id: string; name: string }>("/payment-terms").catch(() => []),
     scoped<{ id: string; code: string; name: string; active?: boolean }>("/terms-templates", allow("documents:view")),
     scoped<{ id: string; code: string; name: string }>("/withholding-types", allow("tax:view", "accounting:view", "invoices_payments:view")),
@@ -127,7 +127,7 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     warehouses: warehouses.filter((w) => w.active !== false && w.type !== "transit").map((w) => ({ value: w.id, label: w.name, branchId: w.branchId })),
     banks: banks.filter((b) => b.active !== false).map((b) => ({ value: b.id, label: b.name, branchId: b.branchId, accountId: b.accountId })),
     uoms: uoms.map((u) => ({ value: u.id, label: u.name, isIntegerOnly: u.isIntegerOnly })),
-    taxCodes: taxCodes.map((t) => ({ value: t.id, label: `${t.code} - ${t.name}` })),
+    taxCodes: taxCodes.map((t) => ({ value: t.id, label: `${t.code} - ${t.name}`, priceInclusive: t.priceInclusive, rates: t.rates })),
     terms: terms.map((t) => ({ value: t.id, label: t.name })),
     termsTemplates: termsTemplates.filter((t) => t.active !== false).map((t) => ({ value: t.id, label: `${t.code} - ${t.name}` })),
     withholding: withholding.map((w) => ({ value: w.id, label: `${w.code} - ${w.name}` })),
@@ -179,15 +179,24 @@ export const docConfigs: Record<string, DocConfig> = {
   "purchase-orders": {
     slug: "purchase-orders", route: "orders", title: "Pesanan Pembelian", listPath: "/purchasing/orders", apiBase: "/purchase-orders", print: "purchase-orders",
     header: (o) => [branchField(o), docDateField(), postingDateField(),
+      { name: "neededDate", label: "Tanggal dibutuhkan", kind: "date" },
       { name: "vendorId", label: "Pemasok", kind: "select", options: o.vendors, required: true }, { name: "warehouseId", label: "Gudang", kind: "select", options: o.warehouses, required: true },
       { name: "paymentTermId", label: "Termin pembayaran", kind: "select", options: o.terms }, { name: "purchaseRequestId", label: "Dari permintaan pembelian", kind: "select", options: o.prs },
       { name: "termsTemplateId", label: "Template syarat & ketentuan", kind: "select", options: o.termsTemplates }, { name: "notes", label: "Catatan", kind: "textarea" }],
-    columns: [itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "discountPercent", label: "Diskon %", kind: "qty", width: "90px" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes }],
-    keep: ["id", "itemId", "sourceLineId", "warehouseId", "description", "notes"],
+    columns: [itemCol, uomCol, { key: "qty", label: "Jumlah", kind: "qty" }, { key: "unitPrice", label: "Harga satuan", kind: "price" }, { key: "discountPercent", label: "Diskon %", kind: "qty", width: "90px" }, { key: "taxCodeId", label: "Pajak", kind: "select", options: (o) => o.taxCodes },
+      { key: "neededDate", label: "Dibutuhkan", kind: "date", width: "140px" },
+      { key: "warehouseId", label: "Gudang", kind: "select", width: "160px", options: (o, h) => o.warehouses.filter((w) => !h.branchId || w.branchId === h.branchId) },
+      { key: "description", label: "Deskripsi", kind: "text", width: "180px" },
+      { key: "notes", label: "Catatan", kind: "text", width: "180px" }],
+    keep: ["id", "itemId", "sourceLineId"],
     lineToApi: (r) => {
       // Barang diganti: keterangan dan asal permintaan baris lama tidak berlaku lagi.
       const { itemId, ...kept } = parseJson<Record<string, string>>(r._keep, {});
-      return { ...(itemId === r.itemId ? kept : {}), itemId: r.itemId, uomId: r.uomId, qty: r.qty, unitPrice: r.unitPrice, discountPercent: r.discountPercent || "0", taxCodeId: r.taxCodeId || "" };
+      return {
+        ...(itemId === r.itemId ? kept : {}),
+        itemId: r.itemId, uomId: r.uomId, qty: r.qty, unitPrice: r.unitPrice, discountPercent: r.discountPercent || "0", taxCodeId: r.taxCodeId || "",
+        neededDate: r.neededDate || "", warehouseId: r.warehouseId || "", description: r.description || "", notes: r.notes || "",
+      };
     },
     chargeColumns: chargeCols,
     chargeToApi,

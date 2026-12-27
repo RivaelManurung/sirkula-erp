@@ -943,10 +943,13 @@ func (s *Service) AwardRFQ(ctx context.Context, actor *auth.Actor, rfqID string,
 
 	// Load RFQ lines joined with quote lines
 	rows, err := tx.Query(ctx, `
-		SELECT l.id, l.line_no, l.item_id, i.name, l.warehouse_id, l.uom_id, l.qty::text,
-		       COALESCE(ql.unit_price, 0)::text, l.notes
+		SELECT l.id, l.line_no, l.item_id, i.name, i.base_uom_id, l.warehouse_id, l.uom_id, l.qty::text,
+		       COALESCE(ql.unit_price, 0)::text, l.notes,
+		       CASE WHEN l.uom_id = i.base_uom_id THEN 1.000000000
+		            ELSE COALESCE(iu.conversion_factor, 0) END::text
 		FROM rfq_line l
 		JOIN item i ON i.id = l.item_id
+		LEFT JOIN item_uom iu ON iu.item_id = l.item_id AND iu.uom_id = l.uom_id
 		LEFT JOIN rfq_quote_line ql ON ql.rfq_line_id = l.id AND ql.quote_id = $2
 		WHERE l.rfq_id = $1
 		ORDER BY l.line_no ASC
@@ -955,42 +958,54 @@ func (s *Service) AwardRFQ(ctx context.Context, actor *auth.Actor, rfqID string,
 		return nil, shared.Internal("Gagal membaca baris RFQ untuk PO.", err)
 	}
 	type poLineData struct {
-		lineNo      int
-		itemID      string
-		description string
-		warehouseID *string
-		uomID       string
-		qty         decimal.Decimal
-		unitPrice   decimal.Decimal
-		lineTotal   decimal.Decimal
-		notes       *string
+		lineNo           int
+		itemID           string
+		description      string
+		warehouseID      *string
+		uomID            string
+		conversionFactor decimal.Decimal
+		qty              decimal.Decimal
+		unitPrice        decimal.Decimal
+		lineTotal        decimal.Decimal
+		notes            *string
 	}
 	poLines := []poLineData{}
 	subtotal := decimal.Zero
 	for rows.Next() {
 		var (
-			lid, itemID, itemName, uomID, qtyStr, priceStr string
-			lineNo                                         int
-			whID, notes                                    *string
+			lid, itemID, itemName, baseUOMID, uomID, qtyStr, priceStr, factorStr string
+			lineNo                                                               int
+			whID, notes                                                          *string
 		)
-		if err := rows.Scan(&lid, &lineNo, &itemID, &itemName, &whID, &uomID, &qtyStr, &priceStr, &notes); err != nil {
+		if err := rows.Scan(&lid, &lineNo, &itemID, &itemName, &baseUOMID, &whID, &uomID, &qtyStr, &priceStr, &notes, &factorStr); err != nil {
 			rows.Close()
 			return nil, shared.Internal("Gagal memindai baris RFQ.", err)
+		}
+		if uomID == "" {
+			uomID = baseUOMID
+		}
+		factor, _ := decimal.NewFromString(factorStr)
+		if uomID == baseUOMID {
+			factor = decimal.NewFromInt(1)
+		} else if !factor.IsPositive() {
+			rows.Close()
+			return nil, shared.BadRequest("Satuan pada baris RFQ tidak terdaftar untuk barang ini.")
 		}
 		qty, _ := decimal.NewFromString(qtyStr)
 		price, _ := decimal.NewFromString(priceStr)
 		lt := shared.RoundMoney(qty.Mul(price))
 		subtotal = subtotal.Add(lt)
 		poLines = append(poLines, poLineData{
-			lineNo:      lineNo,
-			itemID:      itemID,
-			description: itemName,
-			warehouseID: whID,
-			uomID:       uomID,
-			qty:         qty,
-			unitPrice:   price,
-			lineTotal:   lt,
-			notes:       notes,
+			lineNo:           lineNo,
+			itemID:           itemID,
+			description:      itemName,
+			warehouseID:      whID,
+			uomID:            uomID,
+			conversionFactor: factor,
+			qty:              qty,
+			unitPrice:        price,
+			lineTotal:        lt,
+			notes:            notes,
 		})
 	}
 	rows.Close()
@@ -1028,11 +1043,11 @@ func (s *Service) AwardRFQ(ctx context.Context, actor *auth.Actor, rfqID string,
 				qty, unit_price, discount_percent, line_subtotal, line_discount,
 				line_net, line_total, warehouse_id, notes
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, 1.000000000,
-				$7::numeric, $8::numeric, 0.0000, $9::numeric, 0.00,
-				$9::numeric, $9::numeric, $10, $11
+				$1, $2, $3, $4, $5, $6, $7::numeric,
+				$8::numeric, $9::numeric, 0.0000, $10::numeric, 0.00,
+				$10::numeric, $10::numeric, $11, $12
 			)
-		`, shared.NewID("pol"), poID, l.lineNo, l.itemID, l.description, l.uomID,
+		`, shared.NewID("pol"), poID, l.lineNo, l.itemID, l.description, l.uomID, shared.FormatFactor(l.conversionFactor),
 			shared.FormatQty(l.qty), l.unitPrice.StringFixed(6), shared.FormatMoney(l.lineTotal),
 			lwh, l.notes)
 		if err != nil {

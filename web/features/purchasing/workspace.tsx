@@ -16,8 +16,8 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
-import { formatDecimal, groupTyping, hasFractionalQuantity, parseIdrAmount, parseIdrQty, sumDecimals, calculateLineAmounts } from "@/lib/decimal";
-import { billRow, billRows, chainTypeToHref, docSlugToChainType, isZeroDecimalString, lineQty, receiveRows, keptFields, parseJson, remainingQtyString } from "@/lib/purchasing";
+import { formatDecimal, groupTyping, hasFractionalQuantity, parseIdrAmount, parseIdrQty, sumDecimals, calculateDocumentTotals, calculateLineAmounts } from "@/lib/decimal";
+import { billRow, billRows, buildRevisePOLinesPayload, chainTypeToHref, docSlugToChainType, effectiveTaxRate, formatTerbilangIdr, isPOLineLockedForPrice, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
 import "@/components/document-page.css";
@@ -98,6 +98,9 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const [action, setAction] = useState<DocAction>();
   const [inspectOpen, setInspectOpen] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
+  const [vendorConfirmOpen, setVendorConfirmOpen] = useState(false);
+  const [approvalView, setApprovalView] = useState<{ id: string; canDecide: boolean; status: string }>();
+  const [approvalDecision, setApprovalDecision] = useState<"setujui" | "kembalikan" | "tolak">();
   const [chain, setChain] = useState<Row[]>([]);
   const readyRef = useRef(false);
   const creating = !id;
@@ -204,7 +207,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         if (!l.itemId || isZeroDecimalString(remaining) || remaining.startsWith("-")) return [];
         return [{
           itemId: String(l.itemId), uomId: String(l.uomId ?? ""), qty: remaining, unitPrice: "", discountPercent: "", taxCodeId: "",
-          _keep: keptFields({ ...l, sourceLineId: l.id, id: "" }, ["itemId", "sourceLineId", "description", "notes"]),
+          neededDate: String(data.neededDate ?? ""), warehouseId: "", description: String(l.description ?? ""), notes: String(l.notes ?? ""),
+          _keep: keptFields({ ...l, sourceLineId: l.id, id: "" }, ["itemId", "sourceLineId"]),
         }];
       });
       if (lines.length) { setRows(lines); setHeader((current) => ({ ...current, branchId: String(data.branchId ?? current.branchId) })); }
@@ -222,6 +226,23 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     }
 
   }, [id, cfg.slug, doc?.status, doc?.version]);
+
+  // PO-17: muat status izin putusan persetujuan langsung di detail PO.
+  const approvalId = (doc?.approval as Row | undefined)?.id ? String((doc?.approval as Row).id) : "";
+  useEffect(() => {
+    if (cfg.slug !== "purchase-orders" || doc?.status !== "pending_approval" || !approvalId) {
+      setApprovalView(undefined);
+      return;
+    }
+    let live = true;
+    api<{ data?: { id: string; canDecide?: boolean; status?: string } }>(`/approvals/${encodeURIComponent(approvalId)}`)
+      .then((res) => {
+        if (!live || !res.data) return;
+        setApprovalView({ id: res.data.id, canDecide: !!res.data.canDecide, status: String(res.data.status ?? "menunggu") });
+      })
+      .catch(() => { if (live) setApprovalView(undefined); });
+    return () => { live = false; };
+  }, [cfg.slug, doc?.status, approvalId, doc?.version]);
 
   useEffect(() => {
     if (!creating || !opts || readyRef.current) return;
@@ -426,9 +447,31 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     if (c.kind === "item") return <Select value={row[c.key] ?? ""} onChange={(e) => {
       const v = e.target.value;
       const item = opts!.itemById[v];
+      const uom = row.uomId || item?.baseUomId || "";
       setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, [c.key]: v, uomId: r.uomId || item?.baseUomId || "" } : r)));
       if (cfg.slug === "purchase-orders" && header.vendorId && v && !row.unitPrice) {
-        api<{ data?: { unitPrice?: string; price?: string } }>(`/purchase-orders/last-price?vendorId=${encodeURIComponent(header.vendorId)}&itemId=${encodeURIComponent(v)}`)
+        api<{ data?: { unitPrice?: string; price?: string; source?: string; converted?: boolean } }>(poLastPriceUrl(header.vendorId, v, uom))
+          .then((res) => {
+            const p = res.data?.unitPrice ?? res.data?.price;
+            if (p && !isZeroDecimalString(p)) {
+              setRows((prev) => prev.map((r, i) => (i === idx && !r.unitPrice ? { ...r, unitPrice: String(p) } : r)));
+              if (res.data?.source === "vendor_price_list") {
+                setNotice(res.data.converted ? "Harga baris diisi dari daftar harga pemasok (dikonversi satuan)." : "Harga baris diisi dari daftar harga pemasok.");
+              } else if (res.data?.converted) {
+                setNotice("Harga baris diisi dari pembelian terakhir (dikonversi satuan).");
+              }
+            }
+          }).catch(() => undefined);
+      }
+    }}>
+      <option value="">—</option>
+      {opts!.items.map((it) => <option key={it.id} value={it.id}>{it.code} - {it.name}</option>)}
+    </Select>;
+    if (c.kind === "uom") return <Select value={row[c.key] ?? ""} onChange={(e) => {
+      const uom = e.target.value;
+      updateRow(idx, c.key, uom);
+      if (cfg.slug === "purchase-orders" && header.vendorId && row.itemId && uom && !row.unitPrice) {
+        api<{ data?: { unitPrice?: string; price?: string; source?: string; converted?: boolean } }>(poLastPriceUrl(header.vendorId, row.itemId, uom))
           .then((res) => {
             const p = res.data?.unitPrice ?? res.data?.price;
             if (p && !isZeroDecimalString(p)) {
@@ -437,10 +480,6 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
           }).catch(() => undefined);
       }
     }}>
-      <option value="">—</option>
-      {opts!.items.map((it) => <option key={it.id} value={it.id}>{it.code} - {it.name}</option>)}
-    </Select>;
-    if (c.kind === "uom") return <Select value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)}>
       <option value="">—</option>
       {opts!.uoms.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
     </Select>;
@@ -497,6 +536,10 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         !creating && doc && !editing && status === "draft" && canCreate && <button className="button" onClick={startEdit}>Ubah</button>,
         !creating && doc && !editing && (status === "draft") && canCreate && <button className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>,
         !creating && doc && !editing && status !== "cancelled" && (status !== "draft" || ["purchase-orders", "purchase-requests"].includes(cfg.slug)) && canCancel && <button className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>,
+        !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="approve" className="button primary" onClick={() => setApprovalDecision("setujui")}>Setujui</button>,
+        !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="return" className="button" onClick={() => setApprovalDecision("kembalikan")}>Kembalikan</button>,
+        !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="reject" className="button" onClick={() => setApprovalDecision("tolak")}>Tolak</button>,
+        !creating && doc && !editing && cfg.slug === "purchase-orders" && status !== "cancelled" && canCreate && <button key="vendor-confirm" className="button" onClick={() => setVendorConfirmOpen(true)}>Konfirmasi pemasok</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && (canCreate || canPost) && <button className="button" onClick={() => setReviseOpen(true)}>Revisi baris</button>,
         !creating && doc && !editing && cfg.slug === "goods-receipts" && status === "posted" && canPost && docLines.some((l) => l.inspectionStatus === "menunggu") && <button className="button primary" onClick={() => setInspectOpen(true)}>Inspeksi</button>,
         !creating && doc && !editing && extraActions.map((a) => <button key={a.key} className="button" onClick={() => setAction(a)}>{a.key === "copy" ? "Duplikat" : a.label}</button>)
@@ -532,6 +575,21 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
               amounts={cfg.columns.some((column) => column.key === "unitPrice") ? rows.map((row) => calculateLineAmounts({
                 qty: row.qty ?? "0", price: row.unitPrice ?? "0", discountPercent: row.discountPercent,
               }).net) : undefined} />
+            {cfg.slug === "purchase-orders" && (() => {
+              const totals = calculateDocumentTotals(rows.map((row) => {
+                const line = calculateLineAmounts({ qty: row.qty ?? "0", price: row.unitPrice ?? "0", discountPercent: row.discountPercent });
+                const tax = opts.taxCodes.find((t) => t.value === row.taxCodeId);
+                return { ...line, taxRate: effectiveTaxRate(tax?.rates, header.docDate ?? today()), taxInclusive: tax?.priceInclusive };
+              }));
+              const terbilang = formatTerbilangIdr(totals.total);
+              return <div className="inline-actions line-summary" style={{ flexWrap: "wrap", marginTop: 4 }}>
+                <span>Subtotal <strong>{formatDecimal(totals.subtotal)}</strong></span>
+                {!isZeroDecimalString(totals.discount) && <span>Diskon <strong>{formatDecimal(totals.discount)}</strong></span>}
+                <span>Pajak (est.) <strong>{formatDecimal(totals.tax)}</strong></span>
+                <span>Total akhir (est.) <strong>{formatDecimal(totals.total)}</strong></span>
+                {terbilang && <span className="muted" style={{ flexBasis: "100%" }}>Terbilang: {terbilang}</span>}
+              </div>;
+            })()}
             {lineActions.dialogs((index) => cfg.columns.map((column) => ({ label: column.label, input: cellEditor(column, rows[index], index) })))}
           </div>}
           {cfg.chargeColumns && <div style={{ marginTop: 16 }}>
@@ -585,22 +643,32 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             {Boolean(doc.unallocatedAmount) && <div><dt>Belum dialokasikan</dt><dd className="numeric">{formatDecimal(String(doc.unallocatedAmount))}</dd></div>}
             {doc.dispatchStatus !== undefined && <div><dt>Status pengiriman</dt><dd>{statusLabel[String(doc.dispatchStatus)] ?? String(doc.dispatchStatus)}</dd></div>}
             {approval && approval.requiredRole ? <div><dt>Persetujuan</dt><dd>{statusLabel[String(approval.status)] ?? String(approval.status)} — peran {String(approval.requiredRole)}</dd></div> : null}
-            {Boolean(doc.termsSnapshot || doc.termsContent) && <div className="wide"><dt>Syarat & ketentuan (snapshot)</dt><dd style={{ whiteSpace: "pre-wrap" }}>{String(doc.termsSnapshot ?? doc.termsContent)}</dd></div>}
+            {Boolean(doc.vendorConfirmationNo) && <div><dt>No. konfirmasi pemasok</dt><dd>{String(doc.vendorConfirmationNo)}</dd></div>}
+            {Boolean(doc.vendorConfirmationDate) && <div><dt>Tgl. konfirmasi pemasok</dt><dd>{showDate(String(doc.vendorConfirmationDate))}</dd></div>}
+            {Boolean(doc.termsText || doc.termsSnapshot || doc.termsContent) && <div className="wide"><dt>Syarat &amp; ketentuan</dt><dd style={{ whiteSpace: "pre-wrap" }}>{String(doc.termsText ?? doc.termsSnapshot ?? doc.termsContent)}</dd></div>}
           </dl></DetailSection>
           {showLines && docLines.length > 0 && <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="data-table">
               <thead><tr>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}
                 {cfg.slug === "goods-receipts" && <th>Inspeksi</th>}
+                {cfg.slug === "purchase-orders" && <><th>Diterima</th><th>Ditagih</th><th>Diretur</th></>}
                 {(cfg.slug === "purchase-orders" || cfg.slug === "vendor-bills") && <><th>DPP</th><th>Pajak</th></>}
+                {cfg.slug === "purchase-orders" && <th>Total</th>}
               </tr></thead>
               <tbody>
                 {docLines.map((l, i) => <tr key={String(l.id ?? i)}>
                   {cfg.columns.map((c) => <td key={c.key}>{cellDisplay(c, l)}</td>)}
                   {cfg.slug === "goods-receipts" && <td>{statusLabel[String(l.inspectionStatus ?? "")] ?? String(l.inspectionStatus ?? "—")}</td>}
+                  {cfg.slug === "purchase-orders" && <>
+                    <td className="numeric">{l.qtyReceived !== undefined ? formatDecimal(String(l.qtyReceived)) : "—"}</td>
+                    <td className="numeric">{l.qtyBilled !== undefined ? formatDecimal(String(l.qtyBilled)) : "—"}</td>
+                    <td className="numeric">{l.qtyReturned !== undefined ? formatDecimal(String(l.qtyReturned)) : "—"}</td>
+                  </>}
                   {(cfg.slug === "purchase-orders" || cfg.slug === "vendor-bills") && <>
                     <td className="numeric">{l.taxBase !== undefined ? formatDecimal(String(l.taxBase)) : "—"}</td>
                     <td className="numeric">{l.taxAmount !== undefined ? formatDecimal(String(l.taxAmount)) : "—"}</td>
                   </>}
+                  {cfg.slug === "purchase-orders" && <td className="numeric">{l.lineTotal !== undefined ? formatDecimal(String(l.lineTotal)) : "—"}</td>}
                 </tr>)}
               </tbody>
             </table>
@@ -658,32 +726,49 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         setInspectOpen(false);
         setNotice("Hasil inspeksi tersimpan.");
       }} />}
-    {reviseOpen && doc && <DocumentForm title="Revisi baris PO" description="Qty tidak boleh di bawah yang sudah diterima atau ditagih. Jika melewati ambang, persetujuan diulang." submitLabel="Simpan revisi"
-      fields={[
-        { name: "lineId", label: "Baris PO", kind: "select", required: true, value: String(docLines[0]?.id ?? ""), options: docLines.map((l, i) => ({ value: String(l.id), label: `${i + 1}. ${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})` })) },
-        { name: "qty", label: "Qty baru", kind: "decimal", required: true, value: String(docLines[0]?.qty ?? "") },
-        { name: "unitPrice", label: "Harga satuan baru", kind: "decimal", required: true, value: String(docLines[0]?.unitPrice ?? "") },
-        reasonField(true),
-      ]}
+    {reviseOpen && doc && <RevisePOLinesDialog doc={doc} lines={docLines} warehouses={opts.warehouses.filter((w) => !doc.branchId || w.branchId === String(doc.branchId))}
       onClose={() => setReviseOpen(false)}
+      onSaved={(updated) => {
+        setDoc(updated);
+        setReviseOpen(false);
+        setNotice(updated.status === "pending_approval" ? "Revisi diajukan untuk persetujuan ulang." : "Revisi baris PO tersimpan.");
+      }} />}
+    {approvalDecision && approvalView && doc && <DocumentForm
+      title={approvalDecision === "setujui" ? "Setujui pesanan pembelian" : approvalDecision === "kembalikan" ? "Kembalikan pesanan pembelian" : "Tolak pesanan pembelian"}
+      description="Keputusan persetujuan dicatat dalam audit."
+      submitLabel={approvalDecision === "setujui" ? "Setujui" : approvalDecision === "kembalikan" ? "Kembalikan" : "Tolak"}
+      fields={[reasonField(approvalDecision !== "setujui")]}
+      onClose={() => setApprovalDecision(undefined)}
       onSave={async (values) => {
-        const targetId = String(values.lineId ?? "");
-        const revised = docLines.map((l) => ({
-          id: String(l.id),
-          itemId: String(l.itemId),
-          uomId: String(l.uomId),
-          qty: String(l.id) === targetId ? String(values.qty) : String(l.qty),
-          unitPrice: String(l.id) === targetId ? String(values.unitPrice) : String(l.unitPrice),
-          discountPercent: String(l.discountPercent ?? "0"),
-          taxCodeId: String(l.taxCodeId ?? ""),
-        }));
-        const { data } = await api<{ data: Row }>(`/purchase-orders/${encodeURIComponent(String(doc.id))}/revise-lines`, {
+        const text = String(values.reason ?? "").trim();
+        await api(`/approvals/${encodeURIComponent(approvalView.id)}/decide`, {
           method: "POST",
-          body: JSON.stringify({ version: Number(doc.version ?? 1), reason: String(values.reason ?? ""), lines: revised }),
+          body: JSON.stringify({ decision: approvalDecision, reason: text || approvalDecision }),
+        });
+        setApprovalDecision(undefined);
+        reloadDoc(approvalDecision === "setujui" ? "Keputusan persetujuan tersimpan." : "Dokumen diperbarui sesuai keputusan persetujuan.");
+      }} />}
+    {vendorConfirmOpen && doc && <DocumentForm
+      title="Konfirmasi pemasok"
+      description="Catat nomor dan tanggal konfirmasi dari pemasok."
+      submitLabel="Simpan konfirmasi"
+      fields={[
+        { name: "vendorConfirmationNo", label: "No. konfirmasi pemasok", kind: "text", required: true, value: String(doc.vendorConfirmationNo ?? "") },
+        { name: "vendorConfirmationDate", label: "Tanggal konfirmasi", kind: "date", required: true, value: String(doc.vendorConfirmationDate ?? today()) },
+      ]}
+      onClose={() => setVendorConfirmOpen(false)}
+      onSave={async (values) => {
+        const { data } = await api<{ data: Row }>(`/purchase-orders/${encodeURIComponent(String(doc.id))}/vendor-confirmation`, {
+          method: "POST",
+          body: JSON.stringify({
+            version: Number(doc.version ?? 1),
+            vendorConfirmationNo: String(values.vendorConfirmationNo ?? "").trim(),
+            vendorConfirmationDate: String(values.vendorConfirmationDate ?? "").trim(),
+          }),
         });
         setDoc(data);
-        setReviseOpen(false);
-        setNotice("Revisi baris PO tersimpan.");
+        setVendorConfirmOpen(false);
+        setNotice("Konfirmasi pemasok tersimpan.");
       }} />}
   </>;
 }
@@ -750,4 +835,113 @@ function PaymentAllocations({ doc, opts, onDone }: { doc: Row; opts: Opts; onDon
         onDone("Alokasi dilepas.");
       }} />}
   </div>;
+}
+
+function RevisePOLinesDialog({ doc, lines, warehouses, onClose, onSaved }: {
+  doc: Row;
+  lines: Row[];
+  warehouses: { value: string; label: string }[];
+  onClose: () => void;
+  onSaved: (updated: Row) => void;
+}) {
+  const first = lines[0];
+  const [lineId, setLineId] = useState(String(first?.id ?? ""));
+  const [qty, setQty] = useState(String(first?.qty ?? ""));
+  const [unitPrice, setUnitPrice] = useState(String(first?.unitPrice ?? ""));
+  const [warehouseId, setWarehouseId] = useState(String(first?.warehouseId ?? ""));
+  const [neededDate, setNeededDate] = useState(String(first?.neededDate ?? ""));
+  const [description, setDescription] = useState(String(first?.description ?? ""));
+  const [notes, setNotes] = useState(String(first?.notes ?? ""));
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const selected = lines.find((l) => String(l.id) === lineId);
+  const priceLocked = selected ? isPOLineLockedForPrice(selected) : false;
+
+  function selectLine(nextId: string) {
+    setLineId(nextId);
+    const target = lines.find((l) => String(l.id) === nextId);
+    setQty(String(target?.qty ?? ""));
+    setUnitPrice(String(target?.unitPrice ?? ""));
+    setWarehouseId(String(target?.warehouseId ?? ""));
+    setNeededDate(String(target?.neededDate ?? ""));
+    setDescription(String(target?.description ?? ""));
+    setNotes(String(target?.notes ?? ""));
+    setError("");
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lineId || !qty.trim()) { setError("Pilih baris PO dan isi qty baru."); return; }
+    if (!priceLocked && !unitPrice.trim()) { setError("Harga satuan baru wajib diisi."); return; }
+    if (!reason.trim()) { setError("Alasan revisi wajib diisi."); return; }
+    setBusy(true); setError("");
+    try {
+      const revised = buildRevisePOLinesPayload(lines, lineId, {
+        qty: qty.trim(),
+        unitPrice: unitPrice.trim(),
+        warehouseId,
+        neededDate,
+        description,
+        notes,
+      });
+      const { data } = await api<{ data: Row }>(`/purchase-orders/${encodeURIComponent(String(doc.id))}/revise-lines`, {
+        method: "POST",
+        body: JSON.stringify({ version: Number(doc.version ?? 1), reason: reason.trim(), lines: revised }),
+      });
+      onSaved(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menyimpan revisi baris PO.");
+      setBusy(false);
+    }
+  }
+
+  return <dialog className="dialog" aria-label="Revisi baris PO" ref={(node) => { if (node && !node.open) node.showModal(); }} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
+    <form onSubmit={(e) => void submit(e)}>
+      <header className="form-header">
+        <h2>Revisi baris PO</h2>
+      </header>
+      <div className="form-fields">
+        <p className="muted wide">Qty tidak boleh di bawah yang sudah diterima atau ditagih. Jika melewati ambang, persetujuan diulang.</p>
+        {error && <div className="form-message wide" role="alert">{error}</div>}
+        <label className="form-field wide"><span>Baris PO *</span>
+          <Select value={lineId} onChange={(e) => selectLine(e.target.value)}>
+            {lines.map((l, i) => <option key={String(l.id)} value={String(l.id)}>{i + 1}. {String(l.itemName ?? "Barang")} ({formatDecimal(String(l.qty ?? "0"))})</option>)}
+          </Select>
+        </label>
+        <label className="form-field"><span>Qty baru *</span>
+          <DecimalInput value={qty} qty label="Qty baru" onChange={setQty} />
+        </label>
+        <div className="form-field"><span>Harga satuan baru{priceLocked ? "" : " *"}</span>
+          {priceLocked ? <>
+            <input value={formatDecimal(unitPrice)} disabled aria-label="Harga satuan baru" />
+            <span className="form-note">Harga terkunci karena baris sudah diterima atau ditagih.</span>
+          </> : <DecimalInput value={unitPrice} label="Harga satuan baru" onChange={setUnitPrice} />}
+        </div>
+        <label className="form-field"><span>Gudang baris</span>
+          <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+            <option value="">Ikuti gudang dokumen</option>
+            {warehouses.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}
+          </Select>
+        </label>
+        <label className="form-field"><span>Tanggal dibutuhkan</span>
+          <DateInput aria-label="Tanggal dibutuhkan" value={neededDate} onChange={(e) => setNeededDate(e.target.value)} />
+        </label>
+        <label className="form-field wide"><span>Deskripsi</span>
+          <input aria-label="Deskripsi" value={description} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+        <label className="form-field wide"><span>Catatan baris</span>
+          <input aria-label="Catatan baris" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
+        <label className="form-field wide"><span>Alasan *</span>
+          <textarea aria-label="Alasan" required rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+      </div>
+      <footer className="form-footer">
+        <button type="button" className="button outline" disabled={busy} onClick={onClose}>Batal</button>
+        <button type="submit" className="button primary" disabled={busy}>{busy ? "Memproses…" : "Simpan revisi"}</button>
+      </footer>
+    </form>
+  </dialog>;
 }
