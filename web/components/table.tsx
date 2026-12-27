@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, X, type LucideIcon } from "lucide-react";
 import { Select } from "@/components/select";
@@ -55,6 +56,7 @@ export function DataTable<T extends { id: string }>({
   selectedIds,
   onSelectionChange,
   bulkActions,
+  detailHref,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -73,6 +75,7 @@ export function DataTable<T extends { id: string }>({
   selectedIds?: string[];
   onSelectionChange?: (ids: string[]) => void;
   bulkActions?: ReactNode;
+  detailHref?: (row: T) => string | undefined;
 }) {
   const selectAllRef = useRef<HTMLInputElement>(null);
   // Klik baris: pakai tautan/tombol di sel pertama bila ada, selain itu tampilkan rincian baris ini.
@@ -149,10 +152,11 @@ export function DataTable<T extends { id: string }>({
         <h2>{rowName(opened)}</h2>
         <button type="button" className="button icon-button" aria-label="Tutup" onClick={() => setOpenedId(undefined)}><X /></button>
       </header>
-      <dl className="detail-grid">
+      <details className="detail-section" open><summary>Informasi baris</summary><dl className="detail-grid">
         {columns.filter((column) => !isAction(column)).map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{column.render(opened)}</dd></div>)}
-      </dl>
-      {columns.some(isAction) && <footer className="form-footer" onClick={() => setOpenedId(undefined)}>
+      </dl></details>
+      {(columns.some(isAction) || detailHref?.(opened)) && <footer className="form-footer" onClick={() => setOpenedId(undefined)}>
+        {detailHref?.(opened) && <Link className="button" href={detailHref(opened)!}>Buka halaman lengkap</Link>}
         {columns.filter(isAction).map((column) => <span key={column.key} className="inline-actions">{column.render(opened)}</span>)}
       </footer>}
     </dialog>}

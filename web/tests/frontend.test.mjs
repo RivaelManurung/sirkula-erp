@@ -459,3 +459,90 @@ test("satuan bulat menerima nol desimal di belakang dan menjaga presisi qty", ()
   assert.equal(hasFractionalQuantity("9007199254740993.000001"), true);
   assert.equal(hasFractionalQuantity("-1.500000"), true);
 });
+
+test("filter operator memvalidasi kolom, tanggal dan rentang angka desimal", async () => {
+  const { parseRules, matchesListRules, compareListValues, apiListRules } = await import("../lib/list-filters.ts");
+  const fields = [{ key: "name" }, { key: "total", kind: "number" }, { key: "dueDate", kind: "date" }, { key: "updatedAt", kind: "date" }];
+  const rules = parseRules(JSON.stringify([
+    { field: "name", op: "contains", value: "KOPI" },
+    { field: "total", op: "between", value: "9007199254740993.00", valueTo: "9007199254740993.02" },
+    { field: "dueDate", op: "is_empty" },
+    { field: "dueDate", op: "eq", value: "2026-02-31" },
+    { field: "total", op: "eq", value: "1e3" },
+    { field: "accountId", op: "eq", value: "uji" },
+  ]), fields);
+  assert.equal(rules.length, 3);
+  assert.equal(matchesListRules({ name: "Biji kopi", total: "9007199254740993.01", dueDate: null }, rules, fields), true);
+  assert.equal(matchesListRules({ name: "Biji kopi", total: "9007199254740993.03" }, rules, fields), false);
+  assert.equal(compareListValues("9007199254740993.01", "9007199254740993.02", "number"), -1);
+  assert.deepEqual(parseRules("bukan JSON", fields), []);
+  assert.deepEqual(apiListRules([{ field: "updatedAt", op: "eq", value: "2026-12-27" }]), [{
+    field: "updatedAt", op: "between", value: "2026-12-27T00:00:00+07:00", valueTo: "2026-12-27T23:59:59.999999+07:00",
+  }]);
+});
+
+test("menu dan kerangka detail merender navigasi, status, dan aksi yang tersedia", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { createRequire } = await import("node:module");
+  const { transformSync } = await import("next/dist/build/swc/index.js");
+  const { createElement: h } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const require = createRequire(import.meta.url);
+  const loadComponent = (file, dependencies = {}) => {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    const { code } = transformSync(source, {
+      filename: file,
+      jsc: {
+        parser: { syntax: "typescript", tsx: true },
+        transform: { react: { runtime: "automatic" } },
+      },
+      module: { type: "commonjs" },
+    });
+    const exports = {};
+    new Function("require", "exports", code)((name) => dependencies[name] ?? require(name), exports);
+    return exports;
+  };
+  const menu = loadComponent("../components/action-menu.tsx");
+  const { DetailLayout, DetailSection } = loadComponent("../components/detail-layout.tsx", {
+    "next/link": ({ children, ...props }) => h("a", props, children),
+    "next/navigation": {},
+    "./action-menu": menu,
+    "./document-context": { DocumentContext: () => h("p", null, "Lampiran"), RelatedDocuments: () => h("p", null, "Dokumen terkait") },
+    "./comments-panel": { CommentsPanel: () => h("p", null, "Komentar") },
+  });
+  const props = {
+    list: { label: "Barang", href: "/inventory/items" },
+    title: "Kopi contoh",
+    status: h("span", null, "Aktif"),
+    identity: { entity: "item", id: "internal-only-id" },
+  };
+  const section = h(DetailSection, { title: "Informasi utama" }, h("p", null, "SKU-UJI"));
+  const view = renderToStaticMarkup(h(DetailLayout, {
+    ...props,
+    actions: [false, h("button", { key: "copy" }, "Duplikat")],
+    primary: h("button", null, "Simpan"),
+    next: () => {},
+  }, section));
+
+  assert.match(view, /href="\/inventory\/items"/);
+  assert.match(view, /<h1>Kopi contoh<\/h1>/);
+  assert.match(view, /aria-label="Aksi"/);
+  assert.match(view, /aria-label="Berikutnya"/);
+  assert.match(view, /Terkait/);
+  assert.match(view, /Informasi utama/);
+  assert.match(view, /Komentar/);
+  assert.match(view, /Lampiran/);
+  assert.doesNotMatch(view, /internal-only-id|aria-label="Sebelumnya"/);
+
+  const draft = renderToStaticMarkup(h(DetailLayout, { ...props, editing: true, actions: [false] }, section));
+  assert.doesNotMatch(draft, /aria-label="Aksi"|Lampiran|Komentar/);
+});
+
+test("tautan pencarian mengarah ke rincian yang sesuai dengan jenis data", async () => {
+  const { documentHref, entityForEndpoint } = await import("../lib/document-links.ts");
+  assert.equal(documentHref("employee", "uji/1"), "/hr/employees?document=uji%2F1");
+  assert.equal(documentHref("vendor_bill", "uji/1"), "/purchasing/bills/uji%2F1");
+  assert.equal(documentHref("journal_entry", "uji"), "/finance/journals?entry=uji");
+  assert.equal(documentHref("tidak-dikenal", "uji"), undefined);
+  assert.equal(entityForEndpoint("/sales-orders?status=draft"), "sales_order");
+});

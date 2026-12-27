@@ -2,6 +2,7 @@
 
 import { today, currentMonthStart } from "@/lib/business-date";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert, Printer, ShieldAlert } from "lucide-react";
 import { DocumentForm } from "@/components/document-form";
@@ -185,9 +186,14 @@ export function SalesListScreen({ path }: { path: string }) {
 
   const config = configs[path];
   if (!screen || !config) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  const perms = salesDocPerms[salesDocRouteMap[path.split("/")[2]]];
+  const route = path.split("/")[2];
+  const perms = salesDocPerms[salesDocRouteMap[route]];
   const canCreate = !!perms && has(user, perms.create);
-  return <ResourceList screen={screen} config={canCreate ? config : { ...config, createHref: undefined }} />;
+  const createOptions = route === "invoices" && has(user, "delivery_notes:view")
+    ? [{ href: "/sales/deliveries?status=posted", label: "Buat dari surat jalan" }]
+    : route === "orders" && has(user, "sales_orders:view")
+      ? [{ href: "/sales/quotations?status=posted", label: "Buat dari penawaran" }] : undefined;
+  return <ResourceList screen={screen} config={canCreate ? { ...config, createOptions } : { ...config, createHref: undefined }} />;
 }
 
 export function PriceListsScreen({ path }: { path: string }) {
@@ -723,11 +729,12 @@ export function CustomerStatementScreen({ path }: { path: string }) {
 
 export function SalesReportScreen({ path }: { path: string }) {
   const screen = findScreen(path);
+  const params = useSearchParams();
   const user = useSession();
   const canCost = has(user, ["costing:view"]);
-  const [from, setFrom] = useState(currentMonthStart());
-  const [to, setTo] = useState(today());
-  const [branchId, setBranchId] = useState("");
+  const [from, setFrom] = useState(() => params.get("from") || currentMonthStart());
+  const [to, setTo] = useState(() => params.get("to") || today());
+  const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
   const [groupBy, setGroupBy] = useState("item");
   const [rows, setRows] = useState<Rec[]>([]);
   const [err, setErr] = useState("");

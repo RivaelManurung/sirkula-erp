@@ -389,6 +389,9 @@ type ItemFilter struct {
 	Q          string
 	Limit      int
 	Offset     int
+	Filters    []shared.ListFilter
+	SortBy     string
+	SortDir    string
 }
 
 type CreateItemInput struct {
@@ -496,6 +499,34 @@ func (s *Service) ListItems(ctx context.Context, actor *auth.Actor, f ItemFilter
 		args = append(args, "%"+v+"%")
 		idx++
 	}
+	extraSQL, extraArgs, nextIdx, err := shared.BuildFilterSQL(f.Filters, map[string]shared.FilterFieldSpec{
+		"sku":        {Column: "sku", Type: shared.FieldText},
+		"name":       {Column: "name", Type: shared.FieldText},
+		"itemType":   {Column: "item_type", Type: shared.FieldText},
+		"categoryId": {Column: "category_id", Type: shared.FieldText},
+		"active":     {Column: "active", Type: shared.FieldBool},
+		"brand":      {Column: "brand", Type: shared.FieldText},
+		"barcode":    {Column: "id", Type: shared.FieldText},
+		"createdAt":  {Column: "created_at", Type: shared.FieldTimestamp},
+		"updatedAt":  {Column: "updated_at", Type: shared.FieldTimestamp},
+	}, idx)
+	if err != nil {
+		return nil, 0, err
+	}
+	where += extraSQL
+	args = append(args, extraArgs...)
+	idx = nextIdx
+	orderSQL, err := shared.BuildSortSQL(f.SortBy, f.SortDir, map[string]string{
+		"sku":       "sku",
+		"name":      "name",
+		"itemType":  "item_type",
+		"active":    "active",
+		"createdAt": "created_at",
+		"updatedAt": "updated_at",
+	}, "sku ASC")
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var total int
 	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM item "+where, args...).Scan(&total); err != nil {
@@ -505,9 +536,9 @@ func (s *Service) ListItems(ctx context.Context, actor *auth.Actor, f ItemFilter
 	args = append(args, limit, offset)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT %s FROM item %s
-		ORDER BY sku ASC
+		ORDER BY %s
 		LIMIT $%d OFFSET $%d
-	`, itemSelectCols, where, idx, idx+1), args...)
+	`, itemSelectCols, where, orderSQL, idx, idx+1), args...)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca daftar barang.", err)
 	}

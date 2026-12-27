@@ -1,5 +1,10 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect } from "react";
+import { DetailLayout, DetailSection } from "@/components/detail-layout";
+
 import { useState } from "react";
 import { Building2, Plus, Users } from "lucide-react";
 import { ExportButton } from "@/components/export-button";
@@ -22,12 +27,23 @@ const weekdays = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 export function EmployeesScreen({ path }: { path: string }) {
   const hr = useHr(path);
+  const documentId = useSearchParams().get("document");
+  const [employeeDetail, setEmployeeDetail] = useState<{ id: string; data?: Employee; error?: string }>();
+  useEffect(() => {
+    if (!documentId || !hr.allowed) return;
+    const controller = new AbortController();
+    api<{ data: Employee }>(`/hr/employees/${encodeURIComponent(documentId)}`, { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setEmployeeDetail({ id: documentId, data }); })
+      .catch((error: Error) => { if (!controller.signal.aborted) setEmployeeDetail({ id: documentId, error: error.message }); });
+    return () => controller.abort();
+  }, [documentId, hr.allowed, hr.revision]);
   const [tab, setTab] = useState<"employees" | "departments">("employees");
   const [branchId, setBranchId] = useState("");
   const [history, setHistory] = useState<Employee | null>(null);
   const employees = useList<Employee>(hr.allowed ? `/hr/employees${branchId ? `?branchId=${encodeURIComponent(branchId)}` : ""}` : null, hr.revision);
   const departments = useList<Department>(hr.allowed ? "/hr/departments" : null, hr.revision);
-  const changes = useList<Change>(history ? `/hr/employees/${encodeURIComponent(history.id)}/changes` : null, hr.revision);
+  const selectedId = documentId || history?.id;
+  const changes = useList<Change>(selectedId && hr.allowed ? `/hr/employees/${encodeURIComponent(selectedId)}/changes` : null, hr.revision);
 
   if (!hr.screen || !hr.allowed) return <Denied />;
   const departmentOptions = (departments.rows ?? []).filter((d) => d.active).map((d) => ({ value: d.id, label: d.name }));
@@ -99,6 +115,42 @@ export function EmployeesScreen({ path }: { path: string }) {
 
   const detail = (id: string) => api<{ data: Employee }>(`/hr/employees/${encodeURIComponent(id)}`).then((r) => r.data);
 
+  if (documentId) {
+    const result = employeeDetail?.id === documentId ? employeeDetail : undefined;
+    const employee = result?.data;
+    if (!employee) return <><Header title="Karyawan"><Link className="button" href={path}>Kembali</Link></Header>
+      <p className="notice" role={result?.error ? "alert" : "status"}>{result?.error || "Memuat karyawan…"}</p></>;
+    return <DetailLayout list={{ label: "Karyawan", href: path }} title={employee.fullName}
+      identity={{ entity: "hr_employee", id: employee.id, branchId: employee.branchId }}
+      status={<Status tone={employee.active ? "good" : "bad"}>{employee.active ? "Aktif" : "Keluar"}</Status>}
+      reload={() => void detail(employee.id).then((data) => setEmployeeDetail({ id: employee.id, data }),
+        (error: Error) => setEmployeeDetail({ id: employee.id, error: error.message }))}
+      actions={hr.can("create") && <button type="button" onClick={() => hr.setForm(changeForm(employee))}>Mutasi</button>}
+      primary={hr.can("create") && <button type="button" className="button primary" onClick={() => hr.setForm(employeeForm(employee))}>Ubah</button>}
+      tabs={[{ label: "Mutasi", content: <Table list={changes} title="Riwayat jabatan" columns={[
+          { key: "effectiveDate", label: "Berlaku", render: (r) => showDate(r.effectiveDate) },
+          { key: "changeType", label: "Jenis", render: (r) => changeLabels[r.changeType] ?? r.changeType },
+          { key: "toBranchName", label: "Cabang", render: (r) => r.toBranchName },
+          { key: "toDepartmentName", label: "Departemen", render: (r) => r.toDepartmentName || "—" },
+          { key: "toPosition", label: "Jabatan", render: (r) => r.toPosition || "—" },
+          { key: "reason", label: "Alasan", render: (r) => r.reason || "—" },
+        ]} /> }]}>
+      {hr.messages}
+      <DetailSection title="Identitas"><dl className="detail-grid">
+        <div><dt>Nomor induk</dt><dd>{employee.employeeNumber}</dd></div>
+        <div><dt>Nama</dt><dd>{employee.fullName}</dd></div>
+        <div><dt>Masuk</dt><dd>{showDate(employee.joinDate)}</dd></div>
+        <div><dt>Keluar</dt><dd>{showDate(employee.endDate)}</dd></div>
+      </dl></DetailSection>
+      <DetailSection title="Penempatan"><dl className="detail-grid">
+        <div><dt>Cabang</dt><dd>{employee.branchName}</dd></div>
+        <div><dt>Departemen</dt><dd>{employee.departmentName || "—"}</dd></div>
+        <div><dt>Jabatan</dt><dd>{employee.position || "—"}</dd></div>
+        <div><dt>Atasan</dt><dd>{employee.managerName || "—"}</dd></div>
+      </dl></DetailSection>
+    </DetailLayout>;
+  }
+
   return <>
     <Header title={hr.screen.title}>
       {tab === "employees" && <ExportButton entity="employees" filters={branchId ? new URLSearchParams({ branchId }) : undefined} />}
@@ -111,7 +163,7 @@ export function EmployeesScreen({ path }: { path: string }) {
     {tab === "employees" ? <>
       <div className="filters"><BranchFilter user={hr.user} value={branchId} onChange={setBranchId} /></div>
       <Table list={employees} title="Karyawan" icon={Users} columns={[
-        { key: "employeeNumber", label: "Nomor induk", render: (r) => r.employeeNumber },
+        { key: "employeeNumber", label: "Nomor induk", render: (r) => <Link className="cell-action" href={`${path}?document=${encodeURIComponent(r.id)}`}>{r.employeeNumber}</Link> },
         { key: "fullName", label: "Nama", render: (r) => r.fullName },
         { key: "branchName", label: "Cabang", render: (r) => r.branchName },
         { key: "departmentName", label: "Departemen", render: (r) => r.departmentName || "—" },

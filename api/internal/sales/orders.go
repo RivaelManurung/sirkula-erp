@@ -1461,6 +1461,9 @@ type SalesOrderFilter struct {
 	To             string
 	Limit          int
 	Offset         int
+	Filters        []shared.ListFilter
+	SortBy         string
+	SortDir        string
 }
 
 // ReviseSalesOrderLinesInput updates lines on a posted SO (SAL-22).
@@ -1762,6 +1765,34 @@ func (s *Service) ListSalesOrders(ctx context.Context, actor *auth.Actor, f Sale
 		ph := add("%" + sr + "%")
 		where = append(where, "(COALESCE(so.doc_number, '') ILIKE "+ph+" OR p.name ILIKE "+ph+")")
 	}
+	extraSQL, extraArgs, _, err := shared.BuildFilterSQL(f.Filters, map[string]shared.FilterFieldSpec{
+		"docNumber":  {Column: "so.doc_number", Type: shared.FieldText},
+		"status":     {Column: "so.status", Type: shared.FieldText},
+		"branchId":   {Column: "so.branch_id", Type: shared.FieldText},
+		"customerId": {Column: "so.customer_id", Type: shared.FieldText},
+		"docDate":    {Column: "so.doc_date", Type: shared.FieldDate},
+		"grandTotal": {Column: "so.grand_total", Type: shared.FieldNumeric},
+		"createdAt":  {Column: "so.created_at", Type: shared.FieldTimestamp},
+		"updatedAt":  {Column: "so.updated_at", Type: shared.FieldTimestamp},
+	}, len(args)+1)
+	if err != nil {
+		return nil, 0, err
+	}
+	if extraSQL != "" {
+		where = append(where, strings.TrimPrefix(extraSQL, " AND "))
+		args = append(args, extraArgs...)
+	}
+	orderSQL, err := shared.BuildSortSQL(f.SortBy, f.SortDir, map[string]string{
+		"docNumber":  "so.doc_number",
+		"docDate":    "so.doc_date",
+		"status":     "so.status",
+		"grandTotal": "so.grand_total",
+		"createdAt":  "so.created_at",
+		"updatedAt":  "so.updated_at",
+	}, "so.doc_date DESC, so.created_at DESC")
+	if err != nil {
+		return nil, 0, err
+	}
 	cond := strings.Join(where, " AND ")
 
 	var total int
@@ -1785,7 +1816,7 @@ func (s *Service) ListSalesOrders(ctx context.Context, actor *auth.Actor, f Sale
 		JOIN branch b ON b.id = so.branch_id
 		JOIN party p ON p.id = so.customer_id
 		WHERE `+cond+`
-		ORDER BY so.doc_date DESC, so.created_at DESC
+		ORDER BY `+orderSQL+`
 		LIMIT `+fmt.Sprintf("$%d", len(args)-1)+` OFFSET `+fmt.Sprintf("$%d", len(args)), args...)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca daftar pesanan penjualan.", err)

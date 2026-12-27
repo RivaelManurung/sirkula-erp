@@ -18,10 +18,11 @@ export type SavedView = {
 export function SavedViewsBar({
   entity,
   currentFilters,
-  onApply,
+  onApply, columns, sortBy, sortDir,
 }: {
   entity: string;
   currentFilters: Record<string, unknown>;
+  columns?: string[]; sortBy?: string; sortDir?: "asc" | "desc";
   onApply: (view: SavedView) => void;
 }) {
   const [views, setViews] = useState<SavedView[]>([]);
@@ -49,7 +50,7 @@ export function SavedViewsBar({
     try {
       await api("/saved-views", {
         method: "POST",
-        body: JSON.stringify({ entity, name: name.trim(), filters: currentFilters, isShared }),
+        body: JSON.stringify({ entity, name: name.trim(), filters: currentFilters, columns, sortBy: sortBy || undefined, sortDir: sortBy ? sortDir : undefined, isShared }),
       });
       setName("");
       setIsShared(false);

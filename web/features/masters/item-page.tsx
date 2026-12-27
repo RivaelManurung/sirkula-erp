@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DetailLayout, DetailSection, useDetailNeighbors } from "@/components/detail-layout";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -25,6 +26,7 @@ const itemTypes = { stock: "Stok", service: "Jasa" };
 export function ItemPage({ id }: { id: string }) {
   const isNew = id === "new";
   const router = useRouter();
+  const neighbors = useDetailNeighbors("/inventory/items", id);
   const user = useSession();
   const canEdit = has(user, "items:create");
   const hasCustom = useHasCustomFields("item");
@@ -146,15 +148,18 @@ export function ItemPage({ id }: { id: string }) {
   const uomName = (uomId: string) => lists.uoms.find((uom) => uom.id === uomId)?.name ?? "";
 
   return <>
-    <header className="page-header">
-      <h1><Link href="/inventory/items" className="muted">Barang</Link> / {item?.name ?? "Barang baru"}</h1>
-      <div className="header-actions">
-        {isNew || dirty ? <span className="badge warn">Belum disimpan</span>
-          : <span className="badge">{item?.active ? "Aktif" : "Nonaktif"}</span>}
-        {canEdit && <button type="submit" form="item-form" className="button primary" disabled={busy}>{busy ? "Memproses…" : "Simpan"}</button>}
-      </div>
-    </header>
-
+    <DetailLayout list={{ label: "Barang", href: "/inventory/items" }} title={item?.name ?? "Barang baru"}
+      status={isNew || dirty ? <span className="badge warn">Belum disimpan</span>
+        : <span className="badge">{item?.active ? "Aktif" : "Nonaktif"}</span>}
+      identity={!isNew && item ? { entity: "item", id } : undefined}
+      editing={isNew} createHref={canEdit ? "/inventory/items/new" : undefined} {...neighbors}
+      reload={() => {
+        if (dirty && !window.confirm("Buang perubahan yang belum disimpan?")) return;
+        void load().then(() => { setDirty(false); setRevision((value) => value + 1); }, (error: Error) => setError(error.message));
+      }}
+      reports={item && has(user, "inventory:view") ? <><Link href={`/inventory/stock-card?itemId=${encodeURIComponent(id)}`}>Kartu stok</Link>
+        <Link href={`/inventory/stock?itemId=${encodeURIComponent(id)}`}>Saldo stok</Link></> : undefined}
+      primary={canEdit && <button type="submit" form="item-form" className="button primary" disabled={busy}>{busy ? "Memproses…" : "Simpan"}</button>}>
     <div className="tabs" role="tablist">
       {tabs.map((entry) => <button key={entry.key} type="button" role="tab" aria-selected={tab === entry.key} onClick={() => setTab(entry.key)}>{entry.label}</button>)}
     </div>
@@ -166,8 +171,8 @@ export function ItemPage({ id }: { id: string }) {
       onInvalidCapture={(event) => setTab((event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab ?? "rincian")}
       onSubmit={(event) => { event.preventDefault(); void save(event.currentTarget); }}>
       <fieldset className="plain" disabled={!canEdit}>
-        {tabs.map((entry) => <div key={entry.key} data-tab={entry.key} className="form-fields page-fields" hidden={tab !== entry.key}>
-          <FormFields fields={entry.fields.map((current) => current.name === "sku" && !isNew ? { ...current, render: () => <p><span className="muted">SKU</span><br />{item?.sku}</p> } : current)} onChange={() => setDirty(true)} />
+        {tabs.map((entry) => <div key={entry.key} data-tab={entry.key} hidden={tab !== entry.key}>
+          <DetailSection title={entry.label}><div className="form-fields page-fields"><FormFields fields={entry.fields.map((current) => current.name === "sku" && !isNew ? { ...current, render: () => <p><span className="muted">SKU</span><br />{item?.sku}</p> } : current)} onChange={() => setDirty(true)} /></div></DetailSection>
         </div>)}
       </fieldset>
     </form>
@@ -233,5 +238,6 @@ export function ItemPage({ id }: { id: string }) {
         </form>}
       </section>
     </>}
+    </DetailLayout>
   </>;
 }

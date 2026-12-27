@@ -287,6 +287,10 @@ func (s *Server) registerSalesRoutes(prot *gin.RouterGroup) {
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
 	prot.GET("/sales-orders", func(c *gin.Context) {
+		qp, ok := parseListQuery(c)
+		if !ok {
+			return
+		}
 		data, total, err := sl.ListSalesOrders(c.Request.Context(), currentActor(c), sales.SalesOrderFilter{
 			BranchID:   c.Query("branchId"),
 			CustomerID: c.Query("customerId"),
@@ -294,6 +298,9 @@ func (s *Server) registerSalesRoutes(prot *gin.RouterGroup) {
 			Search:     c.Query("q"),
 			Limit:      purchasingQuery(c, "limit", 50),
 			Offset:     purchasingQuery(c, "offset", 0),
+			Filters:    qp.Filters,
+			SortBy:     qp.SortBy,
+			SortDir:    qp.SortDir,
 		})
 		if err != nil {
 			writeErr(c, err)
@@ -496,6 +503,10 @@ func (s *Server) registerSalesRoutes(prot *gin.RouterGroup) {
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
 	prot.GET("/delivery-notes", func(c *gin.Context) {
+		qp, ok := parseListQuery(c)
+		if !ok {
+			return
+		}
 		data, total, err := sl.ListDeliveryNotes(c.Request.Context(), currentActor(c), sales.DeliveryNoteFilter{
 			BranchID:     c.Query("branchId"),
 			CustomerID:   c.Query("customerId"),
@@ -504,6 +515,9 @@ func (s *Server) registerSalesRoutes(prot *gin.RouterGroup) {
 			Search:       c.Query("q"),
 			Limit:        purchasingQuery(c, "limit", 50),
 			Offset:       purchasingQuery(c, "offset", 0),
+			Filters:      qp.Filters,
+			SortBy:       qp.SortBy,
+			SortDir:      qp.SortDir,
 		})
 		if err != nil {
 			writeErr(c, err)
@@ -606,6 +620,10 @@ func (s *Server) registerSalesRoutes(prot *gin.RouterGroup) {
 
 	// --- 20.4 Sales Invoices (SAL-07, SAL-24) ---
 	prot.GET("/sales-invoices", func(c *gin.Context) {
+		qp, ok := parseListQuery(c)
+		if !ok {
+			return
+		}
 		data, total, err := sl.ListSalesInvoices(c.Request.Context(), currentActor(c), sales.SalesInvoiceFilter{
 			BranchID:   c.Query("branchId"),
 			CustomerID: c.Query("customerId"),
@@ -613,6 +631,9 @@ func (s *Server) registerSalesRoutes(prot *gin.RouterGroup) {
 			Query:      c.Query("q"),
 			Limit:      purchasingQuery(c, "limit", 50),
 			Offset:     purchasingQuery(c, "offset", 0),
+			Filters:    qp.Filters,
+			SortBy:     qp.SortBy,
+			SortDir:    qp.SortDir,
 		})
 		if err != nil {
 			writeErr(c, err)

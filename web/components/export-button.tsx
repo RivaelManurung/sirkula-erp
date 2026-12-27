@@ -8,17 +8,17 @@ import { useSession } from "./session";
 import { Select } from "./select";
 import { FileFormatInput, TransferColumns } from "./transfer-options";
 
-export function ExportButton({ entity, filters }: { entity: ExportEntity; filters?: URLSearchParams }) {
+export function ExportButton({ entity, filters, advancedFilters }: { entity: ExportEntity; filters?: URLSearchParams; advancedFilters?: boolean }) {
   const user = useSession();
   const [open, setOpen] = useState(false);
   if (!has(user, exports[entity].permission)) return null;
   return <>
     <button type="button" className="button outline" onClick={() => setOpen(true)}><Download /> Ekspor</button>
-    {open && <ExportDialog entity={entity} filters={filters} onClose={() => setOpen(false)} />}
+    {open && <ExportDialog entity={entity} filters={filters} advancedFilters={advancedFilters} onClose={() => setOpen(false)} />}
   </>;
 }
 
-function ExportDialog({ entity, filters, onClose }: { entity: ExportEntity; filters?: URLSearchParams; onClose: () => void }) {
+function ExportDialog({ entity, filters, onClose, advancedFilters }: { entity: ExportEntity; filters?: URLSearchParams; advancedFilters?: boolean; onClose: () => void }) {
   const [format, setFormat] = useState<FileFormat>("csv");
   const allowedFilters = new URLSearchParams();
   for (const key of exports[entity].filters) {
@@ -30,7 +30,7 @@ function ExportDialog({ entity, filters, onClose }: { entity: ExportEntity; filt
     if (kind === "customer") allowedFilters.set("isCustomer", "true");
     if (kind === "supplier") allowedFilters.set("isSupplier", "true");
   }
-  const [scope, setScope] = useState<ExportScope>(allowedFilters.size ? "filtered" : "all");
+  const [scope, setScope] = useState<ExportScope>(allowedFilters.size && !advancedFilters ? "filtered" : "all");
   const [metadata, setMetadata] = useState<{ label: string; columns: TransferColumn[] }>();
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -73,11 +73,12 @@ function ExportDialog({ entity, filters, onClose }: { entity: ExportEntity; filt
       {error && <p className="form-message" role="alert">{error}</p>}
       {!metadata && !error && <p className="form-message" role="status">Memuat kolom…</p>}
       {metadata && <div className="form-fields">
+        {advancedFilters && <p className="muted wide">Gunakan Unduh CSV halaman ini untuk menyertakan filter operator.</p>}
         <FileFormatInput value={format} onChange={setFormat} />
         <label className="form-field"><span>Isi berkas</span>
           <Select value={scope} onChange={(event) => setScope(event.target.value as ExportScope)}>
             <option value="all">Semua data</option>
-            <option value="filtered">Sesuai filter di layar</option>
+            {!advancedFilters && <option value="filtered">Sesuai filter di layar</option>}
             <option value="template">Templat kosong</option>
           </Select>
         </label>

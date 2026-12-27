@@ -11,6 +11,7 @@ import { DateInput } from "@/components/date-input";
 
 export type Field = {
   name: string;
+  section?: string;
   label: string;
   kind?: "text" | "email" | "password" | "url" | "date" | "month" | "integer" | "decimal" | "textarea" | "check" | "select" | "multi";
   required?: boolean;
@@ -37,6 +38,8 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const titleId = useId();
+  const sections = Array.from(new Set(fields.map((field) => field.section ?? "Informasi utama")));
+  const [activeSection, setActiveSection] = useState(sections[0]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -75,6 +78,8 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
       const control = event.target;
       if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) return;
       event.preventDefault();
+      const section = control.closest<HTMLElement>("[data-form-section]")?.dataset.formSection;
+      if (page && section) setActiveSection(section);
       const label = fields.find((entry) => entry.name === control.name)?.label || control.getAttribute("aria-label") || control.labels?.[0]?.textContent?.trim();
       const message = control.validity.valueMissing ? "wajib diisi." : control.validity.typeMismatch
         ? "format isian belum benar." : control.validity.customError ? control.validationMessage : "periksa nilai yang dimasukkan.";
@@ -98,17 +103,24 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
         <h2 id={titleId}>{title}</h2>
         <button type="button" className="button icon-button" onClick={close} aria-label="Tutup" disabled={busy}><X /></button>
       </header>
+      {page && sections.length > 0 && <div className="tabs doc-tabs" role="tablist" aria-label="Bagian formulir">
+        {sections.map((section) => <button key={section} type="button" role="tab" aria-selected={activeSection === section}
+          onClick={() => setActiveSection(section)}>{section === "Informasi utama" ? "Rincian" : section}</button>)}
+      </div>}
       <div className="form-fields">
         {description && <p className="muted wide">{description}</p>}
         {error && <div className="form-message" role="alert">{error}
           {conflict && <div><button type="button" className="button" onClick={onReload}>Muat ulang data</button></div>}
         </div>}
         {error && renderErrorDetails?.(errorDetails)}
-        <FormFields fields={fields} onChange={() => setDirty(true)} />
+        {sections.map((section) => <fieldset key={section} data-form-section={section} hidden={page && activeSection !== section} className="form-group wide">
+          <legend>{section}</legend>
+          <div className="form-fields"><FormFields fields={fields.filter((field) => (field.section ?? "Informasi utama") === section)} onChange={() => setDirty(true)} /></div>
+        </fieldset>)}
       </div>
       <footer className="form-footer">
-        {fullHref && <Link className="button form-full-link" href={fullHref}>Form lengkap</Link>}
-        {dirty && <span className="muted">Belum disimpan</span>}
+        {fullHref && <Link className="button form-full-link" href={fullHref} onClick={(event) => { if (busy || (dirty && !window.confirm("Buka form lengkap dan buang perubahan di modal?"))) event.preventDefault(); }}>Form lengkap</Link>}
+        {(dirty || page) && <span className="badge warn">Belum disimpan</span>}
         <button type="button" className="button outline" disabled={busy} onClick={close}>Batal</button>
         <button type="submit" className="button primary" disabled={busy}>{busy ? "Memproses…" : submitLabel}</button>
       </footer>
@@ -195,7 +207,7 @@ export function FormFields({ fields, onChange }: { fields: Field[]; onChange?: (
         : <input name={name} type={kind === "integer" ? "number" : kind ?? "text"}
           min={min} max={max}
           autoComplete={kind === "password" ? "new-password" : undefined}
-          defaultValue={text} required={required} />}
+          defaultValue={text} maxLength={kind === "integer" ? undefined : max} required={required} />}
       {hint && <span className="form-note">{hint}</span>}
     </label>;
   })}</>;

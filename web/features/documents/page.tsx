@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, CircleAlert, Ellipsis, Printer, ShieldAlert } from "lucide-react";
+import { CircleAlert, Printer, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DocumentForm, FormFields, readFormValues, type Field } from "@/components/document-form";
+import { DetailLayout, useDetailNeighbors } from "@/components/detail-layout";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -12,7 +13,6 @@ import { api, ApiError, has, type SessionUser } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
 import { documents } from "@/lib/navigation";
 import { documentStatuses, field, options, reason } from "@/lib/screen-fields";
-import { DocumentActivity } from "./activity";
 import { displayDate, documentApiPath, documentHref, documentStatus, documentTitle, type FoundationDocument, type LedgerEvent } from "./model";
 import "@/components/document-page.css";
 
@@ -86,6 +86,7 @@ export function DocumentPage({ id }: { id?: string }) {
 
 function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: string; user: SessionUser }) {
   const router = useRouter();
+  const neighbors = useDetailNeighbors(documents.path, id);
   const sourceId = id ?? copyFrom;
   const [doc, setDoc] = useState<FoundationDocument>();
   const [readProblem, setReadProblem] = useState<Problem>();
@@ -308,55 +309,33 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
   const conflict = problem?.status === 409;
 
   return <>
-    <header className="page-header document-header">
-      <div className="document-heading">
-        <Link href={documents.path} className="document-back"><ArrowLeft aria-hidden="true" /> Dokumen</Link>
-        <span className="muted" aria-hidden="true">/</span>
-        <h1 ref={heading} tabIndex={-1}>{creating ? "Draft baru" : doc && documentTitle(doc)}</h1>
-        {creating ? <Status>Draft</Status> : doc && documentStatus.render?.({ id: doc.id, status: doc.status })}
-        {dirty && <span className="muted" role="status">Belum disimpan</span>}
-      </div>
-      <div className="header-actions document-actions">
-        {showActions && doc && <>
-          <details className="menu" onKeyDown={(event) => {
-            if (event.key === "Escape" && event.currentTarget.open) {
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector("summary")?.focus();
-            }
-          }}>
-            <summary className="button icon-button" aria-label="Opsi dokumen"><Ellipsis /></summary>
-            <div className="popover">
-              {canCreate && <Link href={`/documents/new?salin=${encodeURIComponent(doc.id)}`}>Salin ke draft</Link>}
-              {canChangeData && doc.status !== "draft" && <button onClick={(event) => {
-                closeMenu(event.currentTarget);
-                setEditing(true);
-                setProblem(undefined);
-              }}>Ubah dokumen</button>}
-              {actions.filter((name) => name !== primaryAction).map((name) => <button type="button" key={name}
-                aria-keyshortcuts={name === "post" ? "Control+Enter Meta+Enter" : undefined}
-                onClick={(event) => {
-                  closeMenu(event.currentTarget);
-                  openAction(name);
-                }}>{transitions[name].label}</button>)}
-              <button type="button" onClick={(event) => { closeMenu(event.currentTarget); reload(); }}>Segarkan</button>
-            </div>
-          </details>
-          {(doc.status === "posted" || doc.status === "cancelled") &&
-            <button className="button outline" onClick={() => window.print()}><Printer /> Cetak</button>}
-        </>}
-        {editing && <button className="button" disabled={saving} onClick={() => {
+    <DetailLayout list={{ label: "Dokumen", href: documents.path }} title={creating ? "Dokumen baru" : doc ? documentTitle(doc) : "Rincian"}
+      status={creating || dirty ? <span className="badge warn">Belum disimpan</span> : doc && documentStatus.render?.({ id: doc.id, status: doc.status })}
+      identity={doc && !creating ? { entity: "doc_record", id: doc.id, branchId: doc.branchId,
+        createdAt: doc.createdAt ?? undefined, updatedAt: doc.updatedAt ?? undefined } : undefined}
+      headingRef={heading} editing={showSave} {...neighbors} reload={reload} createHref={canCreate ? "/documents/new" : undefined}
+      print={showActions && doc && (doc.status === "posted" || doc.status === "cancelled") &&
+        <button className="button outline" type="button" onClick={() => window.print()}><Printer /> Cetak</button>}
+      actions={[
+        showActions && doc && canCreate && <Link key="copy" href={`/documents/new?salin=${encodeURIComponent(doc.id)}`}>Duplikat</Link>,
+        showActions && doc && canChangeData && doc.status !== "draft" && <button key="edit" type="button" onClick={() => {
+          setEditing(true);
+          setProblem(undefined);
+        }}>Ubah dokumen</button>,
+        ...(showActions ? actions.filter((name) => name !== primaryAction).map((name) => <button type="button" key={name}
+          aria-keyshortcuts={name === "post" ? "Control+Enter Meta+Enter" : undefined} onClick={() => openAction(name)}>{transitions[name].label}</button>) : []),
+        editing && <button key="cancel" type="button" disabled={saving} onClick={() => {
           if (dirty && !window.confirm("Buang perubahan yang belum disimpan?")) return;
           setDirty(false);
           setEditing(false);
           setProblem(undefined);
-        }}>Batal ubah</button>}
-        {showSave ? <button className="button primary" form="draft-document" type="submit" disabled={saving || (!creating && !dirty)}
-          aria-keyshortcuts="Control+S Meta+S">{saving ? "Menyimpan…" : "Simpan draft"}</button> :
-          showActions && primaryAction && <button className="button primary"
-            aria-keyshortcuts={primaryAction === "post" ? "Control+Enter Meta+Enter" : undefined}
-            onClick={() => openAction(primaryAction)}>{transitions[primaryAction].label}</button>}
-      </div>
-    </header>
+        }}>Batal ubah</button>,
+      ]}
+      primary={showSave ? <button className="button primary" form="draft-document" type="submit" disabled={saving || (!creating && !dirty)}
+        aria-keyshortcuts="Control+S Meta+S">{saving ? "Menyimpan…" : "Simpan draft"}</button>
+        : showActions && primaryAction && <button className="button primary"
+          aria-keyshortcuts={primaryAction === "post" ? "Control+Enter Meta+Enter" : undefined}
+          onClick={() => openAction(primaryAction)}>{transitions[primaryAction].label}</button>}>
     <div className="document-content">
       {!creating && doc?.amendedFromId && <nav className="document-related" aria-label="Dokumen terkait">
         <Link href={documentHref(doc.amendedFromId)} className="document-link">Dokumen asal <span className="document-count">1</span></Link>
@@ -407,20 +386,12 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
           doc.ledgerEvents?.length ? <DataTable title="Peristiwa buku besar" rows={doc.ledgerEvents} columns={ledgerColumns} /> :
           <p className="muted">Belum ada peristiwa buku besar yang dapat ditampilkan.</p>}
       </section>}
-      {!creating && doc && <DocumentActivity doc={doc} user={user} />}
     </div>
+    </DetailLayout>
     {action && <DocumentForm title={transitions[action].label} description={transitions[action].description}
       submitLabel={transitions[action].label} fields={transitions[action].needsReason ? [reason(true)] : []}
       onClose={closeAction} onSave={changeStatus} onReload={reload} />}
   </>;
-}
-
-function closeMenu(button: HTMLButtonElement) {
-  const menu = button.closest("details");
-  if (menu) {
-    menu.open = false;
-    menu.querySelector("summary")?.focus();
-  }
 }
 
 function Detail({ label, children, wide, error }: { label: string; children: ReactNode; wide?: boolean; error?: string }) {

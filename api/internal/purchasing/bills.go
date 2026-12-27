@@ -292,19 +292,57 @@ func (s *Service) fillBillPayments(ctx context.Context, bills []VendorBill) erro
 	return nil
 }
 
-func (s *Service) ListVendorBills(ctx context.Context, actor *auth.Actor, branchID, vendorID, status, q string, limit, offset int) ([]VendorBill, int, error) {
+func (s *Service) ListVendorBills(ctx context.Context, actor *auth.Actor, branchID, vendorID, status, q string, limit, offset int, qparams ...shared.ListQueryParams) ([]VendorBill, int, error) {
 	if err := auth.Authorize(actor, "invoices_payments:view", branchID); err != nil {
 		return nil, 0, err
 	}
 	limit, offset = normalizePaging(limit, offset)
 	like := "%" + strings.ToLower(strings.TrimSpace(q)) + "%"
-	rows, err := s.pool.Query(ctx, `
-		SELECT `+billCols+`, count(*) OVER()
+	where := `WHERE ($1 = '' OR b.branch_id = $1) AND ($2 = '' OR b.vendor_id = $2) AND ($3 = '' OR b.status = $3)
+		  AND ($4 = '%%' OR lower(b.vendor_bill_no) LIKE $4 OR lower(COALESCE(b.number, '')) LIKE $4 OR lower(COALESCE(v.name, '')) LIKE $4)`
+	args := []any{strings.TrimSpace(branchID), strings.TrimSpace(vendorID), strings.TrimSpace(status), like}
+	idx := 5
+	orderSQL := "b.created_at DESC, b.id DESC"
+	if len(qparams) > 0 {
+		qp := qparams[0]
+		extraSQL, extraArgs, nextIdx, err := shared.BuildFilterSQL(qp.Filters, map[string]shared.FilterFieldSpec{
+			"number":       {Column: "b.number", Type: shared.FieldText},
+			"vendorBillNo": {Column: "b.vendor_bill_no", Type: shared.FieldText},
+			"status":       {Column: "b.status", Type: shared.FieldText},
+			"branchId":     {Column: "b.branch_id", Type: shared.FieldText},
+			"supplierId":   {Column: "b.vendor_id", Type: shared.FieldText},
+			"docDate":      {Column: "b.doc_date", Type: shared.FieldDate},
+			"dueDate":      {Column: "b.due_date", Type: shared.FieldDate},
+			"grandTotal":   {Column: "b.grand_total", Type: shared.FieldNumeric},
+			"createdAt":    {Column: "b.created_at", Type: shared.FieldTimestamp},
+			"updatedAt":    {Column: "b.updated_at", Type: shared.FieldTimestamp},
+		}, idx)
+		if err != nil {
+			return nil, 0, err
+		}
+		where += extraSQL
+		args = append(args, extraArgs...)
+		idx = nextIdx
+		orderSQL, err = shared.BuildSortSQL(qp.SortBy, qp.SortDir, map[string]string{
+			"number":     "b.number",
+			"docDate":    "b.doc_date",
+			"dueDate":    "b.due_date",
+			"status":     "b.status",
+			"grandTotal": "b.grand_total",
+			"createdAt":  "b.created_at",
+			"updatedAt":  "b.updated_at",
+		}, orderSQL)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	args = append(args, limit, offset)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
+		SELECT %s, count(*) OVER()
 		FROM vendor_bill b LEFT JOIN party v ON v.id = b.vendor_id LEFT JOIN purchase_order po ON po.id = b.po_id
-		WHERE ($1 = '' OR b.branch_id = $1) AND ($2 = '' OR b.vendor_id = $2) AND ($3 = '' OR b.status = $3)
-		  AND ($4 = '%%' OR lower(b.vendor_bill_no) LIKE $4 OR lower(COALESCE(b.number, '')) LIKE $4 OR lower(COALESCE(v.name, '')) LIKE $4)
-		ORDER BY b.created_at DESC, b.id DESC LIMIT $5 OFFSET $6
-	`, strings.TrimSpace(branchID), strings.TrimSpace(vendorID), strings.TrimSpace(status), like, limit, offset)
+		%s
+		ORDER BY %s LIMIT $%d OFFSET $%d
+	`, billCols, where, orderSQL, idx, idx+1), args...)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca tagihan pemasok.", err)
 	}

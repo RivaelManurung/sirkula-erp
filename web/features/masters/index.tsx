@@ -601,14 +601,19 @@ export function PartiesScreen() {
       { key: "kind", label: "Semua jenis", options: choices(kinds) },
       { key: "active", label: "Semua status", options: choices(activeStatuses) },
     ],
-    create: canEdit ? async () => ({
+    create: canEdit ? async (full) => ({
       title: "Tambah kontak", path: "/parties",
       fields: [
         field("code", "Kode", { required: true }),
-        ...await contactFields(),
-        field("addresses", "Alamat", { render: () => <PartyPeople /> }),
-        field("contacts", "Narahubung", { render: () => null }),
-        ...(hasCustomParty ? [field("custom", "Isian tambahan", { render: () => <CustomFieldsInput entity="party" /> })] : []),
+        ...(full ? await contactFields() : [
+          field("name", "Nama", { required: true }),
+          field("isCustomer", "Pelanggan", { kind: "check", value: true }),
+          field("isSupplier", "Pemasok", { kind: "check" }),
+          field("branchId", "Cabang", { kind: "select", options: options(user.branches) }),
+        ]),
+        field("addresses", "Alamat", { section: "Alamat dan narahubung", render: () => <PartyPeople quick={!full} /> }),
+        field("contacts", "Narahubung", { section: "Alamat dan narahubung", render: () => null }),
+        ...(full && hasCustomParty ? [field("custom", "Isian tambahan", { section: "Tambahan", render: () => <CustomFieldsInput entity="party" /> })] : []),
       ],
       mapValues: contactValues,
     }) : undefined,

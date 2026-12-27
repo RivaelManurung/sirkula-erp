@@ -37,6 +37,9 @@ type WarehouseFilter struct {
 	BranchID string
 	Type     string
 	Active   *bool
+	Filters  []shared.ListFilter
+	SortBy   string
+	SortDir  string
 }
 
 type CreateWarehouseInput struct {
@@ -81,13 +84,38 @@ func (s *Service) ListWarehouses(ctx context.Context, actor *auth.Actor, f Wareh
 		args = append(args, *f.Active)
 		idx++
 	}
+	extraSQL, extraArgs, _, err := shared.BuildFilterSQL(f.Filters, map[string]shared.FilterFieldSpec{
+		"code":      {Column: "code", Type: shared.FieldText},
+		"name":      {Column: "name", Type: shared.FieldText},
+		"branchId":  {Column: "branch_id", Type: shared.FieldText},
+		"type":      {Column: "type", Type: shared.FieldText},
+		"active":    {Column: "active", Type: shared.FieldBool},
+		"createdAt": {Column: "created_at", Type: shared.FieldTimestamp},
+		"updatedAt": {Column: "updated_at", Type: shared.FieldTimestamp},
+	}, idx)
+	if err != nil {
+		return nil, err
+	}
+	where += extraSQL
+	args = append(args, extraArgs...)
+	orderSQL, err := shared.BuildSortSQL(f.SortBy, f.SortDir, map[string]string{
+		"code":      "code",
+		"name":      "name",
+		"type":      "type",
+		"active":    "active",
+		"createdAt": "created_at",
+		"updatedAt": "updated_at",
+	}, "branch_id ASC, code ASC")
+	if err != nil {
+		return nil, err
+	}
 
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT id, branch_id, code, name, type, stock_account_id, active, created_at, updated_at
 		FROM warehouse
 		%s
-		ORDER BY branch_id ASC, code ASC
-	`, where), args...)
+		ORDER BY %s
+	`, where, orderSQL), args...)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca daftar gudang.", err)
 	}

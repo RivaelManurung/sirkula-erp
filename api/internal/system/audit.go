@@ -22,19 +22,21 @@ type AuditMeta struct {
 }
 
 type AuditEntry struct {
-	ID         string          `json:"id"`
-	At         time.Time       `json:"at"`
-	ActorID    *string         `json:"actorId"`
-	ActorEmail *string         `json:"actorEmail"`
-	Action     string          `json:"action"`
-	Entity     string          `json:"entity"`
-	EntityID   *string         `json:"entityId"`
-	BranchID   *string         `json:"branchId"`
-	Before     json.RawMessage `json:"before"`
-	After      json.RawMessage `json:"after"`
-	Reason     *string         `json:"reason"`
-	RequestID  *string         `json:"requestId"`
-	IP         *string         `json:"ip"`
+	ID         string               `json:"id"`
+	At         time.Time            `json:"at"`
+	ActorID    *string              `json:"actorId"`
+	ActorEmail *string              `json:"actorEmail"`
+	ActorName  *string              `json:"actorName,omitempty"`
+	Action     string               `json:"action"`
+	Entity     string               `json:"entity"`
+	EntityID   *string              `json:"entityId"`
+	BranchID   *string              `json:"branchId"`
+	Before     json.RawMessage      `json:"before"`
+	After      json.RawMessage      `json:"after"`
+	Changes    []shared.AuditChange `json:"changes,omitempty"`
+	Reason     *string              `json:"reason"`
+	RequestID  *string              `json:"requestId"`
+	IP         *string              `json:"ip"`
 }
 
 func marshalRedacted(v any) []byte {

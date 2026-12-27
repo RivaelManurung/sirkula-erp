@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -757,21 +758,56 @@ func (s *Service) fillPOStatuses(ctx context.Context, orders []PurchaseOrder) er
 	return nil
 }
 
-func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, branchID, vendorID, status, q string, limit, offset int) ([]PurchaseOrder, int, error) {
+func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, branchID, vendorID, status, q string, limit, offset int, qparams ...shared.ListQueryParams) ([]PurchaseOrder, int, error) {
 	if err := auth.Authorize(actor, "purchase_orders:view", branchID); err != nil {
 		return nil, 0, err
 	}
 	limit, offset = normalizePaging(limit, offset)
 	like := "%" + strings.ToLower(strings.TrimSpace(q)) + "%"
-	rows, err := s.pool.Query(ctx, `
-		SELECT `+poCols+`, count(*) OVER()
+	where := `WHERE ($1 = '' OR p.branch_id = $1) AND ($2 = '' OR p.vendor_id = $2) AND ($3 = '' OR p.status = $3)
+		  AND ($4 = '%%' OR lower(COALESCE(p.number, '')) LIKE $4 OR lower(COALESCE(v.name, '')) LIKE $4 OR lower(COALESCE(p.notes, '')) LIKE $4)`
+	args := []any{strings.TrimSpace(branchID), strings.TrimSpace(vendorID), strings.TrimSpace(status), like}
+	idx := 5
+	orderSQL := "p.created_at DESC, p.id DESC"
+	if len(qparams) > 0 {
+		qp := qparams[0]
+		extraSQL, extraArgs, nextIdx, err := shared.BuildFilterSQL(qp.Filters, map[string]shared.FilterFieldSpec{
+			"number":     {Column: "p.number", Type: shared.FieldText},
+			"status":     {Column: "p.status", Type: shared.FieldText},
+			"branchId":   {Column: "p.branch_id", Type: shared.FieldText},
+			"supplierId": {Column: "p.vendor_id", Type: shared.FieldText},
+			"docDate":    {Column: "p.doc_date", Type: shared.FieldDate},
+			"grandTotal": {Column: "p.grand_total", Type: shared.FieldNumeric},
+			"createdAt":  {Column: "p.created_at", Type: shared.FieldTimestamp},
+			"updatedAt":  {Column: "p.updated_at", Type: shared.FieldTimestamp},
+		}, idx)
+		if err != nil {
+			return nil, 0, err
+		}
+		where += extraSQL
+		args = append(args, extraArgs...)
+		idx = nextIdx
+		orderSQL, err = shared.BuildSortSQL(qp.SortBy, qp.SortDir, map[string]string{
+			"number":     "p.number",
+			"docDate":    "p.doc_date",
+			"status":     "p.status",
+			"grandTotal": "p.grand_total",
+			"createdAt":  "p.created_at",
+			"updatedAt":  "p.updated_at",
+		}, orderSQL)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	args = append(args, limit, offset)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
+		SELECT %s, count(*) OVER()
 		FROM purchase_order p
 		LEFT JOIN party v ON v.id = p.vendor_id
 		LEFT JOIN warehouse w ON w.id = p.warehouse_id
-		WHERE ($1 = '' OR p.branch_id = $1) AND ($2 = '' OR p.vendor_id = $2) AND ($3 = '' OR p.status = $3)
-		  AND ($4 = '%%' OR lower(COALESCE(p.number, '')) LIKE $4 OR lower(COALESCE(v.name, '')) LIKE $4 OR lower(COALESCE(p.notes, '')) LIKE $4)
-		ORDER BY p.created_at DESC, p.id DESC LIMIT $5 OFFSET $6
-	`, strings.TrimSpace(branchID), strings.TrimSpace(vendorID), strings.TrimSpace(status), like, limit, offset)
+		%s
+		ORDER BY %s LIMIT $%d OFFSET $%d
+	`, poCols, where, orderSQL, idx, idx+1), args...)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca PO.", err)
 	}

@@ -8,13 +8,29 @@ type Address = { label: string; addressType: string; address: string; city: stri
 const newAddress = (): Address => ({ label: "", addressType: "billing", address: "", city: "", postalCode: "", isDefault: false });
 const newContact = (): Contact => ({ name: "", roleTitle: "", phone: "", email: "", isPrimary: false });
 
-export function PartyPeople() {
+export function PartyPeople({ quick = false }: { quick?: boolean }) {
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const changeAddress = (index: number, patch: Partial<Address>) =>
     setAddresses((current) => current.map((entry, at) => at === index ? { ...entry, ...patch } : entry));
   const changeContact = (index: number, patch: Partial<Contact>) =>
     setContacts((current) => current.map((entry, at) => at === index ? { ...entry, ...patch } : entry));
+  if (quick) {
+    const contact = contacts[0] ?? { ...newContact(), isPrimary: true };
+    const address = addresses[0] ?? { ...newAddress(), label: "Utama", isDefault: true };
+    return <div className="form-fields">
+      <input type="hidden" name="contacts" value={JSON.stringify(contact.name.trim() ? [contact] : [])} />
+      <input type="hidden" name="addresses" value={JSON.stringify(address.address.trim() ? [address] : [])} />
+      <label className="form-field"><span>Narahubung utama</span><input value={contact.name} required={!!(contact.phone.trim() || contact.email.trim())} onChange={(event) => setContacts([{ ...contact, name: event.target.value }])} /></label>
+      <label className="form-field"><span>Telepon</span><input type="tel" value={contact.phone}
+        onChange={(event) => setContacts([{ ...contact, phone: event.target.value }])} /></label>
+      <label className="form-field"><span>Email</span><input type="email" value={contact.email}
+        onChange={(event) => setContacts([{ ...contact, email: event.target.value }])} /></label>
+      <label className="form-field"><span>Kota</span><input value={address.city} onChange={(event) => setAddresses([{ ...address, city: event.target.value }])} /></label>
+      <label className="form-field wide"><span>Alamat utama</span><textarea value={address.address} required={!!address.city.trim()}
+        onChange={(event) => setAddresses([{ ...address, address: event.target.value }])} /></label>
+    </div>;
+  }
   return <>
     <input type="hidden" name="addresses" value={JSON.stringify(addresses)} />
     <input type="hidden" name="contacts" value={JSON.stringify(contacts)} />

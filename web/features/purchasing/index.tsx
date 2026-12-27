@@ -2,6 +2,8 @@
 
 import { currentMonthStart, showDate, today } from "@/lib/business-date";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { docPerms, routeToSlug } from "./model";
 import { useSession } from "@/components/session";
 import { chainTypeToHref } from "@/lib/purchasing";
 import { salesChainTypeToHref } from "@/lib/sales";
@@ -10,7 +12,7 @@ import { CircleAlert, ShieldAlert } from "lucide-react";
 import { ResourceList, type Edit, type ListConfig, type Pair, type Row, str } from "@/components/resource-list";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
-import { api, apiAll, ApiError } from "@/lib/api";
+import { api, apiAll, ApiError, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { formatDecimal, sumDecimals } from "@/lib/decimal";
 import { statusColumn } from "@/lib/screen-fields";
@@ -41,6 +43,7 @@ function listConfig(route: string, endpoint: string, columns: Pair[], extra: Par
 }
 
 export function PurchaseListScreen({ path }: { path: string }) {
+  const user = useSession();
   const kind = purchasingListKinds[path];
   const screen = findScreen(path);
   const configs: Record<string, ListConfig> = {
@@ -113,7 +116,14 @@ export function PurchaseListScreen({ path }: { path: string }) {
   };
   const config = configs[kind];
   if (!screen || !config) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
-  return <ResourceList screen={screen} config={config} />;
+  const slug = routeToSlug[kind];
+  const canCreate = slug ? has(user, docPerms[slug].create) : has(user, "purchase_orders:create");
+  const createOptions = kind === "orders" && has(user, "purchase_orders:view")
+    ? [{ href: "/purchasing/requests?status=posted", label: "Buat dari permintaan pembelian" }]
+    : ["receipts", "bills"].includes(kind) && has(user, "purchase_orders:view")
+      ? [{ href: "/purchasing/orders?status=posted", label: "Buat dari pesanan pembelian" }] : undefined;
+  return <ResourceList screen={screen} config={canCreate ? { ...config, createOptions }
+    : { ...config, create: undefined, createHref: undefined }} />;
 }
 
 export function WithholdingTypesScreen({ path }: { path: string }) {
@@ -403,9 +413,10 @@ export function APAgingScreen({ path }: { path: string }) {
 
 export function PurchasingReportScreen({ path }: { path: string }) {
   const screen = findScreen(path);
-  const [from, setFrom] = useState(() => currentMonthStart());
-  const [to, setTo] = useState(() => today());
-  const [branchId, setBranchId] = useState("");
+  const params = useSearchParams();
+  const [from, setFrom] = useState(() => params.get("from") || currentMonthStart());
+  const [to, setTo] = useState(() => params.get("to") || today());
+  const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
     api<{ data: { id: string; name: string }[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);

@@ -3,23 +3,21 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CircleAlert, Download, Printer } from "lucide-react";
+import { CircleAlert, Download, Printer } from "lucide-react";
 import { FormFields, readFormValues } from "@/components/document-form";
+import { DetailLayout, DetailSection, useDetailNeighbors } from "@/components/detail-layout";
 import { PageHeader } from "@/components/page-header";
 import { ResourceList, display, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { EmptyState } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
 import { settings } from "@/lib/navigation";
-import { activeStatus, choices, dateColumn, field, pairs, q, withValues } from "@/lib/screen-fields";
-import { useActorName } from "@/lib/use-actor-name";
-import { auditActions, auditLabel } from "./audit";
+import { activeStatus, choices, field, pairs, q, withValues } from "@/lib/screen-fields";
 import "@/components/document-page.css";
 
 const branches = settings.find((item) => item.path === "/settings/branches")!;
 const columns = [...pairs({ code: "Kode", name: "Nama", nitku: "NITKU", docSeries: "Seri dokumen" }), activeStatus];
 const descriptions = pairs({ address: "Alamat", phone: "Telepon" });
-const activityDate = dateColumn("at", "Waktu (WIB)", true);
 const fields = [
   field("code", "Kode", { required: true }), field("name", "Nama", { required: true }),
   field("docSeries", "Seri dokumen", { required: true }), field("nitku", "NITKU"),
@@ -43,6 +41,7 @@ export function BranchesScreen() {
 export function BranchPage({ id }: { id?: string }) {
   const user = useSession();
   const router = useRouter();
+  const neighbors = useDetailNeighbors(branches.path, id);
   const canView = has(user, "branches:view");
   const canEdit = has(user, "branches:create");
   const allowed = id ? canView : canEdit;
@@ -168,44 +167,31 @@ export function BranchPage({ id }: { id?: string }) {
   const details = [...columns.filter(({ key }) => key !== "active"), ...descriptions];
   const canExport = has(user, ["branches:export", "audit_log:export"]);
   return <>
-    <header className="page-header document-header">
-      <div className="document-heading">
-        <Link href={canView ? branches.path : "/"} className="document-back"><ArrowLeft aria-hidden="true" /> Cabang</Link>
-        <span className="muted" aria-hidden="true">/</span>
-        <h1 ref={heading} tabIndex={-1}>{row ? String(row.code) : "Cabang baru"}</h1>
-        {row && activeStatus.render?.(row)}
-        {dirty && <span className="muted" role="status">Belum disimpan</span>}
-      </div>
-      <div className="header-actions document-actions">
-        {!showForm && row && <>
-          {canExport && <a className="button outline" href={`/api${endpoint}/export`}><Download /> Unduh CSV</a>}
-          <a className="button outline" href={`/api${endpoint}/pdf`} target="_blank" rel="noopener noreferrer">
-            <Printer /> Cetak
-          </a>
-        </>}
-        {editing && <button className="button" disabled={saving} onClick={() => {
+    <DetailLayout list={{ label: "Cabang", href: canView ? branches.path : "/" }} title={row ? String(row.code) : "Cabang baru"}
+      status={showForm ? <span className="badge warn">Belum disimpan</span> : row && activeStatus.render?.(row)}
+      identity={id && row ? { entity: "branch", id, branchId: id } : undefined}
+      headingRef={heading} editing={showForm} {...neighbors}
+      reload={() => setRevision((value) => value + 1)} createHref={canEdit ? `${branches.path}/new` : undefined}
+      print={!showForm && row && <a className="button outline" href={`/api${endpoint}/pdf`} target="_blank" rel="noopener noreferrer"><Printer /> Cetak</a>}
+      actions={[
+        !showForm && row && canExport && <a key="csv" className="button outline" href={`/api${endpoint}/export`}><Download /> Unduh CSV</a>,
+        editing && <button key="cancel" className="button" disabled={saving} onClick={() => {
           if (dirty && !window.confirm("Buang perubahan yang belum disimpan?")) return;
           setEditing(false);
           setDirty(false);
           setProblem("");
           heading.current?.focus();
-        }}>Batal ubah</button>}
-        {showForm ? <button className="button primary" type="submit" form="branch-form"
-          aria-keyshortcuts="Control+S Meta+S" disabled={saving || (!!id && !dirty)}>
-          {saving ? "Menyimpan…" : "Simpan"}
-        </button> : canEdit && <button className="button primary" onClick={() => {
-          setNotice("");
-          setEditing(true);
-        }}>Ubah cabang</button>}
-      </div>
-    </header>
+        }}>Batal ubah</button>,
+      ]}
+      primary={showForm ? <button className="button primary" type="submit" form="branch-form"
+        aria-keyshortcuts="Control+S Meta+S" disabled={saving || (!!id && !dirty)}>{saving ? "Menyimpan…" : "Simpan"}</button>
+        : canEdit && <button className="button primary" onClick={() => { setNotice(""); setEditing(true); }}>Ubah cabang</button>}>
     <div className="document-content">
       {problem && <div ref={summary} tabIndex={-1} className="document-summary">
         <p className="form-message" role="alert">{problem}</p>
       </div>}
       {notice && <p role="status" className="document-section muted">{notice}</p>}
-      <section aria-label="Rincian cabang" className="document-section document-details">
-        <h2>Rincian</h2>
+      <DetailSection title="Informasi cabang">
         {showForm ? <form id="branch-form" ref={form} onSubmit={save} onChange={() => { setDirty(true); setProblem(""); }}>
           <fieldset className="form-fields document-fields" disabled={saving}>
             <FormFields fields={formFields} />
@@ -214,35 +200,8 @@ export function BranchPage({ id }: { id?: string }) {
           {details.map(({ key, label }) => <div key={key}><dt>{label}</dt><dd>{display(row[key])}</dd></div>)}
           <div><dt>Gudang default</dt><dd>{row.defaultWarehouseId ? "Sudah ditetapkan" : "Belum ditetapkan"}</dd></div>
         </dl>}
-      </section>
-      {!!id && row && !showForm && has(user, "audit_log:view") && <BranchActivity id={id} />}
+      </DetailSection>
     </div>
+    </DetailLayout>
   </>;
-}
-
-function BranchActivity({ id }: { id: string }) {
-  const actorName = useActorName();
-  const [events, setEvents] = useState<Row[]>();
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    const query = new URLSearchParams({ entity: "branch", entityId: id, branchId: id, limit: "10" });
-    api<{ data: Row[] | null }>(`/audit?${query}`, { signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) setEvents(data ?? []); })
-      .catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
-    return () => controller.abort();
-  }, [id, retry]);
-
-  return <section className="document-section" aria-label="Aktivitas cabang">
-    <h2>Aktivitas</h2>
-    {error ? <div className="document-activity-error" role="alert"><p>{error}</p>
-      <button className="button" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Coba lagi</button>
-    </div> : !events ? <p role="status" className="muted">Memuat aktivitas…</p> :
-      events.length ? <ol className="document-timeline">{events.map((event) => <li key={event.id}>
-        <strong>{auditLabel(auditActions, String(event.action ?? ""))}</strong>
-        <p className="muted">{actorName(event.actorId, event.actorEmail)} · {activityDate.render?.(event)}</p>
-        {typeof event.reason === "string" && <p>{event.reason}</p>}
-      </li>)}</ol> : <p className="muted">Belum ada aktivitas.</p>}
-  </section>;
 }

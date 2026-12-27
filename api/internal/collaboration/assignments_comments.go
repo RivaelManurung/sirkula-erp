@@ -359,6 +359,8 @@ func (s *Service) ListTimeline(ctx context.Context, entity, entityID string) ([]
 			return nil, shared.Internal("Gagal memindai riwayat aktivitas.", err)
 		}
 		e.Kind = "activity"
+		e.Before = shared.RedactJSON(e.Before)
+		e.After = shared.RedactJSON(e.After)
 		out = append(out, e)
 	}
 	aRows.Close()

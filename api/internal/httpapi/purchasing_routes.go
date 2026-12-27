@@ -298,7 +298,11 @@ func (s *Server) registerPurchasingRoutes(prot *gin.RouterGroup) {
 
 	// --- Purchase orders ---
 	prot.GET("/purchase-orders", func(c *gin.Context) {
-		data, total, err := p.ListPurchaseOrders(c.Request.Context(), currentActor(c), c.Query("branchId"), c.Query("vendorId"), c.Query("status"), c.Query("q"), purchasingQuery(c, "limit", 50), purchasingQuery(c, "offset", 0))
+		qp, ok := parseListQuery(c)
+		if !ok {
+			return
+		}
+		data, total, err := p.ListPurchaseOrders(c.Request.Context(), currentActor(c), c.Query("branchId"), c.Query("vendorId"), c.Query("status"), c.Query("q"), purchasingQuery(c, "limit", 50), purchasingQuery(c, "offset", 0), qp)
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -420,7 +424,11 @@ func (s *Server) registerPurchasingRoutes(prot *gin.RouterGroup) {
 
 	// --- Goods receipts ---
 	prot.GET("/goods-receipts", func(c *gin.Context) {
-		data, total, err := p.ListGoodsReceipts(c.Request.Context(), currentActor(c), c.Query("branchId"), c.Query("vendorId"), c.Query("poId"), c.Query("status"), purchasingQuery(c, "limit", 50), purchasingQuery(c, "offset", 0))
+		qp, ok := parseListQuery(c)
+		if !ok {
+			return
+		}
+		data, total, err := p.ListGoodsReceipts(c.Request.Context(), currentActor(c), c.Query("branchId"), c.Query("vendorId"), c.Query("poId"), c.Query("status"), purchasingQuery(c, "limit", 50), purchasingQuery(c, "offset", 0), qp)
 		if err != nil {
 			writeErr(c, err)
 			return
@@ -492,7 +500,11 @@ func (s *Server) registerPurchasingRoutes(prot *gin.RouterGroup) {
 
 	// --- Vendor bills ---
 	prot.GET("/vendor-bills", func(c *gin.Context) {
-		data, total, err := p.ListVendorBills(c.Request.Context(), currentActor(c), c.Query("branchId"), c.Query("vendorId"), c.Query("status"), c.Query("q"), purchasingQuery(c, "limit", 50), purchasingQuery(c, "offset", 0))
+		qp, ok := parseListQuery(c)
+		if !ok {
+			return
+		}
+		data, total, err := p.ListVendorBills(c.Request.Context(), currentActor(c), c.Query("branchId"), c.Query("vendorId"), c.Query("status"), c.Query("q"), purchasingQuery(c, "limit", 50), purchasingQuery(c, "offset", 0), qp)
 		if err != nil {
 			writeErr(c, err)
 			return

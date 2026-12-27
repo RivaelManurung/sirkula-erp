@@ -28,6 +28,9 @@ type SalesInvoiceFilter struct {
 	To         string
 	Limit      int
 	Offset     int
+	Filters    []shared.ListFilter
+	SortBy     string
+	SortDir    string
 }
 
 // SalesInvoiceLineInput represents a line when creating or updating a sales invoice.
@@ -547,6 +550,35 @@ func (s *Service) ListSalesInvoices(ctx context.Context, actor *auth.Actor, f Sa
 		args = append(args, "%"+q+"%")
 		idx++
 	}
+	extraSQL, extraArgs, nextIdx, err := shared.BuildFilterSQL(f.Filters, map[string]shared.FilterFieldSpec{
+		"docNumber":  {Column: "si.doc_number", Type: shared.FieldText},
+		"status":     {Column: "si.status", Type: shared.FieldText},
+		"branchId":   {Column: "si.branch_id", Type: shared.FieldText},
+		"customerId": {Column: "si.customer_id", Type: shared.FieldText},
+		"docDate":    {Column: "si.doc_date", Type: shared.FieldDate},
+		"dueDate":    {Column: "si.due_date", Type: shared.FieldDate},
+		"grandTotal": {Column: "si.grand_total", Type: shared.FieldNumeric},
+		"createdAt":  {Column: "si.created_at", Type: shared.FieldTimestamp},
+		"updatedAt":  {Column: "si.updated_at", Type: shared.FieldTimestamp},
+	}, idx)
+	if err != nil {
+		return nil, 0, err
+	}
+	where += extraSQL
+	args = append(args, extraArgs...)
+	idx = nextIdx
+	orderSQL, err := shared.BuildSortSQL(f.SortBy, f.SortDir, map[string]string{
+		"docNumber":  "si.doc_number",
+		"docDate":    "si.doc_date",
+		"dueDate":    "si.due_date",
+		"status":     "si.status",
+		"grandTotal": "si.grand_total",
+		"createdAt":  "si.created_at",
+		"updatedAt":  "si.updated_at",
+	}, "si.posting_date DESC, si.created_at DESC")
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var total int
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM sales_invoice si LEFT JOIN party p ON p.id = si.customer_id `+where, args...).Scan(&total); err != nil {
@@ -571,9 +603,9 @@ func (s *Service) ListSalesInvoices(ctx context.Context, actor *auth.Actor, f Sa
 		LEFT JOIN branch b ON b.id = si.branch_id
 		LEFT JOIN party p ON p.id = si.customer_id
 		%s
-		ORDER BY si.posting_date DESC, si.created_at DESC
+		ORDER BY %s
 		LIMIT $%d OFFSET $%d
-	`, where, idx, idx+1), args...)
+	`, where, orderSQL, idx, idx+1), args...)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca daftar faktur penjualan.", err)
 	}

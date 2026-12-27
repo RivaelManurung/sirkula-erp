@@ -83,6 +83,8 @@ func buildEntityDefs() map[string]entityDef {
 	add(res("admin_settings"), noBranch, noOwner, "company", "role", "app_user", "system_setting", "email_setting",
 		"api_token", "webhook_subscription", "custom_field_definition", "backup_log", "job_record", "approval_delegation")
 	add(res("admin_settings"), branch, noOwner, "approval_rule", "doc_counter", "email_outbox")
+	add(res("production"), branch, noOwner, "mfg_work_order", "mfg_job_card", "mfg_quality_inspection", "mfg_subcontract_order", "mfg_mrp_proposal")
+	add(res("production"), noBranch, noOwner, "mfg_bom", "mfg_routing", "mfg_work_center")
 
 	// Journals carry their branch on the lines; every line must be visible. A manual
 	// journal is also addressed by the draft it was posted from.

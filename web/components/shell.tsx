@@ -8,6 +8,7 @@ import { canAccessScreen, home, modules as allModules } from "@/lib/navigation";
 import { ThemePicker } from "./theme";
 import { Brand } from "./brand";
 import { useSession } from "./session";
+import { documentHref } from "@/lib/document-links";
 import { api, has } from "@/lib/api";
 import { workspaceOf, workspacePath } from "@/lib/workspaces";
 
@@ -28,7 +29,23 @@ type NotificationItem = {
   readAt?: string | null;
   isRead?: boolean;
   createdAt?: string;
+  entity?: string;
+  entityId?: string;
 };
+
+const searchChips = [
+  { key: "all", label: "Semua", types: "" },
+  { key: "page", label: "Halaman", types: "" },
+  { key: "item", label: "Barang", types: "item" },
+  { key: "party", label: "Kontak", types: "party" },
+  { key: "sales", label: "Penjualan", types: "quotation,sales_order,delivery_note,sales_invoice" },
+  { key: "purchasing", label: "Pembelian", types: "purchase_request,purchase_order,goods_receipt,vendor_bill" },
+  { key: "inventory", label: "Persediaan", types: "warehouse,stock_transfer" },
+  { key: "accounting", label: "Akuntansi", types: "account,fixed_asset,journal_entry" },
+  { key: "employee", label: "Karyawan", types: "employee" },
+] as const;
+
+type SearchChip = (typeof searchChips)[number]["key"];
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -43,31 +60,45 @@ export function Shell({ children }: { children: React.ReactNode }) {
     ?? modules.find((module) => module.screens.some((screen) => currentScreen(screen.path))) ?? modules[0];
   const [sidebarOpen, setSidebarOpen] = useState<boolean | null>(null);
   const [search, setSearch] = useState("");
+  const [searchChip, setSearchChip] = useState<SearchChip>("all");
+  const [dataResults, setDataResults] = useState<{ key: string; items: { type: string; label: string; id: string; code?: string; title: string }[]; error?: string }>();
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [notificationError, setNotificationError] = useState("");
+  const [notificationLimit, setNotificationLimit] = useState(20);
+  const [notificationTotal, setNotificationTotal] = useState(0);
+  const notificationRequest = useRef<AbortController | null>(null);
   const [selected, setSelected] = useState(0);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const palette = useRef<HTMLDialogElement>(null);
 
   async function loadNotifications() {
+    notificationRequest.current?.abort();
+    const controller = new AbortController();
+    notificationRequest.current = controller;
+    setNotificationError("");
     try {
-      const r = await api<{ data?: NotificationItem[]; unreadCount?: number }>("/notifications?limit=20");
+      const r = await api<{ data?: NotificationItem[]; unreadCount?: number; total?: number }>(`/notifications?limit=${notificationLimit}&unreadOnly=${unreadOnly}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setNotificationTotal(r.total ?? r.data?.length ?? 0);
       setNotifications(r.data ?? []);
       setUnreadCount(typeof r.unreadCount === "number" ? r.unreadCount : (r.data ?? []).filter((n) => !n.isRead && !n.readAt).length);
-    } catch {
-      // Abaikan bila endpoint belum aktif atau pengguna tanpa sesi.
+    } catch (error) {
+      if (!controller.signal.aborted) setNotificationError((error as Error).message);
     }
   }
 
   useEffect(() => {
     void loadNotifications();
-  }, [path]);
+    return () => notificationRequest.current?.abort();
+  }, [path, unreadOnly, notificationLimit]);
 
   async function markRead(id: string) {
     try {
       await api(`/notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
       await loadNotifications();
-    } catch {
-      // Biarkan diam.
+    } catch (error) {
+      setNotificationError((error as Error).message);
     }
   }
 
@@ -75,8 +106,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     try {
       await api("/notifications/read-all", { method: "POST" });
       await loadNotifications();
-    } catch {
-      // Biarkan diam.
+    } catch (error) {
+      setNotificationError((error as Error).message);
     }
   }
 
@@ -84,13 +115,39 @@ export function Shell({ children }: { children: React.ReactNode }) {
     try {
       await api("/notifications/generate", { method: "POST" });
       await loadNotifications();
-    } catch {
-      // Biarkan diam.
+    } catch (error) {
+      setNotificationError((error as Error).message);
     }
   }
 
-  const results = modules.flatMap((module) => module.screens)
-    .filter((screen) => screen.title.toLocaleLowerCase("id").includes(search.toLocaleLowerCase("id")));
+  const keyword = search.trim();
+  const activeChip = searchChips.find((chip) => chip.key === searchChip) ?? searchChips[0];
+  const searchKey = `${searchChip}:${keyword}`;
+  const shouldSearchData = !!keyword && searchChip !== "page";
+  useEffect(() => {
+    if (!shouldSearchData) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      const qs = new URLSearchParams({ q: keyword, limit: "5" });
+      if (activeChip.types) qs.set("types", activeChip.types);
+      api<{ data: { results: NonNullable<typeof dataResults>["items"] } }>(`/search?${qs}`, { signal: controller.signal })
+        .then(({ data }) => { if (!controller.signal.aborted) setDataResults({ key: searchKey, items: data.results ?? [] }); })
+        .catch((error: Error) => { if (!controller.signal.aborted) setDataResults({ key: searchKey, items: [], error: error.message }); });
+    }, 180);
+    return () => { window.clearTimeout(timeout); controller.abort(); };
+  }, [keyword, searchChip, searchKey, shouldSearchData, activeChip.types]);
+  const found = shouldSearchData && dataResults?.key === searchKey ? dataResults : undefined;
+  const results = [
+    ...(searchChip === "all" || searchChip === "page"
+      ? modules.flatMap((module) => module.screens)
+        .filter((screen) => screen.title.toLocaleLowerCase("id").includes(keyword.toLocaleLowerCase("id")))
+        .map((screen) => ({ href: screen.path, title: screen.title, icon: screen.icon, label: "Halaman", code: "" }))
+      : []),
+    ...(found?.items ?? []).flatMap((result) => {
+      const href = documentHref(result.type, result.id);
+      return href ? [{ href, title: result.title || result.code || result.label, label: result.label, code: result.code, icon: undefined }] : [];
+    }),
+  ];
 
   const sidebarScreens = [{ ...home, path: workspacePath(active.title) }, ...active.screens.filter((screen) => screen !== home)];
   const sidebarLink = ({ path: href, title, icon: Icon }: (typeof sidebarScreens)[number], nested = false) => (
@@ -99,6 +156,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   function openPalette() {
     setSearch("");
+    setSearchChip("all");
     setSelected(0);
     if (!palette.current?.open) palette.current?.showModal();
   }
@@ -119,7 +177,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <nav className="rail" aria-label="Modul">
         <Link href="/" className="rail-brand" aria-label="Sirkula ERP"><Brand /></Link>
         <div className="rail-group">
-          <button className="rail-button" aria-label="Cari halaman" title="Cari halaman (Ctrl / ⌘ K)" onClick={openPalette}><Search /></button>
+          <button className="rail-button" aria-label="Cari halaman dan data" title="Cari halaman dan data (Ctrl / ⌘ K)" onClick={openPalette}><Search /></button>
           <details className="rail-details">
             <summary className="rail-button" aria-label="Notifikasi" title="Notifikasi" style={{ position: "relative" }} onClick={() => void loadNotifications()}>
               <Bell />
@@ -133,13 +191,24 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   {has(user, "admin_settings:create") && <button type="button" className="button" style={{ fontSize: 11, padding: "2px 6px" }} onClick={() => void generateNotifications()}>Pindai</button>}
                 </span>
               </div>
+              <div className="segmented" role="group" aria-label="Tampilan notifikasi">
+                <button type="button" aria-pressed={!unreadOnly} onClick={() => { if (unreadOnly) setNotifications([]); setUnreadOnly(false); setNotificationLimit(20); }}>Semua</button>
+                <button type="button" aria-pressed={unreadOnly} onClick={() => { if (!unreadOnly) setNotifications([]); setUnreadOnly(true); setNotificationLimit(20); }}>Belum dibaca</button>
+              </div>
+              {notificationError && <p role="alert">{notificationError}</p>}
               {notifications.length === 0 ? <p className="muted">Belum ada notifikasi.</p> : (
                 <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 6 }}>
                   {notifications.map((n) => {
                     const unread = !n.isRead && !n.readAt;
+                    const href = n.entity && n.entityId ? documentHref(n.entity, n.entityId) : undefined;
                     return (
                       <li key={n.id} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 6, opacity: unread ? 1 : 0.65 }}>
-                        <div style={{ fontSize: 12, fontWeight: unread ? 600 : 400 }}>{n.title ?? n.message ?? n.body ?? "Notifikasi"}</div>
+                        <div style={{ fontSize: 12, fontWeight: unread ? 600 : 400 }}>
+                          {href ? <Link href={href} onClick={(event) => {
+                            event.currentTarget.closest("details")?.removeAttribute("open");
+                            if (unread) void markRead(n.id);
+                          }}>{n.title ?? n.message ?? n.body ?? "Notifikasi"}</Link> : n.title ?? n.message ?? n.body ?? "Notifikasi"}
+                        </div>
                         {n.title && (n.message || n.body) && <div className="muted" style={{ fontSize: 11 }}>{n.message ?? n.body}</div>}
                         {unread && <button type="button" className="button" style={{ fontSize: 10, padding: "1px 5px", marginTop: 4 }} onClick={() => void markRead(n.id)}>Sudah dibaca</button>}
                       </li>
@@ -147,6 +216,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   })}
                 </ul>
               )}
+              {notificationTotal > notifications.length && notificationLimit < 200 && <button type="button" className="button" onClick={() => setNotificationLimit((limit) => limit + 20)}>Muat lagi</button>}
             </div>
           </details>
         </div>
@@ -219,7 +289,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           if (item) palette.current?.querySelectorAll("a")[selected]?.click();
         }}>
           <label className="palette-input"><Search />
-            <input autoFocus value={search} placeholder="Cari halaman…" aria-label="Cari halaman"
+            <input autoFocus value={search} placeholder="Cari halaman, barang, kontak, atau dokumen…" aria-label="Cari halaman dan data"
               onChange={(event) => { setSearch(event.target.value); setSelected(0); }}
               onKeyDown={(event) => {
                 if (!results.length || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
@@ -228,12 +298,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
               }} />
             <button type="button" className="button" onClick={() => palette.current?.close()}>Tutup</button>
           </label>
-          <div className="palette-results">
-            {results.map(({ path: href, title, icon: Icon }, index) => (
-              <Link key={href} href={href} className={index === selected ? "highlight" : undefined}
-                onClick={() => palette.current?.close()}><Icon /> {title}</Link>
+          <div className="palette-chips" role="group" aria-label="Filter jenis pencarian">
+            {searchChips.map((chip) => (
+              <button key={chip.key} type="button" className="palette-chip" aria-pressed={searchChip === chip.key}
+                onClick={() => { setSearchChip(chip.key); setSelected(0); }}>{chip.label}</button>
             ))}
-            {!results.length && <p>Halaman tidak ditemukan.</p>}
+          </div>
+          <div className="palette-results">
+            {results.map(({ href, title, icon: Icon, label, code }, index) => (
+              <Link key={`${label}:${href}`} href={href} className={index === selected ? "highlight" : undefined}
+                onClick={() => palette.current?.close()}>{Icon && <Icon />} {title}{code && code !== title && <span className="muted">{code}</span>}<span className="badge">{label}</span></Link>
+            ))}
+            {shouldSearchData && !found && <p className="muted" role="status">Mencari data…</p>}
+            {found?.error && <p role="alert">{found.error}</p>}
+            {!results.length && (!shouldSearchData || (found && !found.error)) && <p>{searchChip !== "all" && searchChip !== "page" && !keyword ? "Ketik kata kunci untuk mencari data." : "Halaman atau data tidak ditemukan."}</p>}
           </div>
         </form>
       </dialog>

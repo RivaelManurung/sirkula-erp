@@ -1,0 +1,208 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api, apiAll, has } from "@/lib/api";
+import { documentHref, documentWritePermissions } from "@/lib/document-links";
+import type { DetailIdentity } from "./detail-layout";
+import { DocumentForm } from "./document-form";
+import { useSession } from "./session";
+
+type Tag = { id: string; name: string };
+type Attachment = { id: string; fileName: string };
+type Assignment = { id: string; assigneeName?: string; assigneeId?: string; dueDate?: string; status: string };
+type History = { id: string; action: string; at: string; actorName?: string; actorEmail?: string; reason?: string; changes?: { field: string; from: unknown; to: unknown }[] };
+type Related = { groups: { entity: string; label: string; count: number; items: { id: string; number?: string; date?: string }[] }[] };
+type Result<T> = { path: string; data?: T; error?: string };
+
+function useDocumentData<T>(path: string, revision = 0) {
+  const [result, setResult] = useState<Result<T>>();
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ data: T }>(path, { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setResult({ path, data }); })
+      .catch((error: Error) => { if (!controller.signal.aborted) setResult({ path, error: error.message }); });
+    return () => controller.abort();
+  }, [path, revision]);
+  return result?.path === path ? result : undefined;
+}
+
+export function displayTime(value?: string) {
+  if (!value) return "";
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? "" : time.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function RelatedDocuments({ identity }: { identity: DetailIdentity }) {
+  const query = new URLSearchParams({ entity: identity.entity, entityId: identity.id });
+  const result = useDocumentData<Related>(`/related-documents?${query}`);
+  return <section className="detail-context">
+    <h2>Dokumen terkait</h2>
+    {!result ? <p className="muted">Memuat dokumen terkait…</p> : result.error ? <p role="alert">{result.error}</p>
+      : !result.data?.groups?.length ? <p className="muted">Belum ada dokumen terkait.</p>
+      : result.data.groups.map((group) => <details key={group.entity} open className="detail-section">
+        <summary>{group.label} <span className="filter-count">{group.count}</span></summary>
+        <ul>{(group.items ?? []).map((item) => {
+          const href = documentHref(group.entity, item.id) ?? (identity.entity === "item" && group.entity === "stock_ledger"
+            ? `/inventory/stock-card?itemId=${encodeURIComponent(identity.id)}` : identity.entity === "item" && group.entity === "stock_balance"
+              ? `/inventory/stock?itemId=${encodeURIComponent(identity.id)}` : undefined);
+          const label = item.number || group.label;
+          return <li key={item.id}>{href ? <Link href={href}>{label}</Link> : label}{item.date && <span className="muted"> · {item.date}</span>}</li>;
+        })}</ul>
+      </details>)}
+  </section>;
+}
+
+const fieldLabels: Record<string, string> = {
+  name: "Nama", code: "Kode", sku: "SKU", status: "Status", active: "Aktif", email: "Email", phone: "Telepon",
+  docdate: "Tanggal dokumen", duedate: "Jatuh tempo", grandtotal: "Total", qty: "Qty", notes: "Catatan",
+  number: "Nomor", docnumber: "Nomor dokumen", description: "Keterangan", unitprice: "Harga satuan",
+};
+const actionLabels: Record<string, string> = {
+  create: "Dibuat", insert: "Dibuat", update: "Diubah", post: "Diposting", submit: "Diajukan",
+  approve: "Disetujui", reject: "Ditolak", cancel: "Dibatalkan", delete: "Dihapus", deactivate: "Dinonaktifkan",
+};
+function safeChanges(changes: History["changes"]) {
+  return (changes ?? []).flatMap(({ field, from, to }) => {
+    const label = fieldLabels[field.toLowerCase().replaceAll("_", "")];
+    if (!label || [from, to].some((value) => value != null && typeof value === "object")) return [];
+    const text = (value: unknown) => typeof value === "boolean" ? value ? "Ya" : "Tidak" : String(value ?? "—");
+    return [{ field, label, from: text(from), to: text(to) }];
+  });
+}
+
+function useHistory(entity: string, id: string) {
+  return useDocumentData<History[]>(`/history/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`);
+}
+
+export function DocumentHistory({ entity, id }: { entity: string; id: string }) {
+  const result = useHistory(entity, id);
+  return <section className="detail-context">
+    <h2>Riwayat</h2>
+    {!result ? <p className="muted">Memuat riwayat…</p> : result.error ? <p role="alert">{result.error}</p>
+      : !result.data?.length ? <p className="muted">Belum ada riwayat.</p>
+      : <ul>{result.data.map((entry) => <li key={entry.id}>
+        <strong>{actionLabels[entry.action] ?? actionLabels[entry.action.replace(/^.*_/, "")] ?? entry.action}</strong>
+        <span className="muted"> · {entry.actorName || entry.actorEmail || "Sistem"} · {displayTime(entry.at)}</span>
+        {entry.reason && <p>{entry.reason}</p>}
+        {safeChanges(entry.changes).map((change) => <p key={change.field}>{change.label} · {change.from} → {change.to}</p>)}
+      </li>)}</ul>}
+  </section>;
+}
+
+export function TagForm({ entity, ids, onClose, onSaved }: { entity: string; ids: string[]; onClose: () => void; onSaved: () => void }) {
+  return <DocumentForm title="Tambah tag" fields={[{ name: "tagName", label: "Nama tag", required: true, max: 40 }]}
+    onClose={onClose} onSave={async ({ tagName }) => {
+      await api("/tags/assign", { method: "POST", body: JSON.stringify({ entity, entityIds: ids, tagName }) });
+      onSaved();
+      onClose();
+    }} />;
+}
+
+export function AssignmentForm({ entity, rows, onClose, onSaved }: {
+  entity: string; rows: { id: string; branchId?: string }[]; onClose: () => void; onSaved: () => void;
+}) {
+  const [users, setUsers] = useState<{ value: string; label: string }[]>();
+  const [problem, setProblem] = useState("");
+  const [pendingRows, setPendingRows] = useState(rows);
+  useEffect(() => {
+    const controller = new AbortController();
+    apiAll<{ id: string; name: string; active?: boolean }>("/users", { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setUsers(data.filter((user) => user.active !== false && user.name).map(({ id, name }) => ({ value: id, label: name }))); })
+      .catch((error: Error) => { if (!controller.signal.aborted) setProblem(error.message); });
+    return () => controller.abort();
+  }, []);
+  return <DocumentForm title="Tugaskan dokumen" description={problem || (!users ? "Memuat pengguna…" : undefined)}
+    fields={[{ name: "assigneeId", label: "Petugas", kind: "select", options: users, required: true },
+      { name: "dueDate", label: "Tenggat", kind: "date" }, { name: "notes", label: "Catatan", kind: "textarea" }]}
+    onClose={onClose} onSave={async (values) => {
+      let completed = 0;
+      try {
+        for (const row of pendingRows) {
+          await api("/assignments", { method: "POST", body: JSON.stringify({ ...values, entity, entityId: row.id, branchId: row.branchId }) });
+          completed++;
+          setPendingRows(pendingRows.slice(completed));
+        }
+      } catch (error) {
+        throw new Error(`${rows.length - pendingRows.length + completed} dari ${rows.length} penugasan tersimpan. ${(error as Error).message}`);
+      }
+      onSaved();
+      onClose();
+    }} />;
+}
+
+export function DocumentContext({ identity }: { identity: DetailIdentity }) {
+  const user = useSession();
+  const { entity, id, branchId, updatedAt, createdAt } = identity;
+  const [revision, setRevision] = useState(0);
+  const [action, setAction] = useState<"tag" | "assign" | Attachment>();
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const changed = () => setRevision((value) => value + 1);
+  const query = new URLSearchParams({ entity, entityId: id });
+  const admin = has(user, "admin_settings:view");
+  const tags = useDocumentData<Tag[]>(`/tags/assignments?${query}`, revision);
+  const files = useDocumentData<Attachment[]>(`/attachments?${query}`, revision);
+  const assignments = useDocumentData<Assignment[]>(`/assignments?${query}&scope=${admin ? "all" : "mine"}`, revision);
+  const history = useHistory(entity, id);
+  const created = history?.data?.find((item) => /(^|_)(create|insert)$/.test(item.action));
+  const write = !!files && !files.error && has(user, documentWritePermissions(entity)) && (!branchId || user.branchIds.includes(branchId));
+  async function run(request: () => Promise<unknown>) {
+    setProblem("");
+    setBusy(true);
+    try { await request(); changed(); }
+    catch (error) { setProblem((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <>
+    {problem && <p className="form-message" role="alert">{problem}</p>}
+    <section>
+      <h3>Penugasan</h3>
+      {assignments?.data?.map((item) => <p key={item.id}>{(item.assigneeName !== item.assigneeId && item.assigneeName) || "Petugas"}{item.dueDate && ` · ${item.dueDate}`}</p>)}
+      {assignments?.error && <p role="alert">{assignments.error}</p>}
+      {assignments?.data?.length === 0 && <p className="muted">{admin ? "Belum ada penugasan." : "Tidak ada tugas untuk Anda."}</p>}
+      {admin && branchId && assignments?.data && <button className="button" type="button" onClick={() => setAction("assign")}>Tugaskan</button>}
+    </section>
+    <section>
+      <h3>Lampiran</h3>
+      {files?.data?.map((file) => <div className="inline-actions" key={file.id}>
+        <a href={`/api/attachments/${encodeURIComponent(file.id)}/download`}>{file.fileName}</a>
+        {write && <button type="button" className="button" onClick={() => setAction(file)}>Hapus</button>}
+      </div>)}
+      {files?.error && <p role="alert">{files.error}</p>}
+      {files?.data?.length === 0 && <p className="muted">Belum ada lampiran.</p>}
+      {write && <form className="attachment-upload" onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const body = new FormData(form);
+        body.set("entity", entity);
+        body.set("entityId", id);
+        if (branchId) body.set("branchId", branchId);
+        void run(async () => { await api("/attachments", { method: "POST", body }); form.reset(); });
+      }}>
+        <input type="file" name="file" aria-label="Berkas lampiran" required />
+        <button type="submit" className="button" disabled={busy}>Unggah</button>
+      </form>}
+    </section>
+    <section>
+      <h3>Tag</h3>
+      {tags?.data?.map((tag) => <span key={tag.id} className="badge document-tag">{tag.name}
+        <button type="button" className="button icon-button" aria-label={`Lepas tag ${tag.name}`} disabled={busy}
+          onClick={() => void run(() => api(`/tags/assign?${query}&tagId=${encodeURIComponent(tag.id)}`, { method: "DELETE" }))}>×</button>
+      </span>)}
+      {tags?.error && <p role="alert">{tags.error}</p>}
+      {tags?.data && <button type="button" className="button" onClick={() => setAction("tag")}>Tambah tag</button>}
+    </section>
+    {(updatedAt || history?.data?.[0]?.at) && <p className="muted">Diubah {displayTime(updatedAt || history?.data?.[0]?.at)}</p>}
+    {(createdAt || created) && <p className="muted">Dibuat {displayTime(createdAt || created?.at)}{created && ` · ${created.actorName || created.actorEmail || "Sistem"}`}</p>}
+    {action === "tag" && <TagForm entity={entity} ids={[id]} onClose={() => setAction(undefined)} onSaved={changed} />}
+    {action === "assign" && <AssignmentForm entity={entity} rows={[{ id, branchId }]} onClose={() => setAction(undefined)} onSaved={changed} />}
+    {typeof action === "object" && <DocumentForm title={`Hapus lampiran ${action.fileName}`} submitLabel="Hapus"
+      fields={[{ name: "reason", label: "Alasan", required: true }]} onClose={() => setAction(undefined)}
+      onSave={async (body) => {
+        await api(`/attachments/${encodeURIComponent(action.id)}`, { method: "DELETE", body: JSON.stringify(body) });
+        changed();
+        setAction(undefined);
+      }} />}
+  </>;
+}

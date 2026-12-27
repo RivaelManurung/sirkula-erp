@@ -352,7 +352,13 @@ func (s *Server) handleUpdateSystemSettings(c *gin.Context) {
 }
 
 func (s *Server) handleGetEntityHistory(c *gin.Context) {
-	data, err := s.platform.GetEntityHistory(c.Request.Context(), currentActor(c), c.Param("entity"), c.Param("entityId"))
+	limit := 50
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	data, err := s.platform.GetEntityHistory(c.Request.Context(), currentActor(c), c.Param("entity"), c.Param("entityId"), limit)
 	if err != nil {
 		writeErr(c, err)
 		return
@@ -490,12 +496,19 @@ func (s *Server) handleUpdateFiscalYear(c *gin.Context) {
 }
 
 func (s *Server) handleListAccounts(c *gin.Context) {
+	qp, ok := parseListQuery(c)
+	if !ok {
+		return
+	}
 	data, err := s.master.ListAccounts(c.Request.Context(), currentActor(c), master.AccountFilter{
 		RootType:    c.Query("rootType"),
 		AccountType: c.Query("accountType"),
 		IsGroup:     parseBoolPtr(c.Query("isGroup")),
 		Active:      parseBoolPtr(c.Query("active")),
 		Q:           c.Query("q"),
+		Filters:     qp.Filters,
+		SortBy:      qp.SortBy,
+		SortDir:     qp.SortDir,
 	})
 	if err != nil {
 		writeErr(c, err)
@@ -767,10 +780,17 @@ func (s *Server) handleGeneratePaymentSchedule(c *gin.Context) {
 }
 
 func (s *Server) handleListWarehouses(c *gin.Context) {
+	qp, ok := parseListQuery(c)
+	if !ok {
+		return
+	}
 	data, err := s.master.ListWarehouses(c.Request.Context(), currentActor(c), master.WarehouseFilter{
 		BranchID: c.Query("branchId"),
 		Type:     c.Query("type"),
 		Active:   parseBoolPtr(c.Query("active")),
+		Filters:  qp.Filters,
+		SortBy:   qp.SortBy,
+		SortDir:  qp.SortDir,
 	})
 	if err != nil {
 		writeErr(c, err)
@@ -882,6 +902,10 @@ func (s *Server) handleUpdateUOM(c *gin.Context) {
 }
 
 func (s *Server) handleListItems(c *gin.Context) {
+	qp, ok := parseListQuery(c)
+	if !ok {
+		return
+	}
 	data, total, err := s.master.ListItems(c.Request.Context(), currentActor(c), master.ItemFilter{
 		Q:          c.Query("q"),
 		CategoryID: c.Query("categoryId"),
@@ -889,6 +913,9 @@ func (s *Server) handleListItems(c *gin.Context) {
 		Active:     parseBoolPtr(c.Query("active")),
 		Limit:      parseIntQuery(c, "limit", 50),
 		Offset:     parseIntQuery(c, "offset", 0),
+		Filters:    qp.Filters,
+		SortBy:     qp.SortBy,
+		SortDir:    qp.SortDir,
 	})
 	if err != nil {
 		writeErr(c, err)
@@ -1063,6 +1090,10 @@ func (s *Server) ownerScope(actor *auth.Actor) string {
 }
 
 func (s *Server) handleListParties(c *gin.Context) {
+	qp, ok := parseListQuery(c)
+	if !ok {
+		return
+	}
 	actor := currentActor(c)
 	data, total, err := s.master.ListParties(c.Request.Context(), actor, master.PartyFilter{
 		Kind:         c.Query("kind"),
@@ -1073,6 +1104,9 @@ func (s *Server) handleListParties(c *gin.Context) {
 		OwnerScopeID: s.ownerScope(actor),
 		Limit:        parseIntQuery(c, "limit", 50),
 		Offset:       parseIntQuery(c, "offset", 0),
+		Filters:      qp.Filters,
+		SortBy:       qp.SortBy,
+		SortDir:      qp.SortDir,
 	})
 	if err != nil {
 		writeErr(c, err)

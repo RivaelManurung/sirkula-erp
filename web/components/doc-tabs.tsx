@@ -45,6 +45,7 @@ export function DocTabs({ fields, values, onChange, decimal, children, readOnly 
     if (field.kind === "check") return <label key={field.name} className="form-field form-check">
       <input type="checkbox" checked={value === "true"} onChange={(event) => set(event.target.checked ? "true" : "false")} />
       <span>{field.label}</span>
+      {field.hint && !readOnly && <span className="form-note">{field.hint}</span>}
     </label>;
     return <label key={field.name} className={`form-field ${field.kind === "textarea" ? "wide" : ""}`}>
       <span>{field.label}{field.required ? " *" : ""}</span>
@@ -64,7 +65,10 @@ export function DocTabs({ fields, values, onChange, decimal, children, readOnly 
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>)}
     </div>}
     {tabs.map(([key]) => <div key={key} hidden={tab !== key}>
-      <div className="form-fields">{fields.filter((field) => tabOf(field) === key).map(input)}</div>
+      {fields.some((field) => tabOf(field) === key) && <details className="detail-section" open>
+        <summary>{key === "main" ? "Informasi dokumen" : tabs.find(([value]) => value === key)?.[1]}</summary>
+        <div className="form-fields">{fields.filter((field) => tabOf(field) === key).map(input)}</div>
+      </details>}
       {key === "main" && children}
     </div>)}
   </>;

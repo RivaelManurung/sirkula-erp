@@ -1,5 +1,8 @@
 "use client";
 
+import { PostedJournalDetail } from "./posted-journal-detail";
+import { useSearchParams } from "next/navigation";
+
 import { Download, Printer } from "lucide-react";
 import { api, apiAll, has } from "@/lib/api";
 import { formatDecimal, sumDecimals, isZeroDecimal } from "@/lib/decimal";
@@ -91,6 +94,7 @@ async function outstandingItems(entries: Row[]) {
 }
 
 export function JournalsScreen() {
+  const entryId = useSearchParams().get("entry");
   const user = useSession();
   const canCreate = has(user, "accounting:create");
   const canPost = has(user, "accounting:post");
@@ -120,11 +124,13 @@ export function JournalsScreen() {
       mapValues: (values: Record<string, unknown>) => ({ ...values, lines: journalPayload(values.lines, doc?.branchId ?? values.branchId) }),
     };
   };
+  if (entryId) return <PostedJournalDetail id={entryId} />;
   return <ResourceList screen={screen} config={{
     endpoint: "/journals",
     item: "Jurnal",
     paged: true,
     detailEndpoint: (r) => idPath("/journals", r),
+    detailTabs: (r) => [{ label: "Akuntansi", content: <LineTable lines={r.lines} /> }],
     columns: [
       ...pairs({ number: "Nomor", branchName: "Cabang", memo: "Keterangan" }),
       dateColumn("postingDate", "Tanggal posting"),
@@ -137,7 +143,7 @@ export function JournalsScreen() {
       dateColumn("postingDate", "Tanggal posting"),
       statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["reversed", "cancelled"]),
       ...pairs({ memo: "Keterangan" }),
-      { key: "lines", label: "Baris jurnal", render: (r: Row) => <LineTable lines={r.lines} /> },
+
     ],
     filters: [
       q("Cari nomor atau keterangan"),
@@ -327,6 +333,8 @@ export function GeneralLedgerReportScreen() {
       { key: "runningBalance", label: "Saldo", numeric: true, render: (r: Row) => r.runningBalance !== undefined ? formatDecimal(str(r, "runningBalance")) : "—" },
     ],
     filters: [
+      { key: "accountId", label: "Akun", server: true, advanced: true, hidden: true },
+      { key: "journalNumber", label: "Nomor jurnal" },
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
       { key: "fromDate", label: "Dari tanggal", server: true },
       { key: "toDate", label: "Sampai tanggal", server: true },

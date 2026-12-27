@@ -275,7 +275,7 @@ func (s *Service) MigrateNumbering(ctx context.Context, actor *auth.Actor, in Mi
 }
 
 // GetEntityHistory returns audit log history for a specific entity record (DOC-08).
-func (s *Service) GetEntityHistory(ctx context.Context, actor *auth.Actor, entity, entityID string) ([]system.AuditEntry, error) {
+func (s *Service) GetEntityHistory(ctx context.Context, actor *auth.Actor, entity, entityID string, limitOpt ...int) ([]system.AuditEntry, error) {
 	if err := auth.Authorize(actor, "", ""); err != nil {
 		return nil, err
 	}
@@ -283,6 +283,13 @@ func (s *Service) GetEntityHistory(ctx context.Context, actor *auth.Actor, entit
 	entityID = strings.TrimSpace(entityID)
 	if entity == "" || entityID == "" {
 		return nil, shared.BadRequest("entity dan entityId wajib diisi.")
+	}
+	limit := 50
+	if len(limitOpt) > 0 && limitOpt[0] > 0 {
+		limit = limitOpt[0]
+		if limit > 200 {
+			limit = 200
+		}
 	}
 	// Without audit_log:view this is only the document timeline (DOC-08): the
 	// record must be readable, and stored values and IP stay with the audit log.
@@ -294,13 +301,16 @@ func (s *Service) GetEntityHistory(ctx context.Context, actor *auth.Actor, entit
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, at, actor_id, actor_email, action, entity, entity_id, branch_id, before, after, reason, request_id, ip
-		FROM audit_log
-		WHERE entity = $1
-		  AND entity_id = $2
-		  AND (branch_id IS NULL OR branch_id = ANY($3))
-		ORDER BY at DESC
-	`, entity, entityID, actor.BranchIDs)
+		SELECT a.id, a.at, a.actor_id, a.actor_email, COALESCE(u.name, a.actor_email, a.actor_id, ''),
+		       a.action, a.entity, a.entity_id, a.branch_id, a.before, a.after, a.reason, a.request_id, a.ip
+		FROM audit_log a
+		LEFT JOIN app_user u ON u.id = a.actor_id
+		WHERE a.entity = $1
+		  AND a.entity_id = $2
+		  AND (a.branch_id IS NULL OR a.branch_id = ANY($3))
+		ORDER BY a.at DESC
+		LIMIT $4
+	`, entity, entityID, actor.BranchIDs, limit)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca riwayat entitas.", err)
 	}
@@ -309,11 +319,19 @@ func (s *Service) GetEntityHistory(ctx context.Context, actor *auth.Actor, entit
 	out := []system.AuditEntry{}
 	for rows.Next() {
 		var e system.AuditEntry
-		if err := rows.Scan(&e.ID, &e.At, &e.ActorID, &e.ActorEmail, &e.Action, &e.Entity, &e.EntityID, &e.BranchID, &e.Before, &e.After, &e.Reason, &e.RequestID, &e.IP); err != nil {
+		var actorName string
+		if err := rows.Scan(&e.ID, &e.At, &e.ActorID, &e.ActorEmail, &actorName, &e.Action, &e.Entity, &e.EntityID, &e.BranchID, &e.Before, &e.After, &e.Reason, &e.RequestID, &e.IP); err != nil {
 			return nil, shared.Internal("Gagal memindai riwayat entitas.", err)
 		}
+		if actorName != "" {
+			e.ActorName = &actorName
+		}
 		if !full {
-			e.Before, e.After, e.IP = nil, nil, nil
+			e.Before, e.After, e.Changes, e.IP = nil, nil, nil, nil
+		} else {
+			e.Before = shared.RedactJSON(e.Before)
+			e.After = shared.RedactJSON(e.After)
+			e.Changes = shared.ComputeAuditChanges(e.Before, e.After)
 		}
 		out = append(out, e)
 	}

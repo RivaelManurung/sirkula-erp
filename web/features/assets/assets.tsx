@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { DetailLayout, DetailSection } from "@/components/detail-layout";
 import { useEffect, useState } from "react";
 import { ArrowLeftRight, Calculator, CircleAlert, History, Landmark, Plus, ShieldAlert, Trash2, X } from "lucide-react";
 import { DocumentForm, type Field } from "@/components/document-form";
@@ -55,6 +58,17 @@ const named = (items: Named[]) => items.filter((i) => i.active !== false).map((i
 export function FixedAssetsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
   const user = useSession();
+  const [revision, setRevision] = useState(0);
+  const documentId = useSearchParams().get("document");
+  const [selected, setSelected] = useState<{ id: string; data?: Asset; error?: string }>();
+  useEffect(() => {
+    if (!documentId) return;
+    const controller = new AbortController();
+    api<{ data: Asset }>(`/fixed-assets/${encodeURIComponent(documentId)}`, { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setSelected({ id: documentId, data }); })
+      .catch((error: Error) => { if (!controller.signal.aborted) setSelected({ id: documentId, error: error.message }); });
+    return () => controller.abort();
+  }, [documentId, revision]);
   const [rows, setRows] = useState<Asset[]>();
   const [categories, setCategories] = useState<Category[]>([]);
   const [departments, setDepartments] = useState<Named[]>([]);
@@ -67,7 +81,6 @@ export function FixedAssetsScreen({ path }: { path: string }) {
   const [history, setHistory] = useState<{ asset: Asset; rows: HistoryRow[] } | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
-  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     // Daftar pendukung boleh gagal (mis. tanpa hak lihat tagihan); form tetap terbuka.
@@ -236,6 +249,63 @@ export function FixedAssetsScreen({ path }: { path: string }) {
       }} />;
   }
 
+  const historyDialog = history && <dialog className="dialog full" ref={(node) => { if (node && !node.open) node.showModal(); }}
+      aria-label="Riwayat Penyusutan" onCancel={() => setHistory(null)}>
+      <header className="form-header">
+        <h2>Riwayat Penyusutan · {history.asset.name}</h2>
+        <button type="button" className="button icon-button" aria-label="Tutup" onClick={() => setHistory(null)}><X /></button>
+      </header>
+      {history.rows.length === 0
+        ? <EmptyState icon={History} title="Belum ada penyusutan" />
+        : <DataTable
+            rows={history.rows}
+            title="Jadwal Penyusutan"
+            columns={[
+              { key: "period", label: "Periode", render: (r) => r.period },
+              { key: "book", label: "Buku", render: (r) => r.book === "fiscal" ? "Fiskal" : "Komersial" },
+              { key: "amount", label: "Beban Susut", numeric: true, render: (r) => formatDecimal(r.amount) },
+              { key: "accumulatedAfter", label: "Akumulasi", numeric: true, render: (r) => formatDecimal(r.accumulatedAfter) },
+              { key: "bookValueAfter", label: "Nilai Buku", numeric: true, render: (r) => formatDecimal(r.bookValueAfter) },
+            ]}
+          />}
+    </dialog>;
+  if (documentId) {
+    const result = selected?.id === documentId ? selected : undefined;
+    const asset = result?.data;
+    if (!asset) return <><PageHeader title={screen.title}><Link className="button" href={path}>Kembali</Link></PageHeader>
+      <p className="notice" role={result?.error ? "alert" : "status"}>{result?.error || "Memuat aset…"}</p></>;
+    const status = assetStatusLabels[asset.status] ?? { label: asset.status };
+    return <>
+      <DetailLayout list={{ label: screen.title, href: path }} title={asset.name}
+        identity={{ entity: "fixed_asset", id: asset.id, branchId: asset.branchId }}
+        status={<Status tone={status.tone}>{status.label}</Status>}
+        reload={() => setRevision((value) => value + 1)}
+        actions={[
+          <button key="history" type="button" onClick={() => void openHistory(asset)}>Riwayat penyusutan</button>,
+          canPost && asset.status === "draft" && <button key="capitalize" type="button"
+            onClick={() => setOpen({ kind: "capitalize", asset, key: makeF6IdempotencyKey("asset-cap") })}>Kapitalisasi</button>,
+          canPost && asset.status === "active" && <button key="transfer" type="button"
+            onClick={() => setOpen({ kind: "transfer", asset, key: makeF6IdempotencyKey("asset-transfer") })}>Transfer</button>,
+          canPost && asset.status === "active" && <button key="dispose" type="button"
+            onClick={() => setOpen({ kind: "dispose", asset, key: makeF6IdempotencyKey("asset-dispose") })}>Lepas</button>,
+        ]}
+        primary={canCreate && asset.status !== "disposed" && <button className="button primary" type="button" onClick={() => setOpen({ kind: "edit", asset })}>Ubah</button>}>
+        {problem && <p className="form-message" role="alert">{problem}</p>}
+        {notice && <p className="notice" role="status">{notice}</p>}
+        <DetailSection title="Identitas aset"><dl className="detail-grid">
+          <div><dt>Kode</dt><dd>{asset.code}</dd></div><div><dt>Kategori</dt><dd>{asset.categoryName || "—"}</dd></div>
+          <div><dt>Cabang</dt><dd>{asset.branchName || "—"}</dd></div><div><dt>Lokasi</dt><dd>{asset.location || "—"}</dd></div>
+          <div><dt>Penanggung jawab</dt><dd>{asset.custodianName || "—"}</dd></div><div><dt>Departemen</dt><dd>{asset.departmentName || "—"}</dd></div>
+        </dl></DetailSection>
+        <DetailSection title="Perolehan dan penyusutan"><dl className="detail-grid">
+          <div><dt>Tanggal perolehan</dt><dd>{asset.acquisitionDate}</dd></div><div><dt>Nilai perolehan</dt><dd>{formatDecimal(asset.acquisitionCost)}</dd></div>
+          <div><dt>Akumulasi susut</dt><dd>{formatDecimal(asset.accumulatedDepreciation)}</dd></div><div><dt>Nilai buku</dt><dd>{formatDecimal(asset.bookValue)}</dd></div>
+        </dl></DetailSection>
+      </DetailLayout>
+      {form()}
+      {historyDialog}
+    </>;
+  }
   return <>
     <PageHeader title={screen.title}>
       <ExportButton entity="fixed_assets" />
@@ -260,7 +330,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
             }))}
             title="Register Aset Tetap"
             columns={[
-              { key: "code", label: "Kode", render: (r) => r.code },
+              { key: "code", label: "Kode", render: (r) => <Link className="cell-action" href={`${path}?document=${encodeURIComponent(r.id)}`}>{r.code}</Link> },
               { key: "name", label: "Nama Aset", render: (r) => r.name },
               { key: "categoryName", label: "Kategori", render: (r) => r.categoryName },
               { key: "branchName", label: "Cabang", render: (r) => r.branchName },
@@ -305,25 +375,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
 
     {form()}
 
-    {history && <dialog className="dialog full" ref={(node) => { if (node && !node.open) node.showModal(); }}
-      aria-label="Riwayat Penyusutan" onCancel={() => setHistory(null)}>
-      <header className="form-header">
-        <h2>Riwayat Penyusutan · {history.asset.name}</h2>
-        <button type="button" className="button icon-button" aria-label="Tutup" onClick={() => setHistory(null)}><X /></button>
-      </header>
-      {history.rows.length === 0
-        ? <EmptyState icon={History} title="Belum ada penyusutan" />
-        : <DataTable
-            rows={history.rows}
-            title="Jadwal Penyusutan"
-            columns={[
-              { key: "period", label: "Periode", render: (r) => r.period },
-              { key: "book", label: "Buku", render: (r) => r.book === "fiscal" ? "Fiskal" : "Komersial" },
-              { key: "amount", label: "Beban Susut", numeric: true, render: (r) => formatDecimal(r.amount) },
-              { key: "accumulatedAfter", label: "Akumulasi", numeric: true, render: (r) => formatDecimal(r.accumulatedAfter) },
-              { key: "bookValueAfter", label: "Nilai Buku", numeric: true, render: (r) => formatDecimal(r.bookValueAfter) },
-            ]}
-          />}
-    </dialog>}
+    {historyDialog}
+
   </>;
 }

@@ -454,6 +454,9 @@ type PartyFilter struct {
 	OwnerScopeID string // ADM-21: if non-empty, only parties with owner_id == OwnerScopeID
 	Limit        int
 	Offset       int
+	Filters      []shared.ListFilter
+	SortBy       string
+	SortDir      string
 }
 
 type PartyAddressInput struct {
@@ -571,6 +574,34 @@ func (s *Service) ListParties(ctx context.Context, actor *auth.Actor, f PartyFil
 	}
 	limit, offset := normalizePagination(f.Limit, f.Offset)
 	where, args, idx := buildPartyWhere(f)
+	extraSQL, extraArgs, nextIdx, err := shared.BuildFilterSQL(f.Filters, map[string]shared.FilterFieldSpec{
+		"code":       {Column: "code", Type: shared.FieldText},
+		"name":       {Column: "name", Type: shared.FieldText},
+		"branchId":   {Column: "branch_id", Type: shared.FieldText},
+		"isCustomer": {Column: "is_customer", Type: shared.FieldBool},
+		"isSupplier": {Column: "is_supplier", Type: shared.FieldBool},
+		"active":     {Column: "active", Type: shared.FieldBool},
+		"email":      {Column: "email", Type: shared.FieldText},
+		"phone":      {Column: "phone", Type: shared.FieldText},
+		"createdAt":  {Column: "created_at", Type: shared.FieldTimestamp},
+		"updatedAt":  {Column: "updated_at", Type: shared.FieldTimestamp},
+	}, idx)
+	if err != nil {
+		return nil, 0, err
+	}
+	where += extraSQL
+	args = append(args, extraArgs...)
+	idx = nextIdx
+	orderSQL, err := shared.BuildSortSQL(f.SortBy, f.SortDir, map[string]string{
+		"code":      "code",
+		"name":      "name",
+		"active":    "active",
+		"createdAt": "created_at",
+		"updatedAt": "updated_at",
+	}, "code ASC")
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var total int
 	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM party "+where, args...).Scan(&total); err != nil {
@@ -580,9 +611,9 @@ func (s *Service) ListParties(ctx context.Context, actor *auth.Actor, f PartyFil
 	args = append(args, limit, offset)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT %s FROM party %s
-		ORDER BY code ASC
+		ORDER BY %s
 		LIMIT $%d OFFSET $%d
-	`, partySelectCols, where, idx, idx+1), args...)
+	`, partySelectCols, where, orderSQL, idx, idx+1), args...)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca daftar kontak.", err)
 	}

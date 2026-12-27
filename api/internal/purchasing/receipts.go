@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -295,20 +296,53 @@ func dateOrNil(s string) *string {
 	return &s
 }
 
-func (s *Service) ListGoodsReceipts(ctx context.Context, actor *auth.Actor, branchID, vendorID, poID, status string, limit, offset int) ([]GoodsReceipt, int, error) {
+func (s *Service) ListGoodsReceipts(ctx context.Context, actor *auth.Actor, branchID, vendorID, poID, status string, limit, offset int, qparams ...shared.ListQueryParams) ([]GoodsReceipt, int, error) {
 	if err := auth.Authorize(actor, "goods_receipts:view", branchID); err != nil {
 		return nil, 0, err
 	}
 	limit, offset = normalizePaging(limit, offset)
-	rows, err := s.pool.Query(ctx, `
-		SELECT `+grCols+`, count(*) OVER()
+	where := `WHERE ($1 = '' OR g.branch_id = $1) AND ($2 = '' OR g.vendor_id = $2) AND ($3 = '' OR g.po_id = $3) AND ($4 = '' OR g.status = $4)`
+	args := []any{strings.TrimSpace(branchID), strings.TrimSpace(vendorID), strings.TrimSpace(poID), strings.TrimSpace(status)}
+	idx := 5
+	orderSQL := "g.created_at DESC, g.id DESC"
+	if len(qparams) > 0 {
+		qp := qparams[0]
+		extraSQL, extraArgs, nextIdx, err := shared.BuildFilterSQL(qp.Filters, map[string]shared.FilterFieldSpec{
+			"number":     {Column: "g.number", Type: shared.FieldText},
+			"status":     {Column: "g.status", Type: shared.FieldText},
+			"branchId":   {Column: "g.branch_id", Type: shared.FieldText},
+			"supplierId": {Column: "g.vendor_id", Type: shared.FieldText},
+			"docDate":    {Column: "g.doc_date", Type: shared.FieldDate},
+			"createdAt":  {Column: "g.created_at", Type: shared.FieldTimestamp},
+			"updatedAt":  {Column: "g.updated_at", Type: shared.FieldTimestamp},
+		}, idx)
+		if err != nil {
+			return nil, 0, err
+		}
+		where += extraSQL
+		args = append(args, extraArgs...)
+		idx = nextIdx
+		orderSQL, err = shared.BuildSortSQL(qp.SortBy, qp.SortDir, map[string]string{
+			"number":    "g.number",
+			"docDate":   "g.doc_date",
+			"status":    "g.status",
+			"createdAt": "g.created_at",
+			"updatedAt": "g.updated_at",
+		}, orderSQL)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	args = append(args, limit, offset)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
+		SELECT %s, count(*) OVER()
 		FROM goods_receipt g
 		LEFT JOIN party v ON v.id = g.vendor_id
 		LEFT JOIN purchase_order po ON po.id = g.po_id
 		LEFT JOIN warehouse w ON w.id = g.warehouse_id
-		WHERE ($1 = '' OR g.branch_id = $1) AND ($2 = '' OR g.vendor_id = $2) AND ($3 = '' OR g.po_id = $3) AND ($4 = '' OR g.status = $4)
-		ORDER BY g.created_at DESC, g.id DESC LIMIT $5 OFFSET $6
-	`, strings.TrimSpace(branchID), strings.TrimSpace(vendorID), strings.TrimSpace(poID), strings.TrimSpace(status), limit, offset)
+		%s
+		ORDER BY %s LIMIT $%d OFFSET $%d
+	`, grCols, where, orderSQL, idx, idx+1), args...)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca penerimaan barang.", err)
 	}

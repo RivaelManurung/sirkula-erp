@@ -1,20 +1,22 @@
 "use client";
 
 import { showDate, today } from "@/lib/business-date";
-import { actionLabel } from "@/lib/action-label";
+import { DetailLayout, DetailSection, useDetailNeighbors } from "@/components/detail-layout";
+import { LineSummary, useLineActions } from "@/components/line-actions";
+import { entityForEndpoint } from "@/lib/document-links";
 import { CustomFields, CustomFieldsView, useCustomFields } from "@/components/custom-fields";
 import { DateInput } from "@/components/date-input";
 import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, CircleAlert, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { CircleAlert, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
-import { formatDecimal, groupTyping, hasFractionalQuantity, parseIdrAmount, parseIdrQty, sumDecimals } from "@/lib/decimal";
+import { formatDecimal, groupTyping, hasFractionalQuantity, parseIdrAmount, parseIdrQty, sumDecimals, calculateLineAmounts } from "@/lib/decimal";
 import { billRow, billRows, chainTypeToHref, docSlugToChainType, isZeroDecimalString, lineQty, receiveRows, keptFields, parseJson, remainingQtyString } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
@@ -74,12 +76,18 @@ export function PurchaseDocPage({ slug, id }: { slug: string; id?: string }) {
 
 function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const router = useRouter();
+  const params = useSearchParams();
   const user = useSession();
   const perms = docPerms[cfg.slug];
   const [opts, setOpts] = useState<Opts>();
   const [doc, setDoc] = useState<Row>();
   const [header, setHeader] = useState<Dict>({});
   const [rows, setRows] = useState<Dict[]>([]);
+  const entity = entityForEndpoint(cfg.apiBase);
+  const neighbors = useDetailNeighbors(cfg.listPath, id);
+  const lineActions = useLineActions(rows.length, (count) => setRows((current) => [
+    ...current, ...Array.from({ length: count }, () => cfg.emptyRow?.() ?? {}),
+  ]), (ids) => setRows((current) => current.filter((_, index) => !ids.includes(index))));
   const [charges, setCharges] = useState<Dict[]>([]);
   const [ctx, setCtx] = useState<Ctx>({ poLines: [], receiptLines: [] });
   const [problem, setProblem] = useState("");
@@ -91,7 +99,6 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const [inspectOpen, setInspectOpen] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
   const [chain, setChain] = useState<Row[]>([]);
-  const [history, setHistory] = useState<Row[]>([]);
   const readyRef = useRef(false);
   const creating = !id;
   const custom = useCustomFields(cfg.slug === "purchase-orders" ? "purchase_order" : undefined, id);
@@ -200,7 +207,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
           _keep: keptFields({ ...l, sourceLineId: l.id, id: "" }, ["itemId", "sourceLineId", "description", "notes"]),
         }];
       });
-      if (lines.length) setRows(lines);
+      if (lines.length) { setRows(lines); setHeader((current) => ({ ...current, branchId: String(data.branchId ?? current.branchId) })); }
     }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Gagal memuat permintaan pembelian."));
     return () => { live = false; };
   }, [prId]);
@@ -213,10 +220,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         .then((r) => setChain(Array.isArray(r.data) ? r.data : []))
         .catch(() => setChain([]));
     }
-    const histEntity = cfg.slug.replace(/-/g, "_").replace(/s$/, "");
-    api<{ data: Row[] }>(`/history/${encodeURIComponent(histEntity)}/${encodeURIComponent(id)}`)
-      .then((r) => setHistory(Array.isArray(r.data) ? r.data : []))
-      .catch(() => setHistory([]));
+
   }, [id, cfg.slug, doc?.status, doc?.version]);
 
   useEffect(() => {
@@ -229,11 +233,13 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       if ("requesterBranchId" in h) h.requesterBranchId = branch;
       if ("sourceBranchId" in h) h.sourceBranchId = branch;
     }
+    if (cfg.slug === "purchase-orders") h.purchaseRequestId = params.get("purchaseRequestId") ?? h.purchaseRequestId;
+    if (cfg.slug === "goods-receipts" || cfg.slug === "vendor-bills") h.poId = params.get("poId") ?? h.poId;
     setHeader(h);
     setRows([cfg.emptyRow ? cfg.emptyRow() : {}]);
     setCharges(cfg.chargeColumns ? [newCharge(cfg)] : []);
     setReady(true);
-  }, [opts, creating, cfg, user.branches]);
+  }, [opts, creating, cfg, user.branches, params]);
 
   const fields = useMemo(() => (opts ? cfg.header(opts).map((field) => {
     const branch = field.name === "fromWarehouseId" ? header.fromBranchId || header.branchId
@@ -381,6 +387,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const docLines = ((doc?.lines as Row[] | undefined) ?? []);
   const docCharges = ((doc?.charges as Row[] | undefined) ?? []);
   const h = docHeader();
+  const reportQuery = doc?.docDate && doc?.branchId
+    ? new URLSearchParams({ from: String(doc.docDate), to: String(doc.docDate), branchId: String(doc.branchId) }).toString() : null;
   const approval = doc?.approval as Row | undefined;
   const emptyCtx: Ctx = { poLines: [], receiptLines: [] };
 
@@ -462,27 +470,14 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   }
 
   return <>
-    <header className="page-header document-header">
-      <div className="document-heading">
-        <Link href={cfg.listPath} className="document-back"><ArrowLeft aria-hidden="true" /> {cfg.title}</Link>
-        <span className="muted" aria-hidden="true">/</span>
-        <h1>{creating ? "Dokumen baru" : String(doc?.number ?? doc?.vendorBillNo ?? "Belum bernomor")}</h1>
-        {creating && <span className="badge warn">Belum disimpan</span>}
-        {status && <Status tone={status === "posted" ? "good" : status === "cancelled" ? "bad" : status === "pending_approval" ? "warn" : undefined}>{statusLabel[status] ?? status}</Status>}
-      </div>
-      <div className="header-actions document-actions">
-        {!creating && doc && cfg.print && <a className="button outline" href={`/api/${cfg.print}/${encodeURIComponent(String(doc.id))}/print`} target="_blank" rel="noopener noreferrer"><Printer /> Cetak</a>}
-        {!creating && doc && !editing && status === "draft" && canCreate && <button className="button" onClick={startEdit}>Ubah</button>}
-        {!creating && doc && !editing && (status === "draft") && canCreate && <button className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>}
-        {!creating && doc && !editing && (status === "draft" || status === "approved") && canPost && <button className="button primary" onClick={() => setAction({ key: "post", label: "Posting", idempotent: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/post` })}>Posting</button>}
-        {!creating && doc && !editing && status !== "cancelled" && (status !== "draft" || ["purchase-orders", "purchase-requests"].includes(cfg.slug)) && canCancel && <button className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>}
-        {!creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && (canCreate || canPost) && <button className="button" onClick={() => setReviseOpen(true)}>Revisi baris</button>}
-        {!creating && doc && !editing && cfg.slug === "goods-receipts" && status === "posted" && canPost && docLines.some((l) => l.inspectionStatus === "menunggu") && <button className="button primary" onClick={() => setInspectOpen(true)}>Inspeksi</button>}
-        {!creating && doc && !editing && extraActions.map((a) => <button key={a.key} className="button" onClick={() => setAction(a)}>{a.label}</button>)}
-        {editing && <button className="button primary" disabled={saving} onClick={() => void save()}>{saving ? "Menyimpan…" : "Simpan"}</button>}
-      </div>
-    </header>
-    {!creating && chain.length > 0 && <nav className="document-chain" aria-label="Dokumen terkait" style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "6px 24px", borderBottom: "1px solid var(--border)", fontSize: 12, alignItems: "center" }}>
+    <DetailLayout list={{ label: cfg.title, href: cfg.listPath }}
+      title={creating ? `${cfg.title} baru` : String(doc?.number ?? doc?.vendorBillNo ?? "Belum bernomor")}
+      status={editing || creating ? <span className="badge warn">Belum disimpan</span> : status && <Status tone={status === "posted" ? "good" : status === "cancelled" ? "bad" : undefined}>{statusLabel[status] ?? status}</Status>}
+      identity={doc && id && entity ? { entity, id, branchId: String(doc.branchId ?? doc.requesterBranchId ?? ""), updatedAt: String(doc.updatedAt ?? ""), createdAt: String(doc.createdAt ?? "") } : undefined}
+      editing={editing || creating} reload={id ? () => reloadDoc() : undefined} createHref={canCreate ? `${cfg.listPath}/new` : undefined} {...neighbors}
+      reports={!editing && reportQuery && has(user, "financial_reports:view") ? <Link href={`/purchasing/reports?${reportQuery}`}>Laporan pembelian</Link> : undefined}
+      print={!creating && doc && cfg.print ? <a className="button" href={`/api/${cfg.print}/${encodeURIComponent(String(doc.id))}/print`} target="_blank" rel="noopener noreferrer"><Printer /> Cetak</a> : undefined}
+      related={!creating && chain.length > 0 && <nav className="document-chain" aria-label="Dokumen terkait" style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "6px 24px", borderBottom: "1px solid var(--border)", fontSize: 12, alignItems: "center" }}>
       <span className="muted">Dokumen terkait:</span>
       {chain.map((item, idx) => {
         const href = chainTypeToHref(String(item.type ?? ""), String(item.id ?? ""));
@@ -491,6 +486,22 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
           : <span key={`${String(item.type)}-${String(item.id)}-${idx}`} className="muted">{label}</span>;
       })}
     </nav>}
+      actions={!creating && doc && !editing ? [
+        cfg.slug === "purchase-requests" && status === "posted" && doc.orderStatus !== "penuh" && has(user, docPerms["purchase-orders"].create) &&
+          <Link key="purchase-order" href={`/purchasing/orders/new?purchaseRequestId=${encodeURIComponent(String(doc.id))}`}>Buat pesanan pembelian</Link>,
+        cfg.slug === "purchase-orders" && status === "posted" && !["penuh", "ditutup"].includes(String(doc.receiveStatus)) && has(user, docPerms["goods-receipts"].create) &&
+          <Link key="goods-receipt" href={`/purchasing/receipts/new?poId=${encodeURIComponent(String(doc.id))}`}>Buat penerimaan barang</Link>,
+        cfg.slug === "purchase-orders" && status === "posted" && !["penuh", "ditutup"].includes(String(doc.billStatus))
+          && (["sebagian", "penuh"].includes(String(doc.receiveStatus)) || docLines.some((line) => line.itemType === "service")) && has(user, docPerms["vendor-bills"].create) &&
+          <Link key="vendor-bill" href={`/purchasing/bills/new?poId=${encodeURIComponent(String(doc.id))}`}>Buat tagihan pemasok</Link>,
+        !creating && doc && !editing && status === "draft" && canCreate && <button className="button" onClick={startEdit}>Ubah</button>,
+        !creating && doc && !editing && (status === "draft") && canCreate && <button className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>,
+        !creating && doc && !editing && status !== "cancelled" && (status !== "draft" || ["purchase-orders", "purchase-requests"].includes(cfg.slug)) && canCancel && <button className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>,
+        !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && (canCreate || canPost) && <button className="button" onClick={() => setReviseOpen(true)}>Revisi baris</button>,
+        !creating && doc && !editing && cfg.slug === "goods-receipts" && status === "posted" && canPost && docLines.some((l) => l.inspectionStatus === "menunggu") && <button className="button primary" onClick={() => setInspectOpen(true)}>Inspeksi</button>,
+        !creating && doc && !editing && extraActions.map((a) => <button key={a.key} className="button" onClick={() => setAction(a)}>{a.key === "copy" ? "Duplikat" : a.label}</button>)
+      ].flat() : undefined}
+      primary={editing ? <button className="button primary" disabled={saving} onClick={() => void save()}>{saving ? "Menyimpan…" : "Simpan"}</button> : !creating && doc && !editing && (status === "draft" || status === "approved") && canPost && <button className="button primary" onClick={() => setAction({ key: "post", label: "Posting", idempotent: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/post` })}>Posting</button>}>
     <div className="document-content">
       {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
       {notice && <p className="document-notice muted" role="status">{notice}</p>}
@@ -507,16 +518,21 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}>
           {showLines && <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="data-table">
-              <thead><tr><th>#</th>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead>
+              <thead><tr>{lineActions.header}<th>#</th>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead>
               <tbody>
                 {rows.map((row, idx) => <tr key={idx}>
-                  <td>{idx + 1}</td>
+                  {lineActions.checkbox(idx)}<td>{idx + 1}</td>
                   {cfg.columns.map((c) => <td key={c.key} style={c.width ? { minWidth: c.width } : undefined}>{cellEditor(c, row, idx)}</td>)}
-                  <td><button type="button" className="button icon-button" aria-label="Hapus baris" onClick={() => setRows(rows.length > 1 ? rows.filter((_, i) => i !== idx) : [cfg.emptyRow ? cfg.emptyRow() : {}])}><Trash2 /></button></td>
+                  <td>{lineActions.editButton(idx)}<button type="button" className="button icon-button" aria-label="Hapus baris" onClick={() => { lineActions.clear(); setRows(rows.length > 1 ? rows.filter((_, i) => i !== idx) : [cfg.emptyRow ? cfg.emptyRow() : {}]); }}><Trash2 /></button></td>
                 </tr>)}
               </tbody>
             </table>
-            <button type="button" className="button" style={{ marginTop: 8 }} onClick={() => setRows([...rows, cfg.emptyRow ? cfg.emptyRow() : {}])}><Plus /> Tambah baris</button>
+            {lineActions.toolbar}
+            <LineSummary quantities={cfg.columns.some((column) => column.key === "qty") ? rows.map((row) => row.qty ?? "0") : undefined}
+              amounts={cfg.columns.some((column) => column.key === "unitPrice") ? rows.map((row) => calculateLineAmounts({
+                qty: row.qty ?? "0", price: row.unitPrice ?? "0", discountPercent: row.discountPercent,
+              }).net) : undefined} />
+            {lineActions.dialogs((index) => cfg.columns.map((column) => ({ label: column.label, input: cellEditor(column, rows[index], index) })))}
           </div>}
           {cfg.chargeColumns && <div style={{ marginTop: 16 }}>
             <h2>{cfg.chargeTitle ?? "Biaya tambahan"}</h2>
@@ -546,7 +562,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
           </DocTabs>
         </> : doc && <>
           <CustomFieldsView state={custom} />
-          <dl className="detail-grid document-fields">
+          <DetailSection title="Informasi dokumen"><dl className="detail-grid document-fields">
             {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? linkedName(f.name, doc)) : f.kind === "decimal" ? formatDecimal(h[f.name]) : f.kind === "date" ? showDate(h[f.name]) : h[f.name]}</dd></div>)}
             {!fields.some((f) => f.name === "branchId" && h[f.name]) && <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? "—"}</dd></div>}
             {doc.vendorName !== undefined && doc.vendorName !== "" && !fields.some((f) => f.label === "Pemasok" && h[f.name]) && <div><dt>Pemasok</dt><dd>{String(doc.vendorName)}</dd></div>}
@@ -570,7 +586,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             {doc.dispatchStatus !== undefined && <div><dt>Status pengiriman</dt><dd>{statusLabel[String(doc.dispatchStatus)] ?? String(doc.dispatchStatus)}</dd></div>}
             {approval && approval.requiredRole ? <div><dt>Persetujuan</dt><dd>{statusLabel[String(approval.status)] ?? String(approval.status)} — peran {String(approval.requiredRole)}</dd></div> : null}
             {Boolean(doc.termsSnapshot || doc.termsContent) && <div className="wide"><dt>Syarat & ketentuan (snapshot)</dt><dd style={{ whiteSpace: "pre-wrap" }}>{String(doc.termsSnapshot ?? doc.termsContent)}</dd></div>}
-          </dl>
+          </dl></DetailSection>
           {showLines && docLines.length > 0 && <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="data-table">
               <thead><tr>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}
@@ -612,19 +628,11 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             </table>
           </div>}
           {cfg.slug === "payments" && <PaymentAllocations doc={doc} opts={opts} onDone={(msg) => reloadDoc(msg)} />}
-          {history.length > 0 && <section style={{ marginTop: 24, borderTop: "1px solid var(--border)", paddingTop: 16 }} aria-label="Riwayat aktivitas">
-            <h2>Riwayat aktivitas</h2>
-            <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0", display: "grid", gap: 6, fontSize: 12 }}>
-              {history.map((item, idx) => <li key={String(item.id ?? idx)}>
-                <strong>{actionLabel(item.action)}</strong>
-                {" — "}<span className="muted">{String(item.actorEmail ?? "")} · {String(item.at ?? "").replace("T", " ").slice(0, 19)}</span>
-                {item.reason ? <span> · {String(item.reason)}</span> : null}
-              </li>)}
-            </ul>
-          </section>}
+
         </>}
       </section>
     </div>
+    </DetailLayout>
     {action && <DocumentForm title={action.label} description="Tindakan ini dicatat dalam audit." submitLabel={action.label}
       fields={action.needsReason ? [reasonField(true)] : []}
       onClose={() => setAction(undefined)}

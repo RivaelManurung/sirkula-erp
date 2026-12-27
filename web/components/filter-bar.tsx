@@ -1,21 +1,31 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDownUp, ListFilter, X } from "lucide-react";
 import { Select } from "@/components/select";
 import { MonthInput } from "./month-input";
 import { DateInput } from "@/components/date-input";
 
+import { operatorLabels, operators, parseRules, type ListField, type ListRule } from "@/lib/list-filters";
+
 export type Option = { value: string; label: string };
 /** `server`: nilainya dikirim sebagai query ke API, bukan disaring di peramban. */
-export type Filter = { key: string; label: string; options?: Option[]; advanced?: boolean; server?: boolean; month?: boolean };
+export type Filter = { key: string; label: string; options?: Option[]; advanced?: boolean; server?: boolean; month?: boolean; hidden?: boolean };
 
-export function FilterBar({ filters, values, onChange, onClear, sort, onSort }: {
+export function FilterBar({ filters, values, onChange, onClear, sort, onSort, ruleFields, rules = [], onRules, sortFields, sortBy, onColumnSort }: {
   filters: Filter[]; values: Record<string, string>; onChange: (key: string, value: string) => void;
+  ruleFields?: ListField[]; rules?: ListRule[]; onRules?: (rules: ListRule[]) => void;
+  sortFields?: ListField[]; sortBy?: string; onColumnSort?: (field: string, direction: string) => void;
   onClear: () => void; sort?: string; onSort?: (value: string) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const count = filters.filter((filter) => values[filter.key]).length;
+  const filterMenu = useRef<HTMLDetailsElement>(null);
+  const [draft, setDraft] = useState<ListRule[]>([]);
+  const count = filters.filter((filter) => values[filter.key]).length + rules.length;
+  const valid = ruleFields ? parseRules(JSON.stringify(draft), ruleFields) : [];
+  function changeRule(index: number, next: ListRule) {
+    setDraft((current) => current.map((rule, i) => i === index ? next : rule));
+  }
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
       if (event.key === "/" && !document.querySelector("dialog[open]") &&
@@ -41,15 +51,51 @@ export function FilterBar({ filters, values, onChange, onClear, sort, onSort }: 
   }
 
   return <div ref={root} className="filters" aria-label="Filter daftar" role="group">
-    {filters.filter((filter) => !filter.advanced).map(field)}
-    {!!filters.length && <details className="menu">
-      <summary className="button"><ListFilter /> Filter <span className="filter-count">{count}</span></summary>
+    {filters.filter((filter) => !filter.advanced && !filter.hidden).map(field)}
+    {(!!filters.length || !!ruleFields?.length) && <details className="menu" ref={filterMenu}>
+      <summary className="button" onClick={() => { if (!filterMenu.current?.open) setDraft(rules); }}>
+        <ListFilter /> Filter <span className="filter-count">{count}</span>
+      </summary>
       <div className="popover filter-menu">
-        {filters.filter((filter) => filter.advanced).map(field)}
-        {filters.every((filter) => !filter.advanced) && <p className="muted">Gunakan kolom filter pada daftar.</p>}
-        {count > 0 && <button type="button" onClick={onClear}><X /> Hapus filter</button>}
+        {filters.filter((filter) => filter.advanced && !filter.hidden).map(field)}
+        {ruleFields?.length ? <>
+          {draft.map((rule, index) => {
+            const column = ruleFields.find((entry) => entry.key === rule.field) ?? ruleFields[0];
+            const options = column.options ?? (column.kind === "boolean" ? [{ value: "true", label: "Ya" }, { value: "false", label: "Tidak" }] : undefined);
+            function valueInput(key: "value" | "valueTo", label: string) {
+              const props = { "aria-label": label, value: rule[key] ?? "",
+                onChange: (event: { target: { value: string } }) => changeRule(index, { ...rule, [key]: event.target.value }) };
+              if (options) return <Select {...props}><option value="">Pilih nilai</option>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</Select>;
+              return column.kind === "date" ? <DateInput {...props} />
+                : <input {...props} placeholder={column.kind === "number" ? "Mis. 150000.50" : label} inputMode={column.kind === "number" ? "decimal" : undefined} />;
+            }
+            return <div className="operator-row" key={index}>
+              <Select aria-label="Kolom filter" value={rule.field} onChange={(event) => changeRule(index, { field: event.target.value, op: "eq" })}>
+                {ruleFields.map((entry) => <option key={entry.key} value={entry.key}>{entry.label}</option>)}
+              </Select>
+              <Select aria-label="Operator filter" value={rule.op} onChange={(event) => changeRule(index, { ...rule, op: event.target.value as ListRule["op"] })}>
+                {operators(column).map((op) => <option key={op} value={op}>{operatorLabels[op]}</option>)}
+              </Select>
+              {rule.op !== "is_empty" && valueInput("value", rule.op === "between" ? "Dari" : "Nilai")}
+              {rule.op === "between" && valueInput("valueTo", "Sampai")}
+              <button className="button icon-button" type="button" aria-label="Hapus baris filter" onClick={() => setDraft(draft.filter((_, i) => index !== i))}><X /></button>
+            </div>;
+          })}
+          <div className="inline-actions">
+            <button type="button" disabled={draft.length >= 20} onClick={() => setDraft([...draft, { field: ruleFields[0].key, op: "eq" }])}>Tambah filter</button>
+            <button type="button" disabled={valid.length !== draft.length} onClick={() => { onRules?.(valid); filterMenu.current?.removeAttribute("open"); }}>Terapkan</button>
+            <button type="button" onClick={() => { setDraft([]); onClear(); filterMenu.current?.removeAttribute("open"); }}>Hapus semua</button>
+          </div>
+        </> : count > 0 && <button type="button" onClick={onClear}><X /> Hapus filter</button>}
       </div>
     </details>}
+    {!!sortFields?.length && <label className="filter-field"><ArrowDownUp aria-hidden="true" /><Select aria-label="Kolom urutan" value={sortBy ?? ""} onChange={(event) => onColumnSort?.(event.target.value, sort || "asc")}>
+      <option value="">Urutan awal</option>
+      {sortFields.map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}
+    </Select></label>}
+    {!!sortBy && !!sortFields?.length && <Select aria-label="Arah urutan" value={sort || "asc"} onChange={(event) => onColumnSort?.(sortBy, event.target.value)}>
+      <option value="asc">Naik</option><option value="desc">Turun</option>
+    </Select>}
     {onSort && <label className="filter-field"><ArrowDownUp aria-hidden="true" /><Select aria-label="Urutkan" value={sort} onChange={(event) => onSort(event.target.value)}>
       <option value="">Urutan awal</option>
       <option value="asc">Nama atau kode ↑</option>

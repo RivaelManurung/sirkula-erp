@@ -172,6 +172,9 @@ type DeliveryNoteFilter struct {
 	To           string
 	Limit        int
 	Offset       int
+	Filters      []shared.ListFilter
+	SortBy       string
+	SortDir      string
 }
 
 // MarkReceivedInput records customer receipt proof on a posted delivery note.
@@ -504,6 +507,32 @@ func (s *Service) ListDeliveryNotes(ctx context.Context, actor *auth.Actor, f De
 		ph := add("%" + sr + "%")
 		where = append(where, "(COALESCE(dn.doc_number, '') ILIKE "+ph+" OR p.name ILIKE "+ph+")")
 	}
+	extraSQL, extraArgs, _, err := shared.BuildFilterSQL(f.Filters, map[string]shared.FilterFieldSpec{
+		"docNumber":  {Column: "dn.doc_number", Type: shared.FieldText},
+		"status":     {Column: "dn.status", Type: shared.FieldText},
+		"branchId":   {Column: "dn.branch_id", Type: shared.FieldText},
+		"customerId": {Column: "dn.customer_id", Type: shared.FieldText},
+		"docDate":    {Column: "dn.doc_date", Type: shared.FieldDate},
+		"createdAt":  {Column: "dn.created_at", Type: shared.FieldTimestamp},
+		"updatedAt":  {Column: "dn.updated_at", Type: shared.FieldTimestamp},
+	}, len(args)+1)
+	if err != nil {
+		return nil, 0, err
+	}
+	if extraSQL != "" {
+		where = append(where, strings.TrimPrefix(extraSQL, " AND "))
+		args = append(args, extraArgs...)
+	}
+	orderSQL, err := shared.BuildSortSQL(f.SortBy, f.SortDir, map[string]string{
+		"docNumber": "dn.doc_number",
+		"docDate":   "dn.doc_date",
+		"status":    "dn.status",
+		"createdAt": "dn.created_at",
+		"updatedAt": "dn.updated_at",
+	}, "dn.posting_date DESC, dn.created_at DESC")
+	if err != nil {
+		return nil, 0, err
+	}
 	cond := strings.Join(where, " AND ")
 
 	var total int
@@ -521,7 +550,7 @@ func (s *Service) ListDeliveryNotes(ctx context.Context, actor *auth.Actor, f De
 		JOIN party p ON p.id = dn.customer_id
 		LEFT JOIN sales_order so ON so.id = dn.sales_order_id
 		WHERE `+cond+`
-		ORDER BY dn.posting_date DESC, dn.created_at DESC
+		ORDER BY `+orderSQL+`
 		LIMIT `+fmt.Sprintf("$%d", len(args)-1)+` OFFSET `+fmt.Sprintf("$%d", len(args)), args...)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca daftar surat jalan.", err)

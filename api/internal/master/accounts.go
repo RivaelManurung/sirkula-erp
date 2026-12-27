@@ -97,6 +97,9 @@ type AccountFilter struct {
 	IsGroup     *bool
 	Active      *bool
 	Q           string
+	Filters     []shared.ListFilter
+	SortBy      string
+	SortDir     string
 }
 
 type CreateAccountInput struct {
@@ -312,13 +315,38 @@ func (s *Service) ListAccounts(ctx context.Context, actor *auth.Actor, f Account
 		args = append(args, "%"+v+"%")
 		idx++
 	}
+	extraSQL, extraArgs, _, err := shared.BuildFilterSQL(f.Filters, map[string]shared.FilterFieldSpec{
+		"code":      {Column: "code", Type: shared.FieldText},
+		"name":      {Column: "name", Type: shared.FieldText},
+		"rootType":  {Column: "root_type", Type: shared.FieldText},
+		"isGroup":   {Column: "is_group", Type: shared.FieldBool},
+		"active":    {Column: "active", Type: shared.FieldBool},
+		"createdAt": {Column: "created_at", Type: shared.FieldTimestamp},
+		"updatedAt": {Column: "updated_at", Type: shared.FieldTimestamp},
+	}, idx)
+	if err != nil {
+		return nil, err
+	}
+	where += extraSQL
+	args = append(args, extraArgs...)
+	orderSQL, err := shared.BuildSortSQL(f.SortBy, f.SortDir, map[string]string{
+		"code":      "code",
+		"name":      "name",
+		"rootType":  "root_type",
+		"active":    "active",
+		"createdAt": "created_at",
+		"updatedAt": "updated_at",
+	}, "code ASC")
+	if err != nil {
+		return nil, err
+	}
 
 	query := fmt.Sprintf(`
 		SELECT id, parent_id, code, name, root_type, account_type, is_group, currency, cash_flow_category, active, frozen, created_at, updated_at
 		FROM account
 		%s
-		ORDER BY code ASC
-	`, where)
+		ORDER BY %s
+	`, where, orderSQL)
 
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
