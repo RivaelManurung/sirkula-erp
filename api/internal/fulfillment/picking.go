@@ -288,7 +288,7 @@ func (s *Service) CreatePickList(ctx context.Context, actor *auth.Actor, in Pick
 	in.SalesOrderID = strings.TrimSpace(in.SalesOrderID)
 	in.DocDate = strings.TrimSpace(in.DocDate)
 	if in.DocDate == "" {
-		in.DocDate = time.Now().UTC().Format("2006-01-02")
+		in.DocDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if in.BranchID == "" || in.WarehouseID == "" {
 		return nil, shared.BadRequest("Cabang dan gudang wajib diisi.")

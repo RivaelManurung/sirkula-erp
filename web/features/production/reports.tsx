@@ -58,7 +58,13 @@ export function WipScreen() {
 }
 
 const directions = { both: "Dua arah", backward: "Ke batch bahan", forward: "Ke batch hasil" };
-const traceColumns = [...pairs({ batchNo: "Batch", itemSku: "SKU", workOrderNo: "Perintah kerja" }), qty("qty", "Kuantitas")];
+const traceColumns = pairs({ batchNo: "Batch", itemSku: "SKU", workOrderNo: "Perintah kerja" });
+const traceInputColumns = [...traceColumns, qty("allocatedQty", "Kuantitas bahan teralokasi")];
+const traceOutputColumns = [
+  ...traceColumns,
+  qty("qty", "Kuantitas hasil"),
+  qty("allocatedQty", "Kuantitas bahan teralokasi"),
+];
 const subcontractMovement = statusColumn("movementType", "Pergerakan", {
   send: "Kirim bahan", receive: "Terima hasil", return: "Kembalikan bahan", cancel_receive: "Batalkan penerimaan",
 });
@@ -67,6 +73,7 @@ const quality = statusColumn("qualityStatus", "Status mutu", { tersedia: "Tersed
 
 export function ProductionBatchTraceScreen() {
   const user = useSession();
+  const canViewOrder = has(user, "production:view");
   const items = useAll(has(user, "items:view") ? "/items" : null);
   const [result, setResult] = useState<Row>();
   const [error, setError] = useState("");
@@ -87,9 +94,9 @@ export function ProductionBatchTraceScreen() {
       setError("");
       setResult(undefined);
       try {
-        setDirection(String(form.get("direction")));
+        setDirection(String(form.get("direction") ?? "both"));
         setResult(await get(pathWith(mfg + "/traceability", {
-          batchNo, itemId: String(form.get("itemId") ?? ""), direction: String(form.get("direction") ?? "both"),
+          batchNo, itemId: String(form.get("itemId") ?? ""),
         })));
       } catch (error) {
         setError((error as Error).message);
@@ -117,17 +124,16 @@ export function ProductionBatchTraceScreen() {
         <div><dt>Status mutu</dt><dd>{quality.render?.(batch)}</dd></div>
       </dl>
       {direction !== "forward" && <section className="document-section"><h2>Batch bahan</h2>
-        <RowsTable title="Batch bahan" rows={childrenOf(result, "inputs")} columns={traceColumns} /></section>}
+        <RowsTable title="Batch bahan" rows={childrenOf(result, "inputs")} columns={traceInputColumns} /></section>}
       {direction !== "backward" && <section className="document-section"><h2>Batch hasil</h2>
-        <RowsTable title="Batch hasil" rows={childrenOf(result, "outputs")} columns={[...traceColumns.slice(0, -1), qty("allocatedQty", "Alokasi dari batch"), qty("qty", "Kuantitas hasil")]} /></section>}
+        <RowsTable title="Batch hasil" rows={childrenOf(result, "outputs")} columns={traceOutputColumns} /></section>}
       {subcontractRows.length > 0 && <section className="document-section"><h2>Order subkontrak</h2>
         <RowsTable title="Pergerakan subkontrak terkait" rows={subcontractRows}
           columns={[
-            { key: "docNo", label: "Nomor", render: (row) => {
-              const orderId = str(row, "subcontractOrderId") || str(row, "orderId");
-              const label = str(row, "docNo") || str(row, "docNumber") || "Buka order";
-              return orderId ? <Link href={`/production/subcontract-orders?document=${encodeURIComponent(orderId)}`}>{label}</Link> : label;
-            } },
+            ...(canViewOrder ? [{ key: "subcontractOrderId", label: "Order", render: (row: Row) => {
+              const orderId = str(row, "subcontractOrderId");
+              return orderId ? <Link href={`/production/subcontract-orders?document=${encodeURIComponent(orderId)}`}>Buka order</Link> : "—";
+            } }] : []),
             subcontractMovement, ...pairs({ batchNo: "Batch", reason: "Alasan" }),
             { key: "postingDate", label: "Tanggal", render: (row) => showDate(str(row, "postingDate")) },
             qty("qty", "Kuantitas"),

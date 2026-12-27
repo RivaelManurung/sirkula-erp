@@ -345,7 +345,7 @@ func (s *Service) GetTrialBalance(ctx context.Context, actor *auth.Actor, f Tria
 	}
 	asOfDate := strings.TrimSpace(f.AsOfDate)
 	if asOfDate == "" {
-		asOfDate = time.Now().Format("2006-01-02")
+		asOfDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 
 	rowsDB, err := s.pool.Query(ctx, `

@@ -198,7 +198,7 @@ func (s *Service) CreateDraftDocument(ctx context.Context, actor *auth.Actor, in
 	}
 	in.DocDate = strings.TrimSpace(in.DocDate)
 	if in.DocDate == "" {
-		in.DocDate = time.Now().UTC().Format("2006-01-02")
+		in.DocDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	in.PostingDate = strings.TrimSpace(in.PostingDate)
 	if in.PostingDate == "" {

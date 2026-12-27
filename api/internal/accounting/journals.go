@@ -341,7 +341,7 @@ func (s *Service) CreateJournalDraft(ctx context.Context, actor *auth.Actor, in 
 	}
 	in.DocDate = strings.TrimSpace(in.DocDate)
 	if in.DocDate == "" {
-		in.DocDate = time.Now().Format("2006-01-02")
+		in.DocDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	in.PostingDate = strings.TrimSpace(in.PostingDate)
 	if in.PostingDate == "" {
@@ -985,7 +985,7 @@ func (s *Service) CreateDraftFromTemplate(ctx context.Context, actor *auth.Actor
 	}
 	postingDate = strings.TrimSpace(postingDate)
 	if postingDate == "" {
-		postingDate = time.Now().Format("2006-01-02")
+		postingDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 
 	var t JournalTemplate

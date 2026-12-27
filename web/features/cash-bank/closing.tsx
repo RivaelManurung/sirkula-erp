@@ -20,6 +20,13 @@ const txt = (r: Rec, k: string, fallback = "—") => {
 
 type Checklist = { allPassed?: boolean; items?: ClosingCheck[]; checks?: ClosingCheck[] };
 
+function loadChecklist(kind: "period" | "year", id: string) {
+  const escaped = encodeURIComponent(id);
+  return api<{ data: Checklist }>(kind === "period"
+    ? `/closing/period-checklist?periodId=${escaped}`
+    : `/closing/year-checklist?fiscalYearId=${escaped}`);
+}
+
 function ChecklistResult({ title, result }: { title: string; result: Checklist }) {
   const checks = result.checks ?? result.items ?? [];
   const passed = result.allPassed ?? (checks.length > 0 && checks.every((item) => item.passed));
@@ -39,8 +46,10 @@ export function ClosingScreen({ path }: { path: string }) {
   const user = useSession();
   const [periods, setPeriods] = useState<Rec[]>();
   const [years, setYears] = useState<Rec[]>();
-  const [periodChecklist, setPeriodChecklist] = useState<Checklist | null>(null);
-  const [yearChecklist, setYearChecklist] = useState<Checklist | null>(null);
+  const [periodChecklist, setPeriodChecklist] = useState<{ title: string; data: Checklist }>();
+  const [yearChecklist, setYearChecklist] = useState<{ title: string; data: Checklist }>();
+  const [checkingPeriod, setCheckingPeriod] = useState(false);
+  const [checkingYear, setCheckingYear] = useState(false);
   const [reopenYear, setReopenYear] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
@@ -55,29 +64,31 @@ export function ClosingScreen({ path }: { path: string }) {
       .catch(() => setYears([]));
   }, [revision]);
 
-  async function checkPeriod(id: string) {
+  async function checkPeriod(row: Rec) {
     setProblem(""); setNotice("");
+    setPeriodChecklist(undefined);
+    setCheckingPeriod(true);
     try {
-      const r = await api<{ data: Checklist }>(`/periods/${encodeURIComponent(id)}/checklist`).catch((error: unknown) => {
-        if (!(error instanceof ApiError) || error.status !== 404) throw error;
-        return api<{ data: Checklist }>(`/closing/period-checklist?periodId=${encodeURIComponent(id)}`);
-      });
-      setPeriodChecklist(r.data);
+      const r = await loadChecklist("period", row.id);
+      setPeriodChecklist({ title: txt(row, "name", txt(row, "code")), data: r.data });
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa checklist periode.");
+    } finally {
+      setCheckingPeriod(false);
     }
   }
 
-  async function checkYear(id: string) {
+  async function checkYear(row: Rec) {
     setProblem(""); setNotice("");
+    setYearChecklist(undefined);
+    setCheckingYear(true);
     try {
-      const r = await api<{ data: Checklist }>(`/fiscal-years/${encodeURIComponent(id)}/checklist`).catch((error: unknown) => {
-        if (!(error instanceof ApiError) || error.status !== 404) throw error;
-        return api<{ data: Checklist }>(`/closing/year-checklist?fiscalYearId=${encodeURIComponent(id)}`);
-      });
-      setYearChecklist(r.data);
+      const r = await loadChecklist("year", row.id);
+      setYearChecklist({ title: txt(row, "name", txt(row, "code")), data: r.data });
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa checklist tahun buku.");
+    } finally {
+      setCheckingYear(false);
     }
   }
 
@@ -101,12 +112,13 @@ export function ClosingScreen({ path }: { path: string }) {
             { key: "endDate", label: "Sampai", render: (r) => showDate(txt(r, "endDate", "")) },
             { key: "status", label: "Status", render: (r) => <Status tone={r.status === "locked" ? "good" : "warn"}>{r.status === "locked" ? "Terkunci" : "Terbuka"}</Status> },
             { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
-              <button type="button" className="button" onClick={() => void checkPeriod(r.id)}>Checklist</button>
+              <button type="button" className="button" disabled={checkingPeriod} onClick={() => void checkPeriod(r)}>Checklist</button>
               {r.status !== "locked" && canPost && <button type="button" className="button primary" onClick={() => setClosing({ row: r, kind: "period" })}>Tutup &amp; kunci</button>}
             </span> },
           ]} />}
 
-      {periodChecklist && <ChecklistResult title="Hasil checklist periode" result={periodChecklist} />}
+      {checkingPeriod && <p className="muted" role="status">Memeriksa checklist periode…</p>}
+      {periodChecklist && <ChecklistResult title={periodChecklist.title} result={periodChecklist.data} />}
     </section>
 
     <section style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
@@ -120,32 +132,37 @@ export function ClosingScreen({ path }: { path: string }) {
             { key: "endDate", label: "Sampai", render: (r) => showDate(txt(r, "endDate", "")) },
             { key: "status", label: "Status", render: (r) => <Status tone={r.status === "closed" ? "good" : "warn"}>{r.status === "closed" ? "Ditutup" : "Terbuka"}</Status> },
             { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
-              <button type="button" className="button" onClick={() => void checkYear(r.id)}>Checklist</button>
+              <button type="button" className="button" disabled={checkingYear} onClick={() => void checkYear(r)}>Checklist</button>
               {r.status !== "closed" && canPost && <button type="button" className="button primary" onClick={() => setClosing({ row: r, kind: "year" })}>Tutup tahun</button>}
               {r.status === "closed" && canCancel && <button type="button" className="button" onClick={() => setReopenYear(r)}>Buka kembali</button>}
             </span> },
           ]} />}
 
-      {yearChecklist && <ChecklistResult title="Hasil checklist tahun buku" result={yearChecklist} />}
+      {checkingYear && <p className="muted" role="status">Memeriksa checklist tahun buku…</p>}
+      {yearChecklist && <ChecklistResult title={yearChecklist.title} result={yearChecklist.data} />}
     </section>
 
     {closing && <DocumentForm
       title={`Tutup ${closing.kind === "period" ? "periode" : "tahun buku"} ${txt(closing.row, "name", txt(closing.row, "code"))}`}
       description={closing.kind === "period"
         ? "Periode akan dikunci. Transaksi baru pada periode ini akan ditolak."
-        : "Jurnal penutup akan dibuat untuk setiap cabang dan tahun buku akan ditutup."}
+        : "Selesaikan checklist dan kunci semua periode dalam tahun buku. Setelah itu, jurnal penutup dibuat per cabang."}
       submitLabel="Konfirmasi penutupan"
       renderErrorDetails={closingErrorDetails}
       fields={[{ name: "reason", label: "Alasan penutupan", kind: "textarea", required: true }]}
       onClose={() => setClosing(undefined)}
       onSave={async ({ reason }) => {
         const period = closing.kind === "period";
+        const { data: checklist } = await loadChecklist(closing.kind, closing.row.id);
+        if (checklist.allPassed === false) {
+          throw new ApiError(409, period ? "Periode belum siap ditutup." : "Tahun buku belum siap ditutup.", checklist);
+        }
         await api(`/closing/${period ? "periods" : "years"}/${encodeURIComponent(closing.row.id)}/close`, {
           method: "POST", body: JSON.stringify({ reason, ...(period ? { force: false } : {}) }),
         });
         setNotice(period ? "Periode berhasil ditutup dan dikunci." : "Tahun buku dan jurnal penutup berhasil disimpan.");
-        if (period) setPeriodChecklist(null);
-        else setYearChecklist(null);
+        if (period) setPeriodChecklist(undefined);
+        else setYearChecklist(undefined);
         setClosing(undefined);
         setRevision((value) => value + 1);
       }}

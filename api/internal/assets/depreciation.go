@@ -109,7 +109,7 @@ func (s *Service) FiscalGroups(ctx context.Context, actor *auth.Actor) ([]Fiscal
 	if err := auth.Authorize(actor, permView, ""); err != nil {
 		return nil, false, err
 	}
-	c, err := loadFiscalConfig(ctx, s.pool, time.Now().Format("2006-01-02"))
+	c, err := loadFiscalConfig(ctx, s.pool, shared.TodayDate(shared.DefaultTimezone))
 	if err != nil {
 		return nil, false, err
 	}

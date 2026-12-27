@@ -665,8 +665,9 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       { key: "serialNo", label: "Seri (pisahkan dengan koma)", kind: "text", width: "170px" },
     ],
     lineToApi: (row, o, _header, ctx) => {
-      const item = o.itemById[row.itemId];
       const source = ctx.deliveryLines.find((line) => line.id === row.deliveryNoteLineId);
+      const itemId = row.itemId || source?.itemId || "";
+      const item = o.itemById[itemId];
       const batchNo = row.batchNo?.trim();
       const serialNos = [...new Set((row.serialNo || "").split(",").map((serial) => serial.trim()).filter(Boolean))];
       const batchId = batchNo ? source?.allocations?.find((allocation) => allocation.batchNo === batchNo)?.batchId : undefined;
@@ -682,8 +683,8 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       return {
         deliveryNoteLineId: row.deliveryNoteLineId || "",
         salesInvoiceLineId: row.salesInvoiceLineId || "",
-        itemId: row.itemId,
-        uomId: row.uomId || item?.baseUomId || "",
+        itemId,
+        uomId: row.uomId || source?.uomId || (row.deliveryNoteLineId ? "" : item?.baseUomId || ""),
         qty: row.qty || "0",
         batchId,
         serialIds: serialIds.length ? serialIds : undefined,

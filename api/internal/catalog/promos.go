@@ -520,7 +520,7 @@ func (s *Service) EvaluatePromos(ctx context.Context, actor *auth.Actor, in Eval
 	}
 	evalDate := strings.TrimSpace(in.Date)
 	if evalDate == "" {
-		evalDate = time.Now().UTC().Format("2006-01-02")
+		evalDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	branchID := strings.TrimSpace(in.BranchID)
 

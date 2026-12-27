@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sirkula/api/internal/shared"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -30,7 +30,7 @@ func TestPORound5Features(t *testing.T) {
 	gudang := user("r5.gudang", "role-gudang")
 	fin := user("r5.fin", "role-finance")
 	const br, wh = "branch-jkt", "wh-jkt-utama"
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 
 	vendor := testPostCreated(t, env, "/api/parties", map[string]any{
 		"code": "R5-V", "name": "Pemasok Putaran 5", "isSupplier": true,

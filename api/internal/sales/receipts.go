@@ -1083,7 +1083,7 @@ func (s *Service) AllocateCustomerReceipt(ctx context.Context, actor *auth.Actor
 		return nil, shared.Conflict(fmt.Sprintf("Saldo uang muka tersedia (%s) tidak mencukupi untuk alokasi (%s).", moneyStr(available), moneyStr(totalNew)))
 	}
 
-	allocDate := time.Now().UTC().Format("2006-01-02")
+	allocDate := shared.TodayDate(shared.DefaultTimezone)
 	if _, err := system.RequireOpenPeriodTx(ctx, tx, allocDate); err != nil {
 		allocDate = postingDate
 	}
@@ -1183,7 +1183,7 @@ func (s *Service) ReleaseCustomerReceiptAllocation(ctx context.Context, actor *a
 	if err != nil {
 		return nil, err
 	}
-	relDate := time.Now().UTC().Format("2006-01-02")
+	relDate := shared.TodayDate(shared.DefaultTimezone)
 	jeID, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
 		DocType:       "CR",
 		DefaultPrefix: "CR",

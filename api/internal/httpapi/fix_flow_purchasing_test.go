@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sirkula/api/internal/shared"
 	"strings"
 	"testing"
-	"time"
 
 	dbfiles "sirkula/api/db"
 	"sirkula/api/internal/db"
@@ -32,7 +32,7 @@ func TestFixFlowPurchasing(t *testing.T) {
 	kasir := user("ff.kasir", "role-kasir")
 
 	const br, wh = "branch-jkt", "wh-jkt-utama"
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	head := func(extra map[string]any) map[string]any {
 		m := map[string]any{"branchId": br, "docDate": today, "postingDate": today}
 		for k, v := range extra {

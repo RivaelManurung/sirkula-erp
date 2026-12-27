@@ -349,7 +349,7 @@ func (s *Service) CreatePurchaseReturn(ctx context.Context, actor *auth.Actor, i
 		return nil, err
 	}
 	if in.DocDate == "" {
-		in.DocDate = time.Now().UTC().Format("2006-01-02")
+		in.DocDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if in.PostingDate == "" {
 		in.PostingDate = in.DocDate
@@ -803,7 +803,7 @@ func (s *Service) CancelPurchaseReturn(ctx context.Context, actor *auth.Actor, i
 	if status == "cancelled" {
 		return nil, shared.Conflict("Retur sudah dibatalkan.")
 	}
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	if status == "posted" {
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, today); err != nil {
 			return nil, err

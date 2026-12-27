@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -99,7 +98,7 @@ func parseOptionalQty(raw string) (decimal.Decimal, error) {
 func parseDateOrToday(raw string) string {
 	t := strings.TrimSpace(raw)
 	if t == "" {
-		return time.Now().UTC().Format("2006-01-02")
+		return shared.TodayDate(shared.DefaultTimezone)
 	}
 	return t
 }

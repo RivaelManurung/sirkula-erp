@@ -18,6 +18,7 @@ import { formatDecimal, sumDecimals } from "@/lib/decimal";
 import { statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
+import { PurchaseOrderImportScreen } from "@/features/admin/access-import";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -44,6 +45,7 @@ function listConfig(route: string, endpoint: string, columns: Pair[], extra: Par
 
 export function PurchaseListScreen({ path }: { path: string }) {
   const user = useSession();
+  const importing = useSearchParams().get("import") === "1";
   const kind = purchasingListKinds[path];
   const screen = findScreen(path);
   const [vendors, setVendors] = useState<{ value: string; label: string }[]>([]);
@@ -66,6 +68,8 @@ export function PurchaseListScreen({ path }: { path: string }) {
       { key: "grandTotal", label: "Total", numeric: true, render: (r: Row) =>
         (str(r, "currency") && r.currency !== "IDR" ? String(r.currency) + " " : "") + formatDecimal(str(r, "grandTotal") || "0") },
     ], {
+      importKind: "purchase_orders",
+      importHref: "/purchasing/orders?import=1",
       filters: [
         { key: "q", label: "Cari nomor / pemasok", server: true },
         { key: "status", label: "Status", server: true, options: [
@@ -134,6 +138,7 @@ export function PurchaseListScreen({ path }: { path: string }) {
   };
   const config = configs[kind];
   if (!screen || !config) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
+  if (kind === "orders" && importing) return <PurchaseOrderImportScreen />;
   const slug = routeToSlug[kind];
   const canCreate = slug ? has(user, docPerms[slug].create) : has(user, "purchase_orders:create");
   const createOptions = kind === "orders" && has(user, "purchase_orders:view")

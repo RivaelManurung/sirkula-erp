@@ -67,6 +67,7 @@ export type ListConfig = {
   headerAction?: (filters: URLSearchParams) => ReactNode;
   exportEntity?: ExportEntity;
   importKind?: string;
+  importHref?: string;
   detailTabs?: (row: Row) => { label: string; content: ReactNode }[];
   detailContent?: (row: Row, reload: () => Promise<void>) => ReactNode;
   toolbar?: ReactNode;
@@ -400,7 +401,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       rel={action.newTab ? "noopener noreferrer" : undefined}>{action.label}</a>
     : <button key={action.label} type="button" className={action === primaryAction ? "button primary" : "button"}
       onClick={() => void openEdit(action.edit)}>{action.label}</button>;
-  const importHref = config.importKind && canImportKind(user, config.importKind) ? `/settings/import?kind=${config.importKind}` : undefined;
+  const importHref = config.importKind && canImportKind(user, config.importKind)
+    ? config.importHref ?? `/settings/import?kind=${config.importKind}` : undefined;
   const canCsv = !config.exportEntity;
   const visibleColumns = columns.filter((column, index) => index === 0 || !prefs.hidden.includes(column.key));
   const visibleFilters = filters;

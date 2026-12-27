@@ -1612,7 +1612,7 @@ func (s *Service) CancelVendorBill(ctx context.Context, actor *auth.Actor, id st
 		if adjusted {
 			return nil, shared.Conflict("Tagihan sudah dikurangi nota koreksi, retur, atau kompensasi; batalkan dokumen tersebut terlebih dahulu.")
 		}
-		today := time.Now().UTC().Format("2006-01-02")
+		today := shared.TodayDate(shared.DefaultTimezone)
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, today); err != nil {
 			return nil, err
 		}

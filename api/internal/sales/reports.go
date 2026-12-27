@@ -180,7 +180,7 @@ func (s *Service) GetCustomerStatement(ctx context.Context, actor *auth.Actor, c
 		from = time.Now().UTC().Format("2006-01-01")
 	}
 	if to == "" {
-		to = time.Now().UTC().Format("2006-01-02")
+		to = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(from) || !validDate(to) {
 		return nil, shared.BadRequest("Format tanggal laporan tidak valid.")
@@ -292,7 +292,7 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 		from = time.Now().UTC().Format("2006-01-01")
 	}
 	if to == "" {
-		to = time.Now().UTC().Format("2006-01-02")
+		to = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(from) || !validDate(to) {
 		return nil, shared.BadRequest("Format tanggal laporan tidak valid.")
@@ -530,7 +530,7 @@ func (s *Service) GetDashboardQueues(ctx context.Context, actor *auth.Actor, bra
 			return nil, err
 		}
 	}
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	q := &DashboardQueues{OverdueAmount: "0.00"}
 
 	_ = s.pool.QueryRow(ctx, `

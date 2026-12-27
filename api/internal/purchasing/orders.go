@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
@@ -951,7 +950,7 @@ func vendorPriceListPriceTx(ctx context.Context, tx pgx.Tx, vendorID, itemID, uo
 		return decimal.Zero, "", "", false
 	}
 	if strings.TrimSpace(docDate) == "" {
-		docDate = time.Now().UTC().Format("2006-01-02")
+		docDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !qty.IsPositive() {
 		qty = decimal.NewFromInt(1)
@@ -1003,7 +1002,7 @@ func (s *Service) LastPurchasePrice(ctx context.Context, actor *auth.Actor, vend
 	defer func() { _ = tx.Rollback(ctx) }()
 	source := "last_po"
 	price, srcUOM, docDate, ok := lastPurchasePriceTx(ctx, tx, vendorID, itemID)
-	if vPrice, vUOM, vDate, vOK := vendorPriceListPriceTx(ctx, tx, vendorID, itemID, uomID, time.Now().UTC().Format("2006-01-02"), decimal.NewFromInt(1)); vOK {
+	if vPrice, vUOM, vDate, vOK := vendorPriceListPriceTx(ctx, tx, vendorID, itemID, uomID, shared.TodayDate(shared.DefaultTimezone), decimal.NewFromInt(1)); vOK {
 		price, srcUOM, docDate, ok = vPrice, vUOM, vDate, true
 		source = "vendor_price_list"
 	}
@@ -1094,6 +1093,11 @@ func savePOLinesTx(ctx context.Context, tx pgx.Tx, poID, vendorID, branchID, war
 		uomID := strings.TrimSpace(in.UOMID)
 		if uomID == "" {
 			_ = tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, in.ItemID).Scan(&uomID)
+		}
+		// A-10: reject fractional quantity for integer-only UOMs.
+		var isIntOnly bool
+		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
+			return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Baris " + itoa(lineNo) + ": satuan ini hanya menerima jumlah bilangan bulat (A-10).")
 		}
 		unitPrice := decimal.Zero
 		if strings.TrimSpace(in.UnitPrice) != "" {
@@ -1885,6 +1889,11 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 		uomID := strings.TrimSpace(in.UOMID)
 		if uomID == "" {
 			_ = tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, in.ItemID).Scan(&uomID)
+		}
+		// A-10: reject fractional quantity for integer-only UOMs.
+		var isIntOnly bool
+		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
+			return nil, shared.BadRequest("Baris " + itoa(lineNo) + ": satuan ini hanya menerima jumlah bilangan bulat (A-10).")
 		}
 		newBase := qty.Mul(factor)
 		var old *POLine

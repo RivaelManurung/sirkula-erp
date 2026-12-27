@@ -14,7 +14,7 @@ export type PoLineOpt = { id: string; itemId: string; uomId: string; unitPrice?:
 
 export type Ctx = {
   poLines: PoLineOpt[];
-  receiptLines: { id: string; itemId?: string; uomId?: string; label: string; remaining: string; fill?: Dict }[];
+  receiptLines: { id: string; itemId?: string; uomId?: string; conversionFactor?: string; label: string; remaining: string; fill?: Dict }[];
 };
 export type Opts = {
   branches: Option[];

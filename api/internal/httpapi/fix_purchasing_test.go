@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sirkula/api/internal/shared"
 	"strings"
 	"testing"
-	"time"
 
 	"sirkula/api/internal/db"
 )
@@ -52,7 +52,7 @@ func TestFixPurchasing(t *testing.T) {
 	sales := user("fx.sales", "role-sales", both)
 
 	const br, wh, bank, kas = "branch-jkt", "wh-jkt-utama", "bank-JKT-bank", "bank-JKT-kas"
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 
 	vendor := testPostCreated(t, env, "/api/parties", map[string]any{"code": "FX-V", "name": "Pemasok Fix", "isSupplier": true}, admin)["id"].(string)
 	svc := testPostCreated(t, env, "/api/items", map[string]any{"sku": "FX-SVC", "name": "Jasa", "itemType": "service", "baseUomId": "uom-pcs"}, admin)["id"].(string)

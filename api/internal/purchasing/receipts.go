@@ -1066,7 +1066,7 @@ func (s *Service) InspectGoodsReceipt(ctx context.Context, actor *auth.Actor, id
 	}
 	postingDate := strings.TrimSpace(in.PostingDate)
 	if postingDate == "" {
-		postingDate = time.Now().UTC().Format("2006-01-02")
+		postingDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(postingDate) {
 		return nil, shared.BadRequest("Tanggal posting inspeksi tidak valid.")
@@ -1321,7 +1321,7 @@ func (s *Service) CancelGoodsReceipt(ctx context.Context, actor *auth.Actor, id 
 		if childCount > 0 {
 			return nil, shared.Conflict("Penerimaan sudah ditagih atau diretur; batalkan dokumen turunan terlebih dahulu.")
 		}
-		today := time.Now().UTC().Format("2006-01-02")
+		today := shared.TodayDate(shared.DefaultTimezone)
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, today); err != nil {
 			return nil, err
 		}

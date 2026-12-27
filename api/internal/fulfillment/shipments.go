@@ -246,7 +246,7 @@ func (s *Service) CreateShipment(ctx context.Context, actor *auth.Actor, in Ship
 	}
 	defer tx.Rollback(ctx)
 
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	id := shared.NewID("shp")
 	num, err := system.NextDocNumberTx(ctx, tx, "shipment", in.BranchID, today)
 	if err != nil || num == "" {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sirkula/api/internal/shared"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func TestPOGapStage1_UnitPriceMatch(t *testing.T) {
 	gudang := user("pg1.gudang", "role-gudang")
 
 	const br, wh = "branch-jkt", "wh-jkt-utama"
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	testGetData := func(url string, c *http.Cookie) map[string]any {
 		t.Helper()
 		rec := doCoreReq(t, env.router, http.MethodGet, url, nil, c, nil)
@@ -220,7 +221,7 @@ func TestPOGapStage2_RevisionsAndDraft(t *testing.T) {
 	owner := user("pg2.owner", "role-pemilik")
 
 	const br, wh = "branch-jkt", "wh-jkt-utama"
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	head := func(extra map[string]any) map[string]any {
 		m := map[string]any{"branchId": br, "docDate": today, "postingDate": today}
 		for k, v := range extra {
@@ -378,7 +379,7 @@ func TestPOGapStage3_ReturnsInspectionJournals(t *testing.T) {
 	gudang := user("pg3.gudang", "role-gudang")
 
 	const br, wh = "branch-jkt", "wh-jkt-utama"
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	head := func(extra map[string]any) map[string]any {
 		m := map[string]any{"branchId": br, "docDate": today, "postingDate": today}
 		for k, v := range extra {
@@ -572,7 +573,7 @@ func TestPOGapStage456_ApprovalChainAndExtras(t *testing.T) {
 	owner := user("pg4.owner", "role-pemilik")
 
 	const br, wh = "branch-jkt", "wh-jkt-utama"
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	nextWeek := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	head := func(extra map[string]any) map[string]any {
 		m := map[string]any{"branchId": br, "docDate": today, "postingDate": today}

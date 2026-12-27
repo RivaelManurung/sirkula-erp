@@ -40,6 +40,12 @@ export function ClosingChecks({ checks }: { checks: ClosingCheck[] }) {
 }
 
 export function closingErrorDetails(details: unknown) {
-  const checks = (details as { checks?: ClosingCheck[] } | null)?.checks;
-  return Array.isArray(checks) && checks.length ? <ClosingChecks checks={checks} /> : null;
+  const report = details as { checks?: ClosingCheck[]; items?: ClosingCheck[]; periodName?: string; periodCode?: string } | null;
+  const checks = report?.checks ?? report?.items;
+  const period = report?.periodName || report?.periodCode;
+  if (!Array.isArray(checks) || !checks.length) return null;
+  return <div className="wide">
+    {period && <strong>{period}</strong>}
+    <ClosingChecks checks={checks} />
+  </div>;
 }

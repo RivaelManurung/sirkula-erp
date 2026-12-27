@@ -671,7 +671,13 @@ func (s *Server) handleLockPeriod(c *gin.Context) {
 				return
 			}
 			if !cl.AllPassed {
-				writeErr(c, shared.Conflict("Periode belum siap dikunci. Selesaikan daftar periksa terlebih dahulu."))
+				c.JSON(http.StatusConflict, gin.H{
+					"error": gin.H{
+						"code":    "CONFLICT",
+						"message": "Periode belum siap dikunci. Selesaikan daftar periksa terlebih dahulu.",
+						"details": cl,
+					},
+				})
 				return
 			}
 		}

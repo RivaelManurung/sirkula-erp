@@ -15,7 +15,7 @@ import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
-import { compareDecimal, formatDecimal, hasFractionalQuantity, calculateLineAmounts, subDecimal } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, hasFractionalQuantity, calculateLineAmounts, mulDecimal, subDecimal } from "@/lib/decimal";
 import { isSalesRole, api, ApiError, has } from "@/lib/api";
 import {
   isZeroDecimal,
@@ -319,6 +319,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           const remaining = remainingQty(line, "qtyDeliveredBase", "qtyShortClosedBase");
           return {
             id: String(line.id ?? ""), itemId: String(line.itemId ?? ""), uomId: String(line.uomId ?? ""),
+            conversionFactor: String(line.conversionFactor ?? ""),
             warehouseId: String(line.warehouseId ?? ""), remaining,
             label: `${String(line.itemName ?? "Barang")} (sisa ${formatDecimal(remaining)})`,
           };
@@ -389,11 +390,20 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         body.lines = rows
           .filter((r) => Object.values(r).some((v) => String(v ?? "").trim() !== ""))
           .map((row, index) => {
+            const line = cfg.lineToApi!(row, opts, header, ctx);
             if (["quotations", "sales-orders", "delivery-notes", "sales-invoices", "sales-returns", "stock-disposals"].includes(cfg.slug)) {
-              const item = opts.itemById[row.itemId];
-              const unit = opts.uoms.find((candidate) => candidate.value === (row.uomId || item?.baseUomId));
-              if ((unit?.isIntegerOnly || item?.hasSerial) && hasFractionalQuantity(row.qty ?? "")) {
+              const item = opts.itemById[String(line.itemId ?? "")];
+              const unit = opts.uoms.find((candidate) => candidate.value === line.uomId);
+              const qty = String(line.qty ?? "");
+              if ((unit?.isIntegerOnly || item?.hasSerial) && hasFractionalQuantity(qty)) {
                 throw new Error(`Baris ${index + 1}: satuan ${unit?.label ?? "barang berseri"} hanya menerima kuantitas bulat.`);
+              }
+              const source = ctx.orderLines.find((entry) => entry.id === row.salesOrderLineId)
+                ?? ctx.deliveryLines.find((entry) => entry.id === row.deliveryNoteLineId);
+              const base = opts.uoms.find((candidate) => candidate.value === item?.baseUomId);
+              const factor = source?.itemId === item?.id && source?.uomId === unit?.value ? source?.conversionFactor : "";
+              if (base?.isIntegerOnly && factor && hasFractionalQuantity(mulDecimal(qty, factor, 6))) {
+                throw new Error(`Baris ${index + 1}: hasil konversi ke ${base.label} harus bulat.`);
               }
               if (cfg.slug === "sales-returns" && item?.hasBatch && !row.batchNo?.trim() && !row.deliveryNoteLineId) {
                 throw new Error(`Baris ${index + 1}: isi nomor batch atau pilih baris surat jalan.`);
@@ -402,7 +412,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                 throw new Error(`Baris ${index + 1}: isi nomor seri.`);
               }
             }
-            return cfg.lineToApi!(row, opts, header, ctx);
+            return line;
           });
       }
       if (cfg.slug === "sales-invoices" && header.updateStock !== "true") {

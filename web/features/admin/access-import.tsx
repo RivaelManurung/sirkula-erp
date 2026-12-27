@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FileFormatInput, TransferColumns } from "@/components/transfer-options";
 import { canImportKind, downloadFile, type FileFormat, type TransferColumn } from "@/lib/data-transfer";
@@ -302,10 +303,53 @@ type ImportPreview = {
   previewData: Record<string, string>[] | null;
   errors?: { row: number; field?: string; message: string }[] | null;
   committedSummary?: { created: number; updated: number };
+  committedIds?: string[] | null;
 };
 
 const importStatus: Record<string, string> = { preview: "Pratinjau", committed: "Sudah disimpan", failed: "Gagal" };
 const modeLabel = { create: "Tambah baru", update: "Perbarui yang sudah ada" };
+
+const purchaseOrderImport: ImportKind = {
+  kind: "purchase_orders",
+  label: "Pesanan Pembelian",
+  modes: ["create"],
+  columns: [
+    { key: "vendor_code", label: "Kode pemasok", required: true },
+    { key: "branch_code", label: "Kode cabang", required: true },
+    { key: "doc_date", label: "Tanggal pesanan", required: true },
+    { key: "item_sku", label: "SKU barang", required: true },
+    { key: "qty", label: "Kuantitas", required: true },
+    { key: "po_group", label: "Grup pesanan", required: false },
+    { key: "needed_date", label: "Tanggal dibutuhkan", required: false },
+    { key: "uom_code", label: "Kode satuan", required: false },
+    { key: "unit_price", label: "Harga satuan", required: false },
+    { key: "discount_percent", label: "Diskon (%)", required: false },
+    { key: "warehouse_code", label: "Kode gudang", required: false },
+    { key: "payment_term_code", label: "Kode termin pembayaran", required: false },
+    { key: "currency", label: "Mata uang", required: false },
+    { key: "notes", label: "Catatan pesanan", required: false },
+    { key: "line_notes", label: "Catatan baris", required: false },
+  ],
+};
+
+export function PurchaseOrderImportScreen() {
+  const user = useSession();
+  const [notice, setNotice] = useState("");
+  if (!canImportKind(user, purchaseOrderImport.kind)) {
+    return <EmptyState icon={ShieldCheck} title="Akses impor pesanan pembelian ditolak" />;
+  }
+  return <>
+    <PageHeader title="Impor Pesanan Pembelian">
+      <Link className="button" href="/purchasing/orders">Kembali ke daftar</Link>
+    </PageHeader>
+    {notice && <PurchaseOrderImportNotice message={notice} />}
+    <ImportWizard kinds={[purchaseOrderImport]} requestedKind={purchaseOrderImport.kind} onCommit={setNotice} />
+  </>;
+}
+
+function PurchaseOrderImportNotice({ message }: { message: string }) {
+  return <p className="notice" role="status">{message} <Link href="/purchasing/orders?status=draft">Lihat draf pesanan pembelian</Link></p>;
+}
 
 export function ImportsScreen() {
   const screen = findSetting("/settings/import");
@@ -314,7 +358,7 @@ export function ImportsScreen() {
   const [kinds, setKinds] = useState<ImportKind[]>();
   const [kindError, setKindError] = useState("");
   const [version, setVersion] = useState(0);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ message: string; kind: string }>();
   useEffect(() => {
     const controller = new AbortController();
     api<{ data: ImportKind[] | null }>("/imports/kinds", { signal: controller.signal })
@@ -324,12 +368,15 @@ export function ImportsScreen() {
   }, []);
 
   const allowed = (kinds ?? []).filter((entry) => canImportKind(user, entry.kind));
+  const requested = allowed.find((entry) => entry.kind === requestedKind);
   return <>
     <PageHeader title={screen.title} />
-    {notice && <p className="notice" role="status">{notice}</p>}
+    {notice && (notice.kind === "purchase_orders" ? <PurchaseOrderImportNotice message={notice.message} />
+      : <p className="notice" role="status">{notice.message}</p>)}
     {kindError ? <p className="form-message" role="alert">{kindError}</p> : !kinds ? <p className="muted" role="status">Memuat jenis impor…</p>
-      : allowed.length ? <ImportWizard key={requestedKind} kinds={allowed} requestedKind={requestedKind} onCommit={(message) => {
-        setNotice(message);
+      : requestedKind === "purchase_orders" && !requested ? <p className="notice">Impor pesanan pembelian tidak tersedia untuk akun ini.</p>
+      : allowed.length ? <ImportWizard key={requestedKind} kinds={allowed} requestedKind={requestedKind} onCommit={(message, kind) => {
+        setNotice({ message, kind });
         setVersion((value) => value + 1);
       }} /> : <p className="notice">Anda belum memiliki izin mengimpor jenis data yang tersedia.</p>}
     <ResourceList key={version} screen={{ ...screen, title: "Riwayat impor", description: "Riwayat unggahan dan penyimpanan impor." }} config={{
@@ -350,7 +397,7 @@ export function ImportsScreen() {
 function ImportWizard({ kinds, requestedKind, onCommit }: {
   kinds: ImportKind[];
   requestedKind: string | null;
-  onCommit: (message: string) => void;
+  onCommit: (message: string, kind: string) => void;
 }) {
   const [kind, setKind] = useState(kinds.find((entry) => entry.kind === requestedKind) ?? kinds[0]);
   const [mode, setMode] = useState<ImportMode>(kind.modes[0]);
@@ -370,7 +417,9 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
     try {
       await request();
     } catch (err) {
-      setError((err as Error).message);
+      const message = (err as Error).message;
+      setError(message.startsWith("Berkas impor yang sama sudah pernah dikomit")
+        ? "Berkas ini sudah pernah diimpor." : message);
     } finally {
       setBusy(undefined);
       pending.current = false;
@@ -429,6 +478,9 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
         <input type="file" ref={fileInput} accept=".csv,.xlsx" required disabled={!!busy} onChange={resetPreview} />
       </label>
       {kind.kind === "stock_opening" && <p className="muted wide">Gunakan angka tanpa pemisah ribuan, misalnya 1000 atau 12.5. Isi kolom batch atau seri untuk barang terlacak.</p>}
+      {kind.kind === "purchase_orders" && <p className="muted wide">
+        Setiap baris berisi satu barang. Baris dengan pemasok, cabang, tanggal, dan kode grup (<code>po_group</code>) yang sama menjadi satu pesanan. Pesanan disimpan sebagai draf.
+      </p>}
       <div className="wide inline-actions">
         <button type="submit" className="button primary" disabled={!!busy}><Upload /> {busy === "preview" ? "Memvalidasi…" : "Pratinjau & validasi"}</button>
       </div>
@@ -454,11 +506,16 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
           void run("commit", async () => {
             const { data } = await api<{ data: ImportPreview }>(`/imports/${encodeURIComponent(preview.id)}/commit`, { method: "POST" });
             const summary = data.committedSummary;
-            onCommit(summary ? `Impor selesai. ${summary.created} ditambahkan dan ${summary.updated} diperbarui.` : "Impor selesai.");
+            if (kind.kind === "purchase_orders") {
+              const count = data.committedIds?.length ?? summary?.created;
+              onCommit(count === undefined ? "Pesanan pembelian disimpan sebagai draf." : `${count} draf pesanan pembelian dibuat.`, kind.kind);
+            } else {
+              onCommit(summary ? `Impor selesai. ${summary.created} ditambahkan dan ${summary.updated} diperbarui.` : "Impor selesai.", kind.kind);
+            }
             setPreview(undefined);
             if (fileInput.current) fileInput.current.value = "";
           });
-        }}>{busy === "commit" ? "Menyimpan…" : "Simpan hasil impor"}</button>
+        }}>{busy === "commit" ? "Menyimpan…" : kind.kind === "purchase_orders" ? "Buat draf pesanan" : "Simpan hasil impor"}</button>
       </div>
       {!!preview.errors?.length && <DataTable title="Baris yang galat"
         rows={preview.errors.map((item, index) => ({ id: String(index), ...item }))}

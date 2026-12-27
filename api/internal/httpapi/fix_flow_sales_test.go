@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sirkula/api/internal/shared"
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -36,7 +36,7 @@ func TestFixFlowSales(t *testing.T) {
 	id := func(d map[string]any) string { return d["id"].(string) }
 	item := id(testPostCreated(t, env, "/api/items", map[string]any{"sku": "FL-SVC", "name": "FL-SVC", "itemType": "service", "baseUomId": "uom-pcs"}, admin))
 	cust := id(testPostCreated(t, env, "/api/parties", map[string]any{"code": "FL-C", "name": "FL-C", "isCustomer": true}, admin))
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 
 	body := func(qty, pct, amt, docPct, docAmt, tax string) map[string]any {
 		return map[string]any{"branchId": "branch-jkt", "customerId": cust, "docDate": today, "postingDate": today,

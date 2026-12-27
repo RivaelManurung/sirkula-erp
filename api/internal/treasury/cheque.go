@@ -196,7 +196,7 @@ func (s *Service) MoveCheque(ctx context.Context, actor *auth.Actor, id, action 
 		return nil, shared.BadRequest("Alasan penolakan giro wajib diisi.")
 	}
 	if in.Date == "" {
-		in.Date = time.Now().Format("2006-01-02")
+		in.Date = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(in.Date) {
 		return nil, shared.BadRequest("Tanggal tidak valid.")

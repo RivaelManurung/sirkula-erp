@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
@@ -245,7 +244,7 @@ func (s *Service) CreateDebitNote(ctx context.Context, actor *auth.Actor, in Deb
 		return nil, err
 	}
 	if in.DocDate == "" {
-		in.DocDate = time.Now().UTC().Format("2006-01-02")
+		in.DocDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if in.PostingDate == "" {
 		in.PostingDate = in.DocDate
@@ -534,7 +533,7 @@ func (s *Service) CancelDebitNote(ctx context.Context, actor *auth.Actor, id str
 	if status == "cancelled" {
 		return nil, shared.Conflict("Nota koreksi sudah dibatalkan.")
 	}
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	if status == "posted" {
 		if _, err := system.RequireOpenPeriodTx(ctx, tx, today); err != nil {
 			return nil, err

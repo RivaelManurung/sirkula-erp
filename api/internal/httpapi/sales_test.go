@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sirkula/api/internal/shared"
 	"strings"
 	"sync"
 	"testing"
@@ -127,7 +128,7 @@ func TestSalesAndInventory(t *testing.T) {
 	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)
 
 	// Open current period for posting dates.
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	monthStart := time.Now().UTC().Format("2006-01") + "-01"
 	y, m, _ := time.Now().UTC().Date()
 	monthEnd := time.Date(y, m+1, 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")

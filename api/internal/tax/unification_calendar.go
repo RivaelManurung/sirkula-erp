@@ -509,7 +509,7 @@ func (s *Service) CheckStampDuty(ctx context.Context, amountStr, docType, refere
 		return nil, shared.BadRequest("nominal dokumen tidak boleh negatif")
 	}
 
-	refDate := time.Now().UTC().Format("2006-01-02")
+	refDate := shared.TodayDate(shared.DefaultTimezone)
 	if strings.TrimSpace(referenceDate) != "" {
 		_, refDate, err = parseDate(referenceDate)
 		if err != nil {

@@ -23,6 +23,7 @@ const (
 	KindWarehouses     = "warehouses"
 	KindStockOpening   = "stock_opening"
 	KindFinanceOpening = "finance_opening"
+	KindPurchaseOrders = "purchase_orders"
 )
 
 const (
@@ -186,11 +187,27 @@ var templates = map[string]templateDef{
 		required: map[string]bool{"branch_code": true, "doc_date": true, "kind": true, "account_code": true},
 		sample:   []string{"PST", "2026-01-01", "gl", "1101", "", "OPEN-001", "2026-01-01", "", "1000000.00", "0.00", "Saldo awal kas"},
 	},
+	KindPurchaseOrders: {
+		filename: "template_purchase_orders.csv",
+		label:    "Pesanan Pembelian",
+		modes:    []string{ModeCreate},
+		headers:  []string{"po_group", "vendor_code", "branch_code", "doc_date", "needed_date", "item_sku", "uom_code", "qty", "unit_price", "discount_percent", "warehouse_code", "payment_term_code", "currency", "notes", "line_notes"},
+		labels: map[string]string{
+			"po_group": "Grup PO", "vendor_code": "Kode Pemasok", "branch_code": "Cabang", "doc_date": "Tanggal PO",
+			"needed_date": "Tanggal Butuh", "item_sku": "SKU Barang", "uom_code": "Satuan", "qty": "Qty",
+			"unit_price": "Harga Satuan", "discount_percent": "Diskon (%)", "warehouse_code": "Gudang",
+			"payment_term_code": "Termin Bayar", "currency": "Mata Uang", "notes": "Catatan PO", "line_notes": "Catatan Baris",
+		},
+		required: map[string]bool{
+			"vendor_code": true, "branch_code": true, "doc_date": true, "item_sku": true, "qty": true,
+		},
+		sample: []string{"PO-001", "SUP-001", "JKT", "2026-12-27", "2027-01-05", "BRG-001", "PCS", "10", "25000", "0", "WH-JKT-UTAMA", "", "IDR", "Catatan impor", ""},
+	},
 }
 
 // ListImportKinds returns metadata for all supported import kinds (Putaran 2 B).
 func ListImportKinds() []ImportKindMeta {
-	order := []string{KindItems, KindParties, KindAccounts, KindWarehouses, KindStockOpening, KindFinanceOpening}
+	order := []string{KindItems, KindParties, KindAccounts, KindWarehouses, KindStockOpening, KindFinanceOpening, KindPurchaseOrders}
 	out := make([]ImportKindMeta, 0, len(order))
 	for _, k := range order {
 		def := templates[k]

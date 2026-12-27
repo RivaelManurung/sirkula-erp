@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
@@ -404,14 +403,14 @@ func savePaymentChildrenTx(ctx context.Context, tx pgx.Tx, paymentID, branchID s
 	}
 	for _, a := range calc.allocations {
 		if _, err := tx.Exec(ctx, `INSERT INTO payment_allocation (id, payment_id, bill_id, target_type, target_id, amount, status, posting_date, created_by)
-			VALUES ($1,$2,$3,'vendor_bill',$4,$5::numeric,'aktif',$6,$7)`, a.ID, paymentID, a.BillID, a.TargetID, a.Amount, time.Now().UTC().Format("2006-01-02"), ""); err != nil {
+			VALUES ($1,$2,$3,'vendor_bill',$4,$5::numeric,'aktif',$6,$7)`, a.ID, paymentID, a.BillID, a.TargetID, a.Amount, shared.TodayDate(shared.DefaultTimezone), ""); err != nil {
 			return shared.Internal("Gagal menyimpan alokasi pembayaran.", err)
 		}
 	}
 	excess := calc.amount.Sub(calc.billAlloc)
 	if excess.IsPositive() {
 		if _, err := tx.Exec(ctx, `INSERT INTO payment_allocation (id, payment_id, bill_id, target_type, target_id, amount, status, posting_date)
-			VALUES ($1,$2,NULL,'advance',$2,$3::numeric,'aktif',$4)`, shared.NewID("palloc"), paymentID, shared.FormatMoney(excess), time.Now().UTC().Format("2006-01-02")); err != nil {
+			VALUES ($1,$2,NULL,'advance',$2,$3::numeric,'aktif',$4)`, shared.NewID("palloc"), paymentID, shared.FormatMoney(excess), shared.TodayDate(shared.DefaultTimezone)); err != nil {
 			return shared.Internal("Gagal menyimpan alokasi uang muka.", err)
 		}
 	}
@@ -431,7 +430,7 @@ func (s *Service) CreatePayment(ctx context.Context, actor *auth.Actor, in Payme
 		return nil, shared.BadRequest("Jenis pembayaran tidak valid.")
 	}
 	if in.DocDate == "" {
-		in.DocDate = time.Now().UTC().Format("2006-01-02")
+		in.DocDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if in.PostingDate == "" {
 		in.PostingDate = in.DocDate
@@ -771,7 +770,7 @@ func (s *Service) AllocatePayment(ctx context.Context, actor *auth.Actor, paymen
 	if status != "posted" {
 		return nil, shared.Conflict("Pembayaran tidak berstatus posted.")
 	}
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	if !validDate(prev.PostingDate) || prev.PostingDate == "" {
 		return nil, shared.BadRequest("Tanggal posting tidak valid.")
 	}
@@ -925,7 +924,7 @@ func (s *Service) ReleaseAllocation(ctx context.Context, actor *auth.Actor, allo
 	if curStatus != "aktif" {
 		return nil, shared.Conflict("Alokasi sudah dilepas.")
 	}
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	if _, err := system.RequireOpenPeriodTx(ctx, tx, today); err != nil {
 		return nil, err
 	}
@@ -1002,7 +1001,7 @@ func (s *Service) CancelPayment(ctx context.Context, actor *auth.Actor, id strin
 	if status == "cancelled" {
 		return nil, shared.Conflict("Pembayaran sudah dibatalkan.")
 	}
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	if status == "posted" {
 		var active int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM payment_allocation WHERE payment_id = $1 AND status = 'aktif' AND bill_id IS NOT NULL`, id).Scan(&active); err != nil {

@@ -326,7 +326,7 @@ func (s *Service) CreateFinanceOpening(ctx context.Context, actor *auth.Actor, i
 	}
 	in.DocDate = strings.TrimSpace(in.DocDate)
 	if in.DocDate == "" {
-		in.DocDate = time.Now().Format("2006-01-02")
+		in.DocDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	in.PostingDate = strings.TrimSpace(in.PostingDate)
 	if in.PostingDate == "" {

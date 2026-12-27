@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -218,7 +217,7 @@ func (s *Service) Escalate(ctx context.Context, actor *auth.Actor, in EscalateIn
 	if err != nil {
 		return nil, err
 	}
-	day := time.Now().UTC().Format("2006-01-02")
+	day := shared.TodayDate(shared.DefaultTimezone)
 	out := &EscalateResult{Overdue: len(items)}
 	for _, o := range items {
 		number := "tanpa nomor"

@@ -22,12 +22,23 @@ import (
 // 1. Sales Returns (SAL-09)
 // =========================================================================
 
+type SalesReturnLineAllocation struct {
+	ID       string  `json:"id"`
+	BatchID  *string `json:"batchId,omitempty"`
+	BatchNo  *string `json:"batchNo,omitempty"`
+	SerialID *string `json:"serialId,omitempty"`
+	SerialNo *string `json:"serialNo,omitempty"`
+	BaseQty  string  `json:"baseQty"`
+}
+
 type SalesReturnLineInput struct {
 	DeliveryNoteLineID string                      `json:"deliveryNoteLineId"`
 	SalesInvoiceLineID string                      `json:"salesInvoiceLineId,omitempty"`
 	ItemID             string                      `json:"itemId"`
 	UomID              string                      `json:"uomId"`
 	Qty                string                      `json:"qty"`
+	BatchID            string                      `json:"batchId,omitempty"`
+	SerialIDs          []string                    `json:"serialIds,omitempty"`
 	Allocations        []inventory.StockAllocation `json:"allocations,omitempty"`
 	Notes              string                      `json:"notes,omitempty"`
 }
@@ -47,21 +58,22 @@ type SalesReturnInput struct {
 }
 
 type SalesReturnLine struct {
-	ID                 string  `json:"id"`
-	LineNo             int     `json:"lineNo"`
-	DeliveryNoteLineID string  `json:"deliveryNoteLineId"`
-	SalesInvoiceLineID *string `json:"salesInvoiceLineId"`
-	ItemID             string  `json:"itemId"`
-	ItemSKU            string  `json:"itemSku,omitempty"`
-	ItemName           string  `json:"itemName,omitempty"`
-	UomID              string  `json:"uomId"`
-	UomName            string  `json:"uomName,omitempty"`
-	ConversionFactor   string  `json:"conversionFactor"`
-	Qty                string  `json:"qty"`
-	BaseQty            string  `json:"baseQty"`
-	UnitCostIn         string  `json:"unitCostIn,omitempty"`
-	TotalCostIn        string  `json:"totalCostIn,omitempty"`
-	Notes              *string `json:"notes"`
+	ID                 string                      `json:"id"`
+	LineNo             int                         `json:"lineNo"`
+	DeliveryNoteLineID string                      `json:"deliveryNoteLineId"`
+	SalesInvoiceLineID *string                     `json:"salesInvoiceLineId"`
+	ItemID             string                      `json:"itemId"`
+	ItemSKU            string                      `json:"itemSku,omitempty"`
+	ItemName           string                      `json:"itemName,omitempty"`
+	UomID              string                      `json:"uomId"`
+	UomName            string                      `json:"uomName,omitempty"`
+	ConversionFactor   string                      `json:"conversionFactor"`
+	Qty                string                      `json:"qty"`
+	BaseQty            string                      `json:"baseQty"`
+	UnitCostIn         string                      `json:"unitCostIn,omitempty"`
+	TotalCostIn        string                      `json:"totalCostIn,omitempty"`
+	Notes              *string                     `json:"notes"`
+	Allocations        []SalesReturnLineAllocation `json:"allocations"`
 }
 
 type SalesReturn struct {
@@ -230,10 +242,152 @@ func (s *Service) GetSalesReturn(ctx context.Context, actor *auth.Actor, id stri
 				l.UnitCostIn = ""
 				l.TotalCostIn = ""
 			}
+			l.Allocations = []SalesReturnLineAllocation{}
 			r.Lines = append(r.Lines, l)
 		}
 	}
+	lrows.Close()
+	for i := range r.Lines {
+		arows, err := s.pool.Query(ctx, `
+			SELECT id, batch_id, batch_no, serial_id, serial_no, base_qty::text
+			FROM sales_return_line_allocation
+			WHERE sales_return_line_id = $1 ORDER BY created_at ASC, id ASC
+		`, r.Lines[i].ID)
+		if err == nil {
+			for arows.Next() {
+				var a SalesReturnLineAllocation
+				if serr := arows.Scan(&a.ID, &a.BatchID, &a.BatchNo, &a.SerialID, &a.SerialNo, &a.BaseQty); serr == nil {
+					r.Lines[i].Allocations = append(r.Lines[i].Allocations, a)
+				}
+			}
+			arows.Close()
+		}
+	}
 	return &r, nil
+}
+
+func saveSalesReturnLineAllocsTx(ctx context.Context, tx pgx.Tx, lineID string, l SalesReturnLineInput, baseQty decimal.Decimal) error {
+	allocs := l.Allocations
+	if len(allocs) == 0 && strings.TrimSpace(l.BatchID) != "" {
+		bid := strings.TrimSpace(l.BatchID)
+		allocs = append(allocs, inventory.StockAllocation{BatchID: &bid, BaseQty: baseQty, QtyStr: qtyStr(baseQty)})
+	}
+	if len(allocs) == 0 && len(l.SerialIDs) > 0 {
+		for _, sid := range l.SerialIDs {
+			sid = strings.TrimSpace(sid)
+			if sid == "" {
+				continue
+			}
+			sc := sid
+			allocs = append(allocs, inventory.StockAllocation{SerialID: &sc, BaseQty: decimal.NewFromInt(1), QtyStr: "1.000000"})
+		}
+	}
+	for _, a := range allocs {
+		aq := a.BaseQty
+		if !aq.IsPositive() && strings.TrimSpace(a.QtyStr) != "" {
+			parsed, err := decimal.NewFromString(strings.TrimSpace(a.QtyStr))
+			if err != nil || !parsed.IsPositive() {
+				return shared.BadRequest("Kuantitas alokasi batch/serial tidak valid.")
+			}
+			aq = parsed
+		}
+		if !aq.IsPositive() {
+			continue
+		}
+		batchID, batchNo := a.BatchID, a.BatchNo
+		if batchID != nil && strings.TrimSpace(*batchID) != "" && (batchNo == nil || strings.TrimSpace(*batchNo) == "") {
+			var bn string
+			if err := tx.QueryRow(ctx, `SELECT batch_no FROM batch WHERE id = $1`, strings.TrimSpace(*batchID)).Scan(&bn); err == nil && bn != "" {
+				batchNo = &bn
+			}
+		}
+		serialID, serialNo := a.SerialID, a.SerialNo
+		if serialID != nil && strings.TrimSpace(*serialID) != "" && (serialNo == nil || strings.TrimSpace(*serialNo) == "") {
+			var sn string
+			if err := tx.QueryRow(ctx, `SELECT serial_no FROM serial WHERE id = $1`, strings.TrimSpace(*serialID)).Scan(&sn); err == nil && sn != "" {
+				serialNo = &sn
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO sales_return_line_allocation (
+				id, sales_return_line_id, batch_id, batch_no, serial_id, serial_no, base_qty
+			) VALUES ($1,$2,$3,$4,$5,$6,$7::numeric)
+		`, shared.NewID("srla"), lineID, batchID, batchNo, serialID, serialNo, qtyStr(aq)); err != nil {
+			return shared.Internal("Gagal menyimpan alokasi batch/serial retur penjualan.", err)
+		}
+	}
+	return nil
+}
+
+func loadSalesReturnPostingAllocsTx(ctx context.Context, tx pgx.Tx, srLineID, dnLineID, itemID string, needQty decimal.Decimal) ([]inventory.StockAllocation, error) {
+	var out []inventory.StockAllocation
+	rows, err := tx.Query(ctx, `
+		SELECT batch_id, batch_no, serial_id, serial_no, base_qty::text
+		FROM sales_return_line_allocation
+		WHERE sales_return_line_id = $1 ORDER BY created_at ASC, id ASC
+	`, srLineID)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca alokasi retur penjualan.", err)
+	}
+	for rows.Next() {
+		var a inventory.StockAllocation
+		var q string
+		if err := rows.Scan(&a.BatchID, &a.BatchNo, &a.SerialID, &a.SerialNo, &q); err == nil {
+			a.BaseQty = mustDec(q)
+			a.QtyStr = q
+			out = append(out, a)
+		}
+	}
+	rows.Close()
+	if len(out) > 0 {
+		return out, nil
+	}
+
+	var hasBatch, hasSerial bool
+	_ = tx.QueryRow(ctx, `SELECT has_batch, has_serial FROM item WHERE id = $1`, itemID).Scan(&hasBatch, &hasSerial)
+	if !hasBatch && !hasSerial {
+		return nil, nil
+	}
+
+	// Auto-derive from delivery_note stock_ledger outflow (FIFO order) up to needQty.
+	srows, err := tx.Query(ctx, `
+		SELECT sl.batch_id, b.batch_no, sl.serial_id, sr.serial_no, (-sl.qty_delta)::text
+		FROM stock_ledger sl
+		LEFT JOIN batch b ON b.id = sl.batch_id
+		LEFT JOIN serial sr ON sr.id = sl.serial_id
+		WHERE sl.source_type = 'delivery_note' AND sl.source_line_id = $1 AND sl.qty_delta < 0
+		ORDER BY sl.seq ASC
+	`, dnLineID)
+	if err != nil {
+		return nil, shared.Internal("Gagal menurunkan alokasi batch/serial dari surat jalan.", err)
+	}
+	rem := needQty
+	for srows.Next() && rem.IsPositive() {
+		var bid, bno, sid, sno *string
+		var qStr string
+		if err := srows.Scan(&bid, &bno, &sid, &sno, &qStr); err != nil {
+			continue
+		}
+		avail := mustDec(qStr)
+		if !avail.IsPositive() {
+			continue
+		}
+		take := rem
+		if avail.LessThan(take) {
+			take = avail
+		}
+		out = append(out, inventory.StockAllocation{
+			BatchID:  bid,
+			BatchNo:  bno,
+			SerialID: sid,
+			SerialNo: sno,
+			BaseQty:  take,
+			QtyStr:   qtyStr(take),
+		})
+		rem = rem.Sub(take)
+	}
+	srows.Close()
+	return out, nil
 }
 
 func (s *Service) CreateSalesReturn(ctx context.Context, actor *auth.Actor, in SalesReturnInput, meta system.AuditMeta) (*SalesReturn, error) {
@@ -324,6 +478,10 @@ func (s *Service) CreateSalesReturn(ctx context.Context, actor *auth.Actor, in S
 		if err != nil {
 			return nil, err
 		}
+		var isIntOnly bool
+		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
+			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat (A-10).", i+1))
+		}
 		baseQty := qty.Mul(factor).Round(6)
 		rem := mustDec(dnBaseStr).Sub(mustDec(dnRetStr)).Sub(asked[l.DeliveryNoteLineID])
 		asked[l.DeliveryNoteLineID] = asked[l.DeliveryNoteLineID].Add(baseQty)
@@ -332,14 +490,18 @@ func (s *Service) CreateSalesReturn(ctx context.Context, actor *auth.Actor, in S
 		}
 		unitCost := mustDec(dnCostStr)
 		totalCost := shared.RoundMoney(baseQty.Mul(unitCost))
+		srLineID := shared.NewID("srl")
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO sales_return_line (
 				id, sales_return_id, line_no, delivery_note_line_id, sales_invoice_line_id,
 				item_id, uom_id, conversion_factor, qty, base_qty, unit_cost_in, total_cost_in, notes
 			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9::numeric,$10::numeric,$11::numeric,$12::numeric,$13)
-		`, shared.NewID("srl"), id, i+1, l.DeliveryNoteLineID, strPtr(l.SalesInvoiceLineID),
+		`, srLineID, id, i+1, l.DeliveryNoteLineID, strPtr(l.SalesInvoiceLineID),
 			itemID, uomID, factor.StringFixed(9), qtyStr(qty), qtyStr(baseQty), unitCost.StringFixed(6), moneyStr(totalCost), strPtr(l.Notes)); err != nil {
 			return nil, shared.Internal("Gagal menyimpan baris retur penjualan.", err)
+		}
+		if err := saveSalesReturnLineAllocsTx(ctx, tx, srLineID, l, baseQty); err != nil {
+			return nil, err
 		}
 	}
 	if err := system.WriteAuditTx(ctx, tx, actor, "sales_return_create", "sales_return", &id, &in.BranchID, nil, map[string]any{"deliveryNoteId": in.DeliveryNoteID}, in.Reason, meta); err != nil {
@@ -413,6 +575,10 @@ func (s *Service) UpdateSalesReturn(ctx context.Context, actor *auth.Actor, id s
 		if err != nil {
 			return nil, err
 		}
+		var isIntOnly bool
+		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, l.UomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
+			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat (A-10).", i+1))
+		}
 		baseQty := qty.Mul(factor).Round(6)
 		rem := mustDec(dnBaseStr).Sub(mustDec(dnRetStr)).Sub(asked[l.DeliveryNoteLineID])
 		asked[l.DeliveryNoteLineID] = asked[l.DeliveryNoteLineID].Add(baseQty)
@@ -421,15 +587,19 @@ func (s *Service) UpdateSalesReturn(ctx context.Context, actor *auth.Actor, id s
 		}
 		unitCost := mustDec(dnCostStr)
 		totalCost := shared.RoundMoney(baseQty.Mul(unitCost))
+		srLineID := shared.NewID("srl")
 		_, err = tx.Exec(ctx, `
 			INSERT INTO sales_return_line (
 				id, sales_return_id, line_no, delivery_note_line_id, sales_invoice_line_id,
 				item_id, uom_id, conversion_factor, qty, base_qty, unit_cost_in, total_cost_in, notes
 			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9::numeric,$10::numeric,$11::numeric,$12::numeric,$13)
-		`, shared.NewID("srl"), id, i+1, l.DeliveryNoteLineID, strPtr(l.SalesInvoiceLineID),
+		`, srLineID, id, i+1, l.DeliveryNoteLineID, strPtr(l.SalesInvoiceLineID),
 			itemID, l.UomID, factor.StringFixed(9), qtyStr(qty), qtyStr(baseQty), unitCost.StringFixed(6), moneyStr(totalCost), strPtr(l.Notes))
 		if err != nil {
 			return nil, shared.Internal("Gagal menyimpan ulang baris retur.", err)
+		}
+		if err := saveSalesReturnLineAllocsTx(ctx, tx, srLineID, l, baseQty); err != nil {
+			return nil, err
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -567,8 +737,12 @@ func (s *Service) PostSalesReturn(ctx context.Context, actor *auth.Actor, id str
 		}
 		lineCost := shared.RoundMoney(rl.baseQty.Mul(rl.unitCost))
 		if rl.itemType == "stock" {
+			allocs, err := loadSalesReturnPostingAllocsTx(ctx, tx, rl.id, rl.dnLineID, rl.itemID, rl.baseQty)
+			if err != nil {
+				return nil, err
+			}
 			vd := lineCost
-			_, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
+			_, err = inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
 				ItemID:         rl.itemID,
 				WarehouseID:    whID,
 				BranchID:       branchID,
@@ -583,6 +757,7 @@ func (s *Service) PostSalesReturn(ctx context.Context, actor *auth.Actor, id str
 				IsBonusSample:  rl.unitCost.IsZero(),
 				SerialStatusIn: "di_gudang",
 				CustomerID:     &customerID,
+				Allocations:    allocs,
 			})
 			if err != nil {
 				return nil, err
@@ -1642,7 +1817,7 @@ func (s *Service) AllocateCreditNote(ctx context.Context, actor *auth.Actor, id 
 	if err != nil {
 		return nil, err
 	}
-	allocDate := time.Now().UTC().Format("2006-01-02")
+	allocDate := shared.TodayDate(shared.DefaultTimezone)
 	if _, err := system.RequireOpenPeriodTx(ctx, tx, allocDate); err != nil {
 		return nil, err
 	}

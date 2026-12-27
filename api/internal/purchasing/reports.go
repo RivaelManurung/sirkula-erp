@@ -136,7 +136,7 @@ func (s *Service) PurchasingReport(ctx context.Context, actor *auth.Actor, from,
 		from = time.Now().UTC().Format("2006-01") + "-01"
 	}
 	if to == "" {
-		to = time.Now().UTC().Format("2006-01-02")
+		to = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(from) || !validDate(to) {
 		return nil, shared.BadRequest("Tanggal laporan tidak valid.")

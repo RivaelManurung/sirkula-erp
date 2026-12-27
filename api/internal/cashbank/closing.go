@@ -407,6 +407,36 @@ func (s *Service) CloseFiscalYear(ctx context.Context, actor *auth.Actor, fiscal
 		bRows.Close()
 	}
 
+	// C-13: Verify period checklist passes for all unlocked periods in this fiscal year before closing.
+	pRows, err := tx.Query(ctx, `
+		SELECT id, name FROM accounting_period
+		WHERE start_date >= $1::date AND end_date <= $2::date AND status <> 'locked'
+		ORDER BY start_date ASC
+	`, startDate, endDate)
+	if err != nil {
+		return nil, shared.Internal("Gagal memeriksa periode tahun buku.", err)
+	}
+	type fyPeriod struct{ id, name string }
+	var fyPeriods []fyPeriod
+	for pRows.Next() {
+		var p fyPeriod
+		if err := pRows.Scan(&p.id, &p.name); err == nil {
+			fyPeriods = append(fyPeriods, p)
+		}
+	}
+	pRows.Close()
+	for _, p := range fyPeriods {
+		for _, bID := range branchIDs {
+			cl, err := s.GetPeriodChecklist(ctx, actor, p.id, bID)
+			if err != nil {
+				return nil, err
+			}
+			if !cl.AllPassed {
+				return nil, shared.Conflict(fmt.Sprintf("Tahun buku tidak dapat ditutup karena daftar periksa periode %s belum lolos.", p.name))
+			}
+		}
+	}
+
 	// Note: closing journal posts on endDate; ensure there is an accounting_period covering endDate.
 	var closingPeriodID, closingPeriodStatus string
 	err = tx.QueryRow(ctx, `

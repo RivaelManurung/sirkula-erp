@@ -135,11 +135,16 @@ export function BatchSerialScreen() {
 
 
 async function loadTransfer(row: Row) {
-  const [{ data }, items] = await Promise.all([
+  const [{ data }, items, uoms] = await Promise.all([
     api<{ data: { version: number; lines: TransferLine[] } }>(idPath("/stock-transfers", row)),
     apiAll<AnyRow>("/items"),
+    apiAll<{ id: string; isIntegerOnly: boolean }>("/uoms"),
   ]);
-  return { doc: data, items: items.data };
+  const integerUoms = new Set(uoms.data.filter((uom) => uom.isIntegerOnly).map((uom) => uom.id));
+  const integerItems = new Set(items.data
+    .filter((item) => item.hasSerial === true || integerUoms.has(String(item.baseUomId)))
+    .map((item) => item.id));
+  return { doc: data, items: items.data, integerItems };
 }
 
 function stockDocActions(basePath: string, row: Row, canPost: boolean, canCancel: boolean) {
@@ -308,7 +313,7 @@ export function StockTransfersScreen() {
         list.push({
           label: "Terima barang",
           edit: async () => {
-            const { doc, items } = await loadTransfer(row);
+            const { doc, items, integerItems } = await loadTransfer(row);
             return {
               title: `Terima transfer ${str(row, "number")}`.trim(),
               label: "Terima",
@@ -318,14 +323,15 @@ export function StockTransfersScreen() {
                 field("postingDate", "Tanggal terima", { kind: "date", required: true, value: today() }),
                 field("lines", "Baris diterima", { render: () => <ReceiveLines name="lines" lines={doc.lines} items={items} /> }),
               ],
-              mapValues: (v) => ({ postingDate: v.postingDate, lines: receivePayload(doc.lines, JSON.parse(String(v.lines))) }),
+              mapValues: (v) => ({ postingDate: v.postingDate, lines: receivePayload(doc.lines, JSON.parse(String(v.lines)), integerItems) }),
             };
           },
         }, {
           label: "Selesaikan selisih",
           edit: async () => {
-            const { doc, items } = await loadTransfer(row);
+            const { doc, items, integerItems } = await loadTransfer(row);
             const names = new Map(items.map((item) => [item.id, `${item.sku} — ${item.name}`]));
+            const lines = doc.lines.filter((line) => compareDecimal(remainingBaseQty(line), "0") > 0);
             return {
               title: `Selesaikan selisih ${str(row, "number")}`.trim(),
               description: "Barang berbatch hanya dapat dikembalikan atau dirugikan sebesar seluruh qty yang dikirim.",
@@ -342,17 +348,22 @@ export function StockTransfersScreen() {
                 }),
                 field("lineId", "Baris barang", {
                   kind: "select", required: true,
-                  options: doc.lines.filter((line) => compareDecimal(remainingBaseQty(line), "0") > 0)
+                  options: lines
                     .map((line) => ({ value: line.id, label: `${names.get(line.itemId) ?? "Barang"} — sisa ${formatDecimal(remainingBaseQty(line))}` })),
                 }),
                 field("qty", "Qty diselesaikan (satuan dasar)", { required: true }),
                 field("postingDate", "Tanggal", { kind: "date", required: true, value: today() }),
                 reason(true),
               ],
-              mapValues: (v) => ({
-                action: v.action, lineId: v.lineId, qty: parseQtyInput(String(v.qty), "Qty diselesaikan"),
-                postingDate: v.postingDate, reason: v.reason,
-              }),
+              mapValues: (v) => {
+                const line = lines.find((entry) => entry.id === v.lineId);
+                if (!line) throw new Error("Pilih baris barang yang masih dalam perjalanan.");
+                return {
+                  action: v.action, lineId: line.id,
+                  qty: parseQtyInput(String(v.qty), "Qty diselesaikan", integerItems.has(line.itemId)),
+                  postingDate: v.postingDate, reason: v.reason,
+                };
+              },
             };
           },
         });

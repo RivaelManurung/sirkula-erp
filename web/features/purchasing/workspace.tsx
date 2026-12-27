@@ -16,7 +16,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
-import { addDecimal, compareDecimal, formatDecimal, groupTyping, hasFractionalQuantity, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts } from "@/lib/decimal";
+import { addDecimal, compareDecimal, formatDecimal, groupTyping, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts } from "@/lib/decimal";
 import { billRow, billRows, buildRevisePOLinesPayload, chainTypeToHref, docSlugToChainType, effectiveTaxRate, formatTerbilangIdr, isPOLineLockedForPrice, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString, paymentSchedulePayload, type ScheduleLine } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
@@ -212,6 +212,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         receiptLines: received.map((l) => ({
           id: String(l.id),
           itemId: String(l.itemId ?? ""),
+          uomId: String(l.uomId ?? ""),
+          conversionFactor: String(l.conversionFactor ?? ""),
           label: `${String(l.grNumber ?? "Belum bernomor")} · ${String(l.itemName ?? "Barang")}`,
           remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyBilled ?? "0"))),
           fill: billable.find((r) => r.receiptLineId === l.id),
@@ -239,6 +241,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         id: String(l.id),
         itemId: String(l.itemId ?? ""),
         uomId: String(l.uomId ?? ""),
+        conversionFactor: String(l.conversionFactor ?? ""),
         label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qtyReceived ?? "0"))})`,
         remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyReturned ?? "0"))),
       })) }));
@@ -356,10 +359,16 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       const line = cfg.lineToApi ? cfg.lineToApi(row, opts, header, ctx) : row;
       if (["purchase-requests", "purchase-orders", "goods-receipts", "vendor-bills", "purchase-returns"].includes(cfg.slug)) {
         const source = ctx.poLines.find((entry) => entry.id === row.poLineId) ?? ctx.receiptLines.find((entry) => entry.id === row.receiptLineId);
-        const item = opts.itemById[row.itemId || source?.itemId || ""];
-        const unit = opts.uoms.find((candidate) => candidate.value === (row.uomId || source?.uomId || item?.baseUomId));
-        if ((unit?.isIntegerOnly || item?.hasSerial) && [row.qty, row.qtyReceived, row.qtyRejected].some((qty) => hasFractionalQuantity(qty ?? ""))) {
+        const item = opts.itemById[String(line.itemId || source?.itemId || "")];
+        const unit = opts.uoms.find((candidate) => candidate.value === (line.uomId || source?.uomId || item?.baseUomId));
+        const quantities = [line.qty, line.qtyReceived, line.qtyRejected].map((qty) => String(qty ?? ""));
+        if ((unit?.isIntegerOnly || item?.hasSerial) && quantities.some(hasFractionalQuantity)) {
           throw new Error(`Baris ${index + 1}: satuan ${unit?.label ?? "barang berseri"} hanya menerima kuantitas bulat.`);
+        }
+        const base = opts.uoms.find((candidate) => candidate.value === item?.baseUomId);
+        const factor = source?.itemId === item?.id && source?.uomId === unit?.value ? source?.conversionFactor : "";
+        if (base?.isIntegerOnly && factor && quantities.some((qty) => hasFractionalQuantity(mulDecimal(qty, factor, 6)))) {
+          throw new Error(`Baris ${index + 1}: hasil konversi ke ${base.label} harus bulat.`);
         }
       }
       return line;

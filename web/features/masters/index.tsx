@@ -595,7 +595,7 @@ export function PartiesScreen() {
       ...pairs({ code: "Kode", name: "Nama", npwp: "NPWP", nik: "NIK", nitku: "NITKU", taxCategory: "Kategori pajak" }),
       { key: "creditLimit", label: "Limit kredit", render: (r: Row) => str(r, "creditLimit") ? formatDecimal(str(r, "creditLimit")) : "—" },
     ],
-    detailContent: (row, reload) => <PartyDetails key={row.id} party={row} canEdit={canEdit} reload={reload} />,
+    detailContent: (row) => <PartyDetails key={row.id} party={row} canCreate={canEdit} canUpdate={has(user, "contacts:update")} />,
     filters: [
       q("Cari kode atau nama"),
       { key: "kind", label: "Semua jenis", options: choices(kinds) },

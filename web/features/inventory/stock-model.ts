@@ -1,5 +1,5 @@
 // Bentuk data dan payload transfer serta opname stok, mengikuti api/internal/inventory/documents.go.
-import { addDecimal, compareDecimal, formatDecimal, isZeroDecimal, parseIdrQty, subDecimal, sumDecimals } from "../../lib/decimal.ts";
+import { addDecimal, compareDecimal, formatDecimal, hasFractionalQuantity, isZeroDecimal, parseIdrQty, subDecimal, sumDecimals } from "../../lib/decimal.ts";
 
 export type Allocation = {
   batchId?: string; serialId?: string; batchNo?: string; serialNo?: string;
@@ -20,9 +20,10 @@ export function remainingBaseQty(line: TransferLine) {
   return subDecimal(subDecimal(line.baseQty, line.receivedBaseQty, 6), line.resolvedBaseQty, 6);
 }
 
-export function parseQtyInput(text: string, label: string) {
+export function parseQtyInput(text: string, label: string, integerOnly = false) {
   const value = parseIdrQty(text, 6);
   if (value === null) throw new Error(`${label}: isi angka tidak negatif, gunakan koma untuk desimal.`);
+  if (integerOnly && hasFractionalQuantity(value)) throw new Error(`${label}: satuan dasar hanya menerima kuantitas bulat.`);
   return value;
 }
 
@@ -45,12 +46,13 @@ export function initialReceipt(lines: TransferLine[]) {
   return values;
 }
 
-export function receivePayload(lines: TransferLine[], values: Record<string, string>) {
+export function receivePayload(lines: TransferLine[], values: Record<string, string>, integerItems?: ReadonlySet<string>) {
   const result = [];
   for (const line of lines) {
     const remaining = remainingBaseQty(line);
     if (compareDecimal(remaining, "0") <= 0) continue;
-    const entered = (key: string) => (values[key] ?? "").trim() ? parseQtyInput(values[key], "Qty diterima") : "0";
+    const entered = (key: string) => (values[key] ?? "").trim()
+      ? parseQtyInput(values[key], "Qty diterima", integerItems?.has(line.itemId)) : "0";
     const allocations = (line.allocations ?? [])
       .map((allocation, index) => ({ ...allocation, baseQty: entered(receiveKey(line, index)) }))
       .filter((allocation) => !isZeroDecimal(allocation.baseQty));

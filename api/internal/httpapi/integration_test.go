@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sirkula/api/internal/shared"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -242,7 +242,7 @@ func TestIntegrationPlatform(t *testing.T) {
 		wh := list("/api/warehouses?branchId="+branchA+"&type=regular", admin)[0]["id"].(string)
 		cust := party("SO-CUST", false, "", nil, seller)
 		vendor := party("PO-VEND", true, "", nil, admin)
-		today := time.Now().UTC().Format("2006-01-02")
+		today := shared.TodayDate(shared.DefaultTimezone)
 		soBody := map[string]any{
 			"branchId": branchA, "customerId": cust, "docDate": today,
 			"lines": []map[string]any{{"itemId": itemID, "warehouseId": wh, "uomId": uom, "qty": "1", "unitPrice": "1000.00"}},

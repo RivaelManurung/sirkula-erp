@@ -23,9 +23,11 @@ export const importPermissions: Record<string, string[]> = {
   warehouses: ["inventory:create"],
   stock_opening: ["inventory:create"],
   finance_opening: ["accounting:post"],
+  purchase_orders: ["purchase_orders:create"],
 };
 
 export function canImportKind(user: SessionUser, kind: string) {
+  if (kind === "purchase_orders") return has(user, importPermissions.purchase_orders);
   return has(user, "admin_settings:view") && has(user, "admin_settings:create") && has(user, importPermissions[kind] ?? []);
 }
 

@@ -154,7 +154,7 @@ func (s *Service) MarkAllRead(ctx context.Context, userID string) (int64, error)
 // overdue/soon-due sales_invoice & vendor_bill open items, and failed job_record rows.
 // Uses dedup_key so repeated calls are idempotent.
 func (s *Service) GenerateNotifications(ctx context.Context, actorID string) (*GenerateNotificationsResult, error) {
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 	soonDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	res := &GenerateNotificationsResult{}
 

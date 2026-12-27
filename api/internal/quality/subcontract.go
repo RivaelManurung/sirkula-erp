@@ -29,7 +29,43 @@ type SubcontractMaterial struct {
 	PlannedQty  string `json:"plannedQty"`
 	SentQty     string `json:"sentQty"`
 	ConsumedQty string `json:"consumedQty"`
+	ReturnedQty string `json:"returnedQty"`
 	SentCost    string `json:"sentCost"`
+}
+
+type SubcontractMovement struct {
+	ID                 string    `json:"id"`
+	MovementType       string    `json:"movementType"`
+	PostingDate        string    `json:"postingDate"`
+	ItemID             string    `json:"itemId"`
+	ItemSKU            string    `json:"itemSku"`
+	ItemName           string    `json:"itemName"`
+	UomID              string    `json:"uomId"`
+	Qty                string    `json:"qty"`
+	BaseQty            string    `json:"baseQty"`
+	UnitCost           string    `json:"unitCost"`
+	TotalCost          string    `json:"totalCost"`
+	ServiceFee         string    `json:"serviceFee"`
+	BatchNo            *string   `json:"batchNo"`
+	JournalID          *string   `json:"journalId"`
+	ReversedMovementID *string   `json:"reversedMovementId"`
+	Cancelled          bool      `json:"cancelled"`
+	Reason             string    `json:"reason"`
+	CreatedAt          time.Time `json:"createdAt"`
+}
+
+type SubcontractReceipt struct {
+	ID          string    `json:"id"`
+	MovementID  string    `json:"movementId"`
+	PostingDate string    `json:"postingDate"`
+	Qty         string    `json:"qty"`
+	TotalCost   string    `json:"totalCost"`
+	ServiceFee  string    `json:"serviceFee"`
+	BatchNo     *string   `json:"batchNo"`
+	JournalID   *string   `json:"journalId"`
+	Cancelled   bool      `json:"cancelled"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 type SubcontractOrder struct {
@@ -54,9 +90,28 @@ type SubcontractOrder struct {
 	PostingDate       string                `json:"postingDate"`
 	Notes             string                `json:"notes"`
 	Materials         []SubcontractMaterial `json:"materials"`
+	Movements         []SubcontractMovement `json:"movements"`
+	Receipts          []SubcontractReceipt  `json:"receipts"`
 	Version           int                   `json:"version"`
 	CreatedAt         time.Time             `json:"createdAt"`
 	UpdatedAt         time.Time             `json:"updatedAt"`
+}
+
+type ReturnSubcontractLineInput struct {
+	ItemID  string  `json:"itemId"`
+	Qty     string  `json:"qty"`
+	BatchID *string `json:"batchId,omitempty"`
+}
+
+type ReturnSubcontractInput struct {
+	PostingDate string                       `json:"postingDate"`
+	Notes       string                       `json:"notes"`
+	Lines       []ReturnSubcontractLineInput `json:"lines"`
+}
+
+type CancelSubcontractReceiptInput struct {
+	Reason     string `json:"reason"`
+	MovementID string `json:"movementId,omitempty"`
 }
 
 type SubcontractMatInput struct {
@@ -137,7 +192,7 @@ func loadSubMats(ctx context.Context, q interface {
 }, subID string) ([]SubcontractMaterial, error) {
 	rows, err := q.Query(ctx, `
 		SELECT m.id, m.item_id, i.sku, i.name, m.uom_id,
-		       m.planned_qty::text, m.sent_qty::text, m.consumed_qty::text, m.sent_cost::text
+		       m.planned_qty::text, m.sent_qty::text, m.consumed_qty::text, m.returned_qty::text, m.sent_cost::text
 		FROM mfg_subcontract_material m JOIN item i ON i.id = m.item_id
 		WHERE m.subcontract_order_id = $1 ORDER BY m.id ASC
 	`, subID)
@@ -148,12 +203,74 @@ func loadSubMats(ctx context.Context, q interface {
 	out := []SubcontractMaterial{}
 	for rows.Next() {
 		var m SubcontractMaterial
-		if err := rows.Scan(&m.ID, &m.ItemID, &m.ItemSKU, &m.ItemName, &m.UomID, &m.PlannedQty, &m.SentQty, &m.ConsumedQty, &m.SentCost); err != nil {
+		if err := rows.Scan(&m.ID, &m.ItemID, &m.ItemSKU, &m.ItemName, &m.UomID, &m.PlannedQty, &m.SentQty, &m.ConsumedQty, &m.ReturnedQty, &m.SentCost); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+func loadSubMovementsAndReceipts(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, subID string) ([]SubcontractMovement, []SubcontractReceipt, error) {
+	rows, err := q.Query(ctx, `
+		SELECT m.id, m.movement_type, m.posting_date::text, m.item_id, i.sku, i.name, m.uom_id,
+		       m.qty::text, m.base_qty::text, m.unit_cost::text, m.total_cost::text, m.service_fee::text,
+		       m.batch_no, m.journal_id, m.reversed_movement_id, m.reason, m.created_at
+		FROM mfg_subcontract_movement m
+		JOIN item i ON i.id = m.item_id
+		WHERE m.subcontract_order_id = $1
+		ORDER BY m.created_at ASC, m.id ASC
+	`, subID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	movs := []SubcontractMovement{}
+	cancelledIDs := map[string]bool{}
+	for rows.Next() {
+		var mv SubcontractMovement
+		if err := rows.Scan(
+			&mv.ID, &mv.MovementType, &mv.PostingDate, &mv.ItemID, &mv.ItemSKU, &mv.ItemName, &mv.UomID,
+			&mv.Qty, &mv.BaseQty, &mv.UnitCost, &mv.TotalCost, &mv.ServiceFee,
+			&mv.BatchNo, &mv.JournalID, &mv.ReversedMovementID, &mv.Reason, &mv.CreatedAt,
+		); err != nil {
+			return nil, nil, err
+		}
+		if mv.MovementType == "cancel_receive" && mv.ReversedMovementID != nil && *mv.ReversedMovementID != "" {
+			cancelledIDs[*mv.ReversedMovementID] = true
+		}
+		movs = append(movs, mv)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	receipts := []SubcontractReceipt{}
+	for i := range movs {
+		if movs[i].MovementType == "receive" {
+			c := cancelledIDs[movs[i].ID]
+			movs[i].Cancelled = c
+			st := "posted"
+			if c {
+				st = "cancelled"
+			}
+			receipts = append(receipts, SubcontractReceipt{
+				ID:          movs[i].ID,
+				MovementID:  movs[i].ID,
+				PostingDate: movs[i].PostingDate,
+				Qty:         movs[i].Qty,
+				TotalCost:   movs[i].TotalCost,
+				ServiceFee:  movs[i].ServiceFee,
+				BatchNo:     movs[i].BatchNo,
+				JournalID:   movs[i].JournalID,
+				Cancelled:   c,
+				Status:      st,
+				CreatedAt:   movs[i].CreatedAt,
+			})
+		}
+	}
+	return movs, receipts, nil
 }
 
 func toInvAllocs(in []SubAllocInput) ([]inventory.StockAllocation, error) {
@@ -228,6 +345,12 @@ func (s *Service) ListSubcontractOrders(ctx context.Context, actor *auth.Actor, 
 			return nil, 0, err
 		}
 		out[i].Materials = mats
+		movs, rcpts, err := loadSubMovementsAndReceipts(ctx, s.pool, out[i].ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		out[i].Movements = movs
+		out[i].Receipts = rcpts
 	}
 	return out, total, nil
 }
@@ -248,6 +371,12 @@ func (s *Service) GetSubcontractOrder(ctx context.Context, actor *auth.Actor, id
 		return nil, err
 	}
 	o.Materials = mats
+	movs, rcpts, err := loadSubMovementsAndReceipts(ctx, s.pool, o.ID)
+	if err != nil {
+		return nil, err
+	}
+	o.Movements = movs
+	o.Receipts = rcpts
 	return &o, nil
 }
 
@@ -442,12 +571,54 @@ func (s *Service) SendSubcontractMaterials(ctx context.Context, actor *auth.Acto
 			return nil, err
 		}
 		totalSentCost = totalSentCost.Add(cost)
+		var matUomID string
+		_ = tx.QueryRow(ctx, `SELECT uom_id FROM mfg_subcontract_material WHERE subcontract_order_id = $1 AND item_id = $2 ORDER BY id LIMIT 1`, o.ID, m.ItemID).Scan(&matUomID)
 		if _, err := tx.Exec(ctx, `
 			UPDATE mfg_subcontract_material
 			SET sent_qty = sent_qty + $3, sent_cost = sent_cost + $4
 			WHERE id = (SELECT id FROM mfg_subcontract_material WHERE subcontract_order_id = $1 AND item_id = $2 ORDER BY id LIMIT 1)
 		`, o.ID, m.ItemID, fmtQty(qty), fmtMoney(cost)); err != nil {
 			return nil, err
+		}
+		// Record subcontract send movement(s) for D-08/D-20 traceability.
+		if matUomID != "" {
+			unitCost := mvOut.UnitCost.Round(6)
+			if len(allocs) > 0 {
+				for _, al := range allocs {
+					var bno *string
+					if al.BatchNo != nil && strings.TrimSpace(*al.BatchNo) != "" {
+						v := strings.TrimSpace(*al.BatchNo)
+						bno = &v
+					} else if al.BatchID != nil && *al.BatchID != "" {
+						var bn string
+						if err := tx.QueryRow(ctx, `SELECT batch_no FROM batch WHERE id = $1`, *al.BatchID).Scan(&bn); err == nil && bn != "" {
+							bno = &bn
+						}
+					}
+					alCost := al.BaseQty.Mul(unitCost).Round(2)
+					if _, err := tx.Exec(ctx, `
+						INSERT INTO mfg_subcontract_movement (
+							id, subcontract_order_id, branch_id, movement_type, posting_date,
+							item_id, uom_id, qty, base_qty, unit_cost, total_cost, service_fee,
+							batch_no, reason, created_by
+						) VALUES ($1,$2,$3,'send',$4::date,$5,$6,$7,$8,$9,$10,0,$11,'',$12)
+					`, shared.NewID("submv"), o.ID, o.BranchID, pDate, m.ItemID, matUomID,
+						fmtQty(al.BaseQty), fmtQty(al.BaseQty), unitCost.StringFixed(6), fmtMoney(alCost), bno, actor.ID); err != nil {
+						return nil, err
+					}
+				}
+			} else {
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO mfg_subcontract_movement (
+						id, subcontract_order_id, branch_id, movement_type, posting_date,
+						item_id, uom_id, qty, base_qty, unit_cost, total_cost, service_fee,
+						reason, created_by
+					) VALUES ($1,$2,$3,'send',$4::date,$5,$6,$7,$8,$9,$10,0,'',$11)
+				`, shared.NewID("submv"), o.ID, o.BranchID, pDate, m.ItemID, matUomID,
+					fmtQty(qty), fmtQty(qty), unitCost.StringFixed(6), fmtMoney(cost), actor.ID); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	if srcAcc != vendorAcc && totalSentCost.IsPositive() {
@@ -475,6 +646,7 @@ func (s *Service) SendSubcontractMaterials(ctx context.Context, actor *auth.Acto
 		return nil, err
 	}
 	updated.Materials, _ = loadSubMats(ctx, tx, id)
+	updated.Movements, updated.Receipts, _ = loadSubMovementsAndReceipts(ctx, tx, id)
 	eid, bid := o.ID, o.BranchID
 	if err := system.WriteAuditTx(ctx, tx, actor, "send_materials", "mfg_subcontract_order", &eid, &bid, o, updated, "", meta); err != nil {
 		return nil, err
@@ -632,6 +804,7 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 		return nil, err
 	}
 
+	var recvJournalID *string
 	if fgTotalCost.IsPositive() {
 		fgAcc, err := inventory.ResolveStockAccountTx(ctx, tx, o.TargetWarehouseID)
 		if err != nil {
@@ -654,7 +827,7 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 		if feePortion.IsPositive() {
 			lines = append(lines, accounting.JournalLineInput{AccountID: svcAcc, BranchID: o.BranchID, Debit: decimal.Zero, Credit: feePortion, Memo: "Jasa subkontrak " + o.DocNo})
 		}
-		if _, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
+		jid, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
 			DocType:       "SC",
 			DefaultPrefix: "SC",
 			BranchID:      o.BranchID,
@@ -664,9 +837,35 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 			Purpose:       shared.NewID("receive"),
 			Memo:          "Terima hasil subkontrak " + o.DocNo,
 			Lines:         lines,
-		}, meta); err != nil {
+		}, meta)
+		if err != nil {
 			return nil, err
 		}
+		recvJournalID = &jid
+	}
+
+	var recvBatchNo *string
+	if len(outAllocs) > 0 {
+		if outAllocs[0].BatchNo != nil && strings.TrimSpace(*outAllocs[0].BatchNo) != "" {
+			v := strings.TrimSpace(*outAllocs[0].BatchNo)
+			recvBatchNo = &v
+		} else if outAllocs[0].BatchID != nil && *outAllocs[0].BatchID != "" {
+			var bn string
+			if err := tx.QueryRow(ctx, `SELECT batch_no FROM batch WHERE id = $1`, *outAllocs[0].BatchID).Scan(&bn); err == nil && bn != "" {
+				recvBatchNo = &bn
+			}
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO mfg_subcontract_movement (
+			id, subcontract_order_id, branch_id, movement_type, posting_date,
+			item_id, uom_id, qty, base_qty, unit_cost, total_cost, service_fee,
+			batch_no, journal_id, reason, created_by
+		) VALUES ($1,$2,$3,'receive',$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+	`, shared.NewID("submv"), o.ID, o.BranchID, pDate, o.OutputItemID, o.OutputUomID,
+		fmtQty(recvQty), fmtQty(recvQty), fgUnitCost.StringFixed(6), fmtMoney(fgTotalCost), fmtMoney(feePortion),
+		recvBatchNo, recvJournalID, strings.TrimSpace(in.Notes), actor.ID); err != nil {
+		return nil, err
 	}
 
 	newRecv := prevRecv.Add(recvQty)
@@ -688,6 +887,7 @@ func (s *Service) ReceiveSubcontractOutput(ctx context.Context, actor *auth.Acto
 		return nil, err
 	}
 	updated.Materials, _ = loadSubMats(ctx, tx, id)
+	updated.Movements, updated.Receipts, _ = loadSubMovementsAndReceipts(ctx, tx, id)
 	eid, bid := o.ID, o.BranchID
 	if err := system.WriteAuditTx(ctx, tx, actor, "receive", "mfg_subcontract_order", &eid, &bid, o, updated, strings.TrimSpace(in.Notes), meta); err != nil {
 		return nil, err
@@ -734,4 +934,488 @@ func (s *Service) CancelSubcontractOrder(ctx context.Context, actor *auth.Actor,
 		return nil, err
 	}
 	return s.GetSubcontractOrder(ctx, actor, id)
+}
+
+// ReturnSubcontractMaterials returns unused raw materials from vendor warehouse back to source warehouse (D-08).
+func (s *Service) ReturnSubcontractMaterials(ctx context.Context, actor *auth.Actor, id string, in ReturnSubcontractInput, idempotencyKey string, meta system.AuditMeta) (*SubcontractOrder, error) {
+	if len(in.Lines) == 0 {
+		return nil, shared.BadRequest("Minimal satu baris bahan pengembalian wajib diisi.")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	o, err := scanSub(tx.QueryRow(ctx, subSelect+` WHERE s.id = $1 FOR UPDATE OF s`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Order subkontrak tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := auth.AuthorizeAny(actor, []string{"production:post", "mfg_subcontract:post"}, o.BranchID); err != nil {
+		return nil, err
+	}
+	reqHash := idempotencyKey + "|return|" + id
+	if cached, claimed, err := manufacturing.ClaimIdempotencyTx(ctx, tx, idempotencyKey, "sub_return", actor.ID, reqHash); err != nil {
+		return nil, err
+	} else if !claimed && cached != nil {
+		var res SubcontractOrder
+		if err := json.Unmarshal(cached, &res); err == nil {
+			return &res, nil
+		}
+	}
+	if o.Status != "sent" && o.Status != "partial" && o.Status != "received" {
+		return nil, shared.Conflict("Order subkontrak tidak dapat mengembalikan bahan pada status saat ini.")
+	}
+
+	pDate := defaultDate(in.PostingDate)
+	postingAt := parsePostingAt(pDate)
+	srcAcc, err := inventory.ResolveStockAccountTx(ctx, tx, o.SourceWarehouseID)
+	if err != nil {
+		return nil, err
+	}
+	vendorAcc, err := inventory.ResolveStockAccountTx(ctx, tx, o.VendorWarehouseID)
+	if err != nil {
+		return nil, err
+	}
+
+	totals := map[string]decimal.Decimal{}
+	totalReturnCost := decimal.Zero
+
+	for _, line := range in.Lines {
+		qty, err := parsePosDec(line.Qty, "lines.qty")
+		if err != nil {
+			return nil, err
+		}
+		var matID, matUomID string
+		var remaining decimal.Decimal
+		err = tx.QueryRow(ctx, `
+			SELECT id, uom_id, (sent_qty - consumed_qty - returned_qty)
+			FROM mfg_subcontract_material
+			WHERE subcontract_order_id = $1 AND item_id = $2
+			ORDER BY id LIMIT 1
+		`, o.ID, line.ItemID).Scan(&matID, &matUomID, &remaining)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, shared.Conflict("Bahan tidak ditemukan pada order subkontrak.")
+		}
+		if err != nil {
+			return nil, err
+		}
+		totals[line.ItemID] = totals[line.ItemID].Add(qty)
+		if totals[line.ItemID].GreaterThan(remaining) {
+			return nil, shared.Conflict("Total kuantitas pengembalian melebihi sisa bahan di pemasok.")
+		}
+
+		var hasBatch bool
+		_ = tx.QueryRow(ctx, `SELECT has_batch FROM item WHERE id = $1`, line.ItemID).Scan(&hasBatch)
+		var allocs []inventory.StockAllocation
+		var batchNoPtr *string
+		if line.BatchID != nil && strings.TrimSpace(*line.BatchID) != "" {
+			bid := strings.TrimSpace(*line.BatchID)
+			var bItemID, bNo string
+			err := tx.QueryRow(ctx, `SELECT item_id, batch_no FROM batch WHERE id = $1`, bid).Scan(&bItemID, &bNo)
+			if err != nil {
+				return nil, shared.BadRequest("Batch tidak ditemukan.")
+			}
+			if bItemID != line.ItemID {
+				return nil, shared.BadRequest("Batch tidak cocok dengan barang pada baris pengembalian.")
+			}
+			allocs = append(allocs, inventory.StockAllocation{BatchID: &bid, BatchNo: &bNo, BaseQty: qty})
+			batchNoPtr = &bNo
+		} else if hasBatch {
+			rem := qty
+			brows, err := tx.Query(ctx, `
+				SELECT sbb.batch_id, b.batch_no, sbb.qty
+				FROM stock_batch_balance sbb JOIN batch b ON b.id = sbb.batch_id
+				WHERE sbb.item_id = $1 AND sbb.warehouse_id = $2 AND sbb.qty > 0
+				ORDER BY b.expiry_date ASC NULLS LAST, b.created_at ASC
+			`, line.ItemID, o.VendorWarehouseID)
+			if err != nil {
+				return nil, err
+			}
+			for brows.Next() && rem.IsPositive() {
+				var bid, bno string
+				var bq decimal.Decimal
+				if err := brows.Scan(&bid, &bno, &bq); err != nil {
+					brows.Close()
+					return nil, err
+				}
+				take := rem
+				if bq.LessThan(take) {
+					take = bq
+				}
+				bc, nc := bid, bno
+				allocs = append(allocs, inventory.StockAllocation{BatchID: &bc, BatchNo: &nc, BaseQty: take})
+				if batchNoPtr == nil {
+					batchNoPtr = &nc
+				}
+				rem = rem.Sub(take)
+			}
+			brows.Close()
+			if rem.IsPositive() {
+				return nil, shared.Conflict("Stok batch di gudang pemasok tidak mencukupi untuk pengembalian.")
+			}
+		}
+
+		mvOut, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
+			ItemID:       line.ItemID,
+			WarehouseID:  o.VendorWarehouseID,
+			BranchID:     o.BranchID,
+			PostingAt:    postingAt,
+			PostingDate:  pDate,
+			SourceType:   "mfg_subcontract_return",
+			SourceID:     o.ID,
+			SourceLineID: matID,
+			QtyDelta:     qty.Neg(),
+			Allocations:  allocs,
+		})
+		if err != nil {
+			return nil, err
+		}
+		retCost := mvOut.ValueDelta.Abs().Round(2)
+		if _, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
+			ItemID:       line.ItemID,
+			WarehouseID:  o.SourceWarehouseID,
+			BranchID:     o.BranchID,
+			PostingAt:    postingAt,
+			PostingDate:  pDate,
+			SourceType:   "mfg_subcontract_return",
+			SourceID:     o.ID,
+			SourceLineID: matID,
+			QtyDelta:     qty,
+			UnitCost:     mvOut.UnitCost,
+			ValueDelta:   &retCost,
+			Allocations:  allocs,
+		}); err != nil {
+			return nil, err
+		}
+		totalReturnCost = totalReturnCost.Add(retCost)
+		if _, err := tx.Exec(ctx, `UPDATE mfg_subcontract_material SET returned_qty = returned_qty + $2 WHERE id = $1`, matID, fmtQty(qty)); err != nil {
+			return nil, err
+		}
+		unitCost := mvOut.UnitCost.Round(6)
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO mfg_subcontract_movement (
+				id, subcontract_order_id, branch_id, movement_type, posting_date,
+				item_id, uom_id, qty, base_qty, unit_cost, total_cost, service_fee,
+				batch_no, reason, created_by
+			) VALUES ($1,$2,$3,'return',$4::date,$5,$6,$7,$8,$9,$10,0,$11,$12,$13)
+		`, shared.NewID("submv"), o.ID, o.BranchID, pDate, line.ItemID, matUomID,
+			fmtQty(qty), fmtQty(qty), unitCost.StringFixed(6), fmtMoney(retCost), batchNoPtr, strings.TrimSpace(in.Notes), actor.ID); err != nil {
+			return nil, err
+		}
+	}
+
+	if srcAcc != vendorAcc && totalReturnCost.IsPositive() {
+		if _, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
+			DocType: "SC", DefaultPrefix: "SC", BranchID: o.BranchID, PostingDate: pDate,
+			SourceType: "mfg_subcontract_return", SourceID: o.ID, Purpose: shared.NewID("return"),
+			Memo: "Pengembalian bahan subkontrak " + o.DocNo,
+			Lines: []accounting.JournalLineInput{
+				{AccountID: srcAcc, BranchID: o.BranchID, Debit: totalReturnCost, Credit: decimal.Zero},
+				{AccountID: vendorAcc, BranchID: o.BranchID, Debit: decimal.Zero, Credit: totalReturnCost},
+			},
+		}, meta); err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE mfg_subcontract_order SET version = version + 1, updated_at = now() WHERE id = $1`, o.ID); err != nil {
+		return nil, err
+	}
+	updated, err := scanSub(tx.QueryRow(ctx, subSelect+` WHERE s.id = $1`, id))
+	if err != nil {
+		return nil, err
+	}
+	updated.Materials, _ = loadSubMats(ctx, tx, id)
+	updated.Movements, updated.Receipts, _ = loadSubMovementsAndReceipts(ctx, tx, id)
+	eid, bid := o.ID, o.BranchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "return_materials", "mfg_subcontract_order", &eid, &bid, o, updated, strings.TrimSpace(in.Notes), meta); err != nil {
+		return nil, err
+	}
+	if err := manufacturing.CompleteIdempotencyTx(ctx, tx, idempotencyKey, 200, updated); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+// CancelSubcontractReceipt reverses a posted subcontract receipt's stock movements and journal (D-08).
+func (s *Service) CancelSubcontractReceipt(ctx context.Context, actor *auth.Actor, id string, in CancelSubcontractReceiptInput, idempotencyKey string, meta system.AuditMeta) (*SubcontractOrder, error) {
+	reason := strings.TrimSpace(in.Reason)
+	if reason == "" {
+		return nil, shared.BadRequest("Alasan pembatalan penerimaan wajib diisi.")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	o, err := scanSub(tx.QueryRow(ctx, subSelect+` WHERE s.id = $1 FOR UPDATE OF s`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Order subkontrak tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := auth.AuthorizeAny(actor, []string{"production:cancel", "mfg_subcontract:cancel"}, o.BranchID); err != nil {
+		return nil, err
+	}
+	reqHash := idempotencyKey + "|cancel_receipt|" + id + "|" + in.MovementID
+	if cached, claimed, err := manufacturing.ClaimIdempotencyTx(ctx, tx, idempotencyKey, "sub_cancel_receipt", actor.ID, reqHash); err != nil {
+		return nil, err
+	} else if !claimed && cached != nil {
+		var res SubcontractOrder
+		if err := json.Unmarshal(cached, &res); err == nil {
+			return &res, nil
+		}
+	}
+
+	var movID, movDate, movQtyStr, movUnitCostStr, movTotalCostStr, movSvcFeeStr string
+	var movBatchNo, movJournalID *string
+	targetID := strings.TrimSpace(in.MovementID)
+	if targetID != "" {
+		err = tx.QueryRow(ctx, `
+			SELECT id, posting_date::text, qty::text, unit_cost::text, total_cost::text, service_fee::text, batch_no, journal_id
+			FROM mfg_subcontract_movement
+			WHERE id = $1 AND subcontract_order_id = $2 AND movement_type = 'receive'
+			FOR UPDATE
+		`, targetID, o.ID).Scan(&movID, &movDate, &movQtyStr, &movUnitCostStr, &movTotalCostStr, &movSvcFeeStr, &movBatchNo, &movJournalID)
+	} else {
+		err = tx.QueryRow(ctx, `
+			SELECT m.id, m.posting_date::text, m.qty::text, m.unit_cost::text, m.total_cost::text, m.service_fee::text, m.batch_no, m.journal_id
+			FROM mfg_subcontract_movement m
+			WHERE m.subcontract_order_id = $1 AND m.movement_type = 'receive'
+			  AND NOT EXISTS (
+			      SELECT 1 FROM mfg_subcontract_movement c
+			      WHERE c.reversed_movement_id = m.id AND c.movement_type = 'cancel_receive'
+			  )
+			ORDER BY m.created_at DESC, m.id DESC
+			LIMIT 1
+			FOR UPDATE OF m
+		`, o.ID).Scan(&movID, &movDate, &movQtyStr, &movUnitCostStr, &movTotalCostStr, &movSvcFeeStr, &movBatchNo, &movJournalID)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.Conflict("Tidak ada penerimaan subkontrak aktif yang dapat dibatalkan.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	var alreadyCancelled bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM mfg_subcontract_movement
+			WHERE reversed_movement_id = $1 AND movement_type = 'cancel_receive'
+		)
+	`, movID).Scan(&alreadyCancelled); err != nil {
+		return nil, err
+	}
+	if alreadyCancelled {
+		return nil, shared.Conflict("Penerimaan subkontrak ini sudah dibatalkan sebelumnya.")
+	}
+
+	recvQty, _ := decimal.NewFromString(movQtyStr)
+	recvTotalCost, _ := decimal.NewFromString(movTotalCostStr)
+	recvSvcFee, _ := decimal.NewFromString(movSvcFeeStr)
+	prevRecv, _ := decimal.NewFromString(o.ReceivedOutputQty)
+	prevTotalCost, _ := decimal.NewFromString(o.TotalReceivedCost)
+	pDate := defaultDate(movDate)
+	postingAt := parsePostingAt(pDate)
+
+	// 1. Reverse FG stock out from target warehouse (fails if stock insufficient).
+	var fgAllocs []inventory.StockAllocation
+	if movBatchNo != nil && *movBatchNo != "" {
+		var bid string
+		if err := tx.QueryRow(ctx, `SELECT id FROM batch WHERE item_id = $1 AND batch_no = $2`, o.OutputItemID, *movBatchNo).Scan(&bid); err == nil {
+			bn := *movBatchNo
+			fgAllocs = append(fgAllocs, inventory.StockAllocation{BatchID: &bid, BatchNo: &bn, BaseQty: recvQty})
+		}
+	}
+	if _, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
+		ItemID:       o.OutputItemID,
+		WarehouseID:  o.TargetWarehouseID,
+		BranchID:     o.BranchID,
+		PostingAt:    postingAt,
+		PostingDate:  pDate,
+		SourceType:   "mfg_subcontract_cancel_receive",
+		SourceID:     o.ID,
+		SourceLineID: movID,
+		QtyDelta:     recvQty.Neg(),
+		Allocations:  fgAllocs,
+	}); err != nil {
+		return nil, err
+	}
+
+	// 2. Restore consumed materials proportionally back into vendor warehouse.
+	ratio := decimal.NewFromInt(1)
+	if prevRecv.IsPositive() {
+		ratio = recvQty.Div(prevRecv)
+	}
+	dbMats, err := loadSubMats(ctx, tx, o.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range dbMats {
+		usedQty, _ := decimal.NewFromString(m.ConsumedQty)
+		if !usedQty.IsPositive() {
+			continue
+		}
+		restoreQty := usedQty.Mul(ratio).Round(6)
+		if restoreQty.GreaterThan(usedQty) || recvQty.GreaterThanOrEqual(prevRecv) {
+			restoreQty = usedQty
+		}
+		if !restoreQty.IsPositive() {
+			continue
+		}
+		// Compute unit cost from sent_cost/sent_qty fallback.
+		sentQty, _ := decimal.NewFromString(m.SentQty)
+		sentCost, _ := decimal.NewFromString(m.SentCost)
+		unitCost := decimal.Zero
+		if sentQty.IsPositive() {
+			unitCost = sentCost.Div(sentQty).Round(6)
+		}
+		valDelta := restoreQty.Mul(unitCost).Round(2)
+		var hasBatch bool
+		_ = tx.QueryRow(ctx, `SELECT has_batch FROM item WHERE id = $1`, m.ItemID).Scan(&hasBatch)
+		var rmAllocs []inventory.StockAllocation
+		if hasBatch {
+			var bid, bno string
+			if err := tx.QueryRow(ctx, `
+				SELECT sl.batch_id, COALESCE(b.batch_no, '')
+				FROM stock_ledger sl JOIN batch b ON b.id = sl.batch_id
+				WHERE sl.source_type = 'mfg_subcontract_consume' AND sl.source_id = $1 AND sl.item_id = $2 AND sl.batch_id IS NOT NULL
+				ORDER BY sl.created_at DESC LIMIT 1
+			`, o.ID, m.ItemID).Scan(&bid, &bno); err == nil && bid != "" {
+				rmAllocs = append(rmAllocs, inventory.StockAllocation{BatchID: &bid, BatchNo: &bno, BaseQty: restoreQty})
+			}
+		}
+		if _, err := inventory.ApplyStockMovementTx(ctx, tx, actor, inventory.StockMovementInput{
+			ItemID:       m.ItemID,
+			WarehouseID:  o.VendorWarehouseID,
+			BranchID:     o.BranchID,
+			PostingAt:    postingAt,
+			PostingDate:  pDate,
+			SourceType:   "mfg_subcontract_cancel_receive",
+			SourceID:     o.ID,
+			SourceLineID: m.ID,
+			QtyDelta:     restoreQty,
+			UnitCost:     unitCost,
+			ValueDelta:   &valDelta,
+			Allocations:  rmAllocs,
+		}); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE mfg_subcontract_material SET consumed_qty = GREATEST(0, consumed_qty - $2) WHERE id = $1`, m.ID, fmtQty(restoreQty)); err != nil {
+			return nil, err
+		}
+	}
+
+	// 3. Reverse journal if one was posted on receive.
+	var revJournalID *string
+	if movJournalID != nil && *movJournalID != "" {
+		jrows, err := tx.Query(ctx, `
+			SELECT account_id, branch_id, party_id, debit::text, credit::text, COALESCE(memo, '')
+			FROM journal_line WHERE entry_id = $1 ORDER BY line_no ASC
+		`, *movJournalID)
+		if err != nil {
+			return nil, err
+		}
+		var revLines []accounting.JournalLineInput
+		for jrows.Next() {
+			var accID, brID, debStr, credStr, memo string
+			var partyID *string
+			if err := jrows.Scan(&accID, &brID, &partyID, &debStr, &credStr, &memo); err != nil {
+				jrows.Close()
+				return nil, err
+			}
+			deb, _ := decimal.NewFromString(debStr)
+			cred, _ := decimal.NewFromString(credStr)
+			pID := ""
+			if partyID != nil {
+				pID = *partyID
+			}
+			revLines = append(revLines, accounting.JournalLineInput{
+				AccountID: accID,
+				BranchID:  brID,
+				PartyID:   pID,
+				Debit:     cred,
+				Credit:    deb,
+				Memo:      "Pembalikan: " + memo,
+			})
+		}
+		jrows.Close()
+		if len(revLines) >= 2 {
+			rjid, _, err := accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
+				DocType:       "SC",
+				DefaultPrefix: "SC",
+				BranchID:      o.BranchID,
+				PostingDate:   pDate,
+				SourceType:    "mfg_subcontract_cancel_receive",
+				SourceID:      o.ID,
+				Purpose:       shared.NewID("cancel_recv"),
+				ReversesID:    *movJournalID,
+				Memo:          "Batal terima hasil subkontrak " + o.DocNo + ": " + reason,
+				Lines:         revLines,
+			}, meta)
+			if err != nil {
+				return nil, err
+			}
+			revJournalID = &rjid
+		}
+	}
+
+	// 4. Record cancel_receive movement & update order totals/status.
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO mfg_subcontract_movement (
+			id, subcontract_order_id, branch_id, movement_type, posting_date,
+			item_id, uom_id, qty, base_qty, unit_cost, total_cost, service_fee,
+			batch_no, journal_id, reversed_movement_id, reason, created_by
+		) VALUES ($1,$2,$3,'cancel_receive',$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+	`, shared.NewID("submv"), o.ID, o.BranchID, pDate, o.OutputItemID, o.OutputUomID,
+		fmtQty(recvQty), fmtQty(recvQty), movUnitCostStr, fmtMoney(recvTotalCost), fmtMoney(recvSvcFee),
+		movBatchNo, revJournalID, movID, reason, actor.ID); err != nil {
+		return nil, err
+	}
+
+	newRecv := prevRecv.Sub(recvQty)
+	if newRecv.IsNegative() {
+		newRecv = decimal.Zero
+	}
+	newTotalCost := prevTotalCost.Sub(recvTotalCost)
+	if newTotalCost.IsNegative() {
+		newTotalCost = decimal.Zero
+	}
+	newStatus := "partial"
+	if newRecv.IsZero() {
+		newStatus = "sent"
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE mfg_subcontract_order
+		SET received_output_qty = $2, total_received_cost = $3, status = $4, version = version + 1, updated_at = now()
+		WHERE id = $1
+	`, o.ID, fmtQty(newRecv), fmtMoney(newTotalCost), newStatus); err != nil {
+		return nil, err
+	}
+	updated, err := scanSub(tx.QueryRow(ctx, subSelect+` WHERE s.id = $1`, id))
+	if err != nil {
+		return nil, err
+	}
+	updated.Materials, _ = loadSubMats(ctx, tx, id)
+	updated.Movements, updated.Receipts, _ = loadSubMovementsAndReceipts(ctx, tx, id)
+	eid, bid := o.ID, o.BranchID
+	if err := system.WriteAuditTx(ctx, tx, actor, "cancel_receipt", "mfg_subcontract_order", &eid, &bid, o, updated, reason, meta); err != nil {
+		return nil, err
+	}
+	if err := manufacturing.CompleteIdempotencyTx(ctx, tx, idempotencyKey, 200, updated); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &updated, nil
 }

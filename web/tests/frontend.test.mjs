@@ -14,6 +14,7 @@ import {
   paymentSchedulePayload,
 } from "../lib/purchasing.ts";
 import { auditActionLabel } from "../lib/audit-actions.ts";
+import { receivePayload } from "../features/inventory/stock-model.ts";
 import {
   buildReceiptAllocations,
   buildReceiptDeductions,
@@ -460,6 +461,17 @@ test("satuan bulat menerima nol desimal di belakang dan menjaga presisi qty", ()
   assert.equal(hasFractionalQuantity("9007199254740993.000000"), false);
   assert.equal(hasFractionalQuantity("9007199254740993.000001"), true);
   assert.equal(hasFractionalQuantity("-1.500000"), true);
+});
+
+test("penerimaan transfer menerapkan satuan dasar bulat pada jumlah dan alokasi batch", () => {
+  const line = { id: "baris-uji", itemId: "barang-uji", uomId: "satuan-uji",
+    baseQty: "5", receivedBaseQty: "0", resolvedBaseQty: "0" };
+  const integerItems = new Set([line.itemId]);
+  assert.throws(() => receivePayload([line], { [line.id]: "1,5" }, integerItems), /kuantitas bulat/);
+  assert.equal(receivePayload([line], { [line.id]: "1,000000" }, integerItems)[0].receivedBaseQty, "1.000000");
+  assert.equal(receivePayload([line], { [line.id]: "1,5" }, new Set())[0].receivedBaseQty, "1.5");
+  const batchLine = { ...line, allocations: [{ batchNo: "BATCH-UJI" }, { batchNo: "BATCH-UJI-2" }] };
+  assert.throws(() => receivePayload([batchLine], { [line.id + ":0"]: "1,5", [line.id + ":1"]: "0,5" }, integerItems), /kuantitas bulat/);
 });
 
 test("filter operator memvalidasi kolom, tanggal dan rentang angka desimal", async () => {

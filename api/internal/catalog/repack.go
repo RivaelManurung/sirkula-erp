@@ -322,7 +322,7 @@ func (s *Service) CreateRepack(ctx context.Context, actor *auth.Actor, in Create
 	}
 	docDate := strings.TrimSpace(in.DocDate)
 	if docDate == "" {
-		docDate = time.Now().UTC().Format("2006-01-02")
+		docDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	postingDate := strings.TrimSpace(in.PostingDate)
 	if postingDate == "" {

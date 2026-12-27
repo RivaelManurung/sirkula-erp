@@ -177,7 +177,7 @@ func (s *Service) GetBalanceSheet(ctx context.Context, actor *auth.Actor, asOf, 
 	}
 	asOf = strings.TrimSpace(asOf)
 	if asOf == "" {
-		asOf = time.Now().UTC().Format("2006-01-02")
+		asOf = shared.TodayDate(shared.DefaultTimezone)
 	}
 	compareAsOf = strings.TrimSpace(compareAsOf)
 

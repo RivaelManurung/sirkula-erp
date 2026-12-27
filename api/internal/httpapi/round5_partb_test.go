@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sirkula/api/internal/shared"
 	"strings"
 	"testing"
-	"time"
 
 	"sirkula/api/internal/db"
 )
@@ -29,7 +29,7 @@ func TestRound5PartB(t *testing.T) {
 	gudang := user("r5pb.gudang", "role-gudang")
 
 	const br, wh = "branch-jkt", "wh-jkt-utama"
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 
 	t.Run("C26_POSCloseBlockedWithDraftAndIsReturnFlag", func(t *testing.T) {
 		var cashAccID string

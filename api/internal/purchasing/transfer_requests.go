@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
@@ -271,7 +270,7 @@ func (s *Service) CreateTransferRequest(ctx context.Context, actor *auth.Actor, 
 		return nil, err
 	}
 	if in.DocDate == "" {
-		in.DocDate = time.Now().UTC().Format("2006-01-02")
+		in.DocDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(in.DocDate) {
 		return nil, shared.BadRequest("Tanggal tidak valid.")
@@ -514,7 +513,7 @@ func (s *Service) CreateTransferFromRequest(ctx context.Context, actor *auth.Act
 	}
 	tr, err := s.inv.CreateStockTransfer(ctx, actor, inventory.StockTransferInput{
 		SourceWarehouseID: req.FromWarehouseID, DestWarehouseID: req.ToWarehouseID,
-		DocDate: time.Now().UTC().Format("2006-01-02"), PostingDate: time.Now().UTC().Format("2006-01-02"),
+		DocDate: shared.TodayDate(shared.DefaultTimezone), PostingDate: shared.TodayDate(shared.DefaultTimezone),
 		Notes: strPtr("Dari permintaan transfer " + deref(req.Number)), Lines: lines,
 	}, meta)
 	if err != nil {

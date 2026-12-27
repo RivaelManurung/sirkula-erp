@@ -568,6 +568,32 @@ func (s *Server) registerManufacturingRoutes(prot *gin.RouterGroup) {
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
+	g.POST("/subcontract-orders/:id/return-materials", func(c *gin.Context) {
+		var body quality.ReturnSubcontractInput
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON pengembalian bahan tidak valid."))
+			return
+		}
+		data, err := qc.ReturnSubcontractMaterials(c.Request.Context(), currentActor(c), c.Param("id"), body, c.GetHeader("Idempotency-Key"), auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	g.POST("/subcontract-orders/:id/cancel-receipt", func(c *gin.Context) {
+		var body quality.CancelSubcontractReceiptInput
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON pembatalan penerimaan tidak valid."))
+			return
+		}
+		data, err := qc.CancelSubcontractReceipt(c.Request.Context(), currentActor(c), c.Param("id"), body, c.GetHeader("Idempotency-Key"), auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
 
 	// Demand Forecasts (INV-17)
 	g.GET("/demand-forecasts", func(c *gin.Context) {

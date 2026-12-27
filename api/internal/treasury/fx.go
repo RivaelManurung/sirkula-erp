@@ -131,7 +131,7 @@ func (s *Service) LatestRate(ctx context.Context, actor *auth.Actor, currency, d
 		return nil, err
 	}
 	if date == "" {
-		date = time.Now().Format("2006-01-02")
+		date = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(date) {
 		return nil, shared.BadRequest("Tanggal tidak valid.")

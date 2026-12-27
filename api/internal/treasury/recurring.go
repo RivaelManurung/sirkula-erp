@@ -416,7 +416,7 @@ func (s *Service) RunRecurringTemplates(ctx context.Context, actor *auth.Actor, 
 	}
 	asOfDate = strings.TrimSpace(asOfDate)
 	if asOfDate == "" {
-		asOfDate = time.Now().Format("2006-01-02")
+		asOfDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(asOfDate) {
 		return nil, shared.BadRequest("Format asOfDate tidak valid (gunakan YYYY-MM-DD).")

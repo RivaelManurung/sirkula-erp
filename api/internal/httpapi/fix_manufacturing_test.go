@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sirkula/api/internal/shared"
 	"testing"
-	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -28,7 +28,7 @@ func TestFixManufacturing(t *testing.T) {
 		ON CONFLICT (code) DO UPDATE SET status = 'open'`); err != nil {
 		t.Fatalf("period: %v", err)
 	}
-	today := time.Now().UTC().Format("2006-01-02")
+	today := shared.TodayDate(shared.DefaultTimezone)
 
 	one := func(q string, args ...any) string { t.Helper(); return testCount(t, pool, q, args...) }
 	admin := loginCookie(t, env.router, env.adminEmail, env.adminPass)

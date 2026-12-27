@@ -147,6 +147,89 @@ func (s *Server) registerCoreRoutes(prot *gin.RouterGroup) {
 	prot.GET("/parties/:id", s.handleGetParty)
 	prot.POST("/parties", s.handleCreateParty)
 	prot.PUT("/parties/:id", s.handleUpdateParty)
+	// A-13: Party addresses & contacts CRUD
+	prot.GET("/parties/:id/addresses", func(c *gin.Context) {
+		data, err := s.master.ListPartyAddresses(c.Request.Context(), currentActor(c), c.Param("id"))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.POST("/parties/:id/addresses", func(c *gin.Context) {
+		var body master.PartyAddressInput
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON alamat kontak tidak valid."))
+			return
+		}
+		data, err := s.master.CreatePartyAddress(c.Request.Context(), currentActor(c), c.Param("id"), body, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{"data": data})
+	})
+	prot.PUT("/parties/:id/addresses/:addressId", func(c *gin.Context) {
+		var body master.PartyAddressInput
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON alamat kontak tidak valid."))
+			return
+		}
+		data, err := s.master.UpdatePartyAddress(c.Request.Context(), currentActor(c), c.Param("id"), c.Param("addressId"), body, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.DELETE("/parties/:id/addresses/:addressId", func(c *gin.Context) {
+		if err := s.master.DeletePartyAddress(c.Request.Context(), currentActor(c), c.Param("id"), c.Param("addressId"), auditMeta(c)); err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"deleted": true}})
+	})
+	prot.GET("/parties/:id/contacts", func(c *gin.Context) {
+		data, err := s.master.ListPartyContacts(c.Request.Context(), currentActor(c), c.Param("id"))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.POST("/parties/:id/contacts", func(c *gin.Context) {
+		var body master.PartyContactInput
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON narahubung tidak valid."))
+			return
+		}
+		data, err := s.master.CreatePartyContact(c.Request.Context(), currentActor(c), c.Param("id"), body, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{"data": data})
+	})
+	prot.PUT("/parties/:id/contacts/:contactId", func(c *gin.Context) {
+		var body master.PartyContactInput
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON narahubung tidak valid."))
+			return
+		}
+		data, err := s.master.UpdatePartyContact(c.Request.Context(), currentActor(c), c.Param("id"), c.Param("contactId"), body, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.DELETE("/parties/:id/contacts/:contactId", func(c *gin.Context) {
+		if err := s.master.DeletePartyContact(c.Request.Context(), currentActor(c), c.Param("id"), c.Param("contactId"), auditMeta(c)); err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"deleted": true}})
+	})
 
 	// 14. Inventory Ledger, Batch, Serial & Quality
 	prot.GET("/inventory/balances", s.handleListBalances)

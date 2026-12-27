@@ -473,6 +473,11 @@ func insertOpeningLinesTx(ctx context.Context, tx pgx.Tx, openingID, branchID st
 		if uomID == "" {
 			_ = tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, in.ItemID).Scan(&uomID)
 		}
+		// A-10: reject fractional quantity for integer-only UOMs.
+		var isIntOnly bool
+		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
+			return shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat (A-10).", i+1))
+		}
 		lineID := shared.NewID("sol")
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO stock_opening_line (id, opening_id, line_no, item_id, warehouse_id, uom_id, qty, conversion_factor, base_qty, unit_cost, total_value)
@@ -2173,6 +2178,11 @@ func insertTransferLinesTx(ctx context.Context, tx pgx.Tx, transferID string, in
 		uomID := in.UOMID
 		if uomID == "" {
 			_ = tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, in.ItemID).Scan(&uomID)
+		}
+		// A-10: reject fractional quantity for integer-only UOMs.
+		var isIntOnly bool
+		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
+			return shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat (A-10).", i+1))
 		}
 		lineID := shared.NewID("stl")
 		if _, err := tx.Exec(ctx, `

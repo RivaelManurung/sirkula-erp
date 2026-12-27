@@ -47,7 +47,7 @@ func (s *Service) CashProjectionReport(ctx context.Context, actor *auth.Actor, b
 		return nil, err
 	}
 	if asOf == "" {
-		asOf = time.Now().Format("2006-01-02")
+		asOf = shared.TodayDate(shared.DefaultTimezone)
 	}
 	start, err := time.Parse("2006-01-02", asOf)
 	if err != nil {

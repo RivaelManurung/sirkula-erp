@@ -96,6 +96,8 @@ func importRequiredPerm(kind string) string {
 		return "inventory:create"
 	case KindFinanceOpening:
 		return "accounting:post"
+	case KindPurchaseOrders:
+		return "purchase_orders:create"
 	default:
 		return "admin_settings:create"
 	}
@@ -355,6 +357,27 @@ func ValidateImportCSV(kind string, content []byte) (*ValidationResult, error) {
 				addErr("unit_cost", "unit_cost harus berupa angka desimal >= 0.")
 			}
 
+		case KindPurchaseOrders:
+			if rowMap["doc_date"] != "" && !isValidISODate(rowMap["doc_date"]) {
+				addErr("doc_date", "Format doc_date harus YYYY-MM-DD.")
+			}
+			if nd := strings.TrimSpace(rowMap["needed_date"]); nd != "" && !isValidISODate(nd) {
+				addErr("needed_date", "Format needed_date harus YYYY-MM-DD.")
+			}
+			if q, err := parseImportDecimal(rowMap["qty"]); err != nil || !q.IsPositive() {
+				addErr("qty", "qty harus berupa angka desimal > 0.")
+			}
+			if up := strings.TrimSpace(rowMap["unit_price"]); up != "" {
+				if p, err := parseImportDecimal(up); err != nil || p.IsNegative() {
+					addErr("unit_price", "unit_price harus berupa angka desimal >= 0.")
+				}
+			}
+			if dp := strings.TrimSpace(rowMap["discount_percent"]); dp != "" {
+				if d, err := parseImportDecimal(dp); err != nil || d.IsNegative() || d.GreaterThan(decimal.NewFromInt(100)) {
+					addErr("discount_percent", "discount_percent harus di antara 0 dan 100.")
+				}
+			}
+
 		case KindFinanceOpening:
 			branchCode := rowMap["branch_code"]
 			docDate := rowMap["doc_date"]
@@ -507,6 +530,8 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 			committedIDs, err = commitStockOpeningTx(ctx, tx, actor, rows)
 		case KindFinanceOpening:
 			committedIDs, err = commitFinanceOpeningTx(ctx, tx, actor, rows)
+		case KindPurchaseOrders:
+			committedIDs, err = commitPurchaseOrdersTx(ctx, tx, actor, rows)
 		default:
 			err = shared.BadRequest(fmt.Sprintf("Jenis impor tidak dikenal: %s", batch.Kind))
 		}
