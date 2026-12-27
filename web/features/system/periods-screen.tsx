@@ -44,7 +44,7 @@ export function PeriodsScreen() {
       label: "Kunci periode", edit: () => ({
         title: "Kunci periode", label: "Kunci", path: `${idPath("/periods", row)}/lock`,
         description: "Posting dan pembatalan bertanggal pada periode ini akan ditolak.",
-        fields: [reason(true)], renderErrorDetails: closingErrorDetails, successMessage: "Periode dikunci.",
+        fields: [reason(true)], mapValues: (values) => ({ ...values, checkChecklist: true }), renderErrorDetails: closingErrorDetails, successMessage: "Periode dikunci.",
       }),
     }] : row.status === "locked" && has(user, "accounting:cancel") ? [{
       label: "Buka kembali", edit: () => ({

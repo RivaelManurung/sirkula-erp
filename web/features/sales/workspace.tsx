@@ -356,6 +356,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           return [{
             id: String(line.id ?? ""), itemId: String(line.itemId ?? ""), uomId: String(line.uomId ?? ""),
             conversionFactor: String(line.conversionFactor ?? "1"),
+            allocations: line.allocations as SalesCtx["deliveryLines"][number]["allocations"],
             remaining, label: `${String(line.itemName ?? "Barang")} (sisa ${formatDecimal(remaining)})`,
           }];
         }));
@@ -391,13 +392,13 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             if (["quotations", "sales-orders", "delivery-notes", "sales-invoices", "sales-returns", "stock-disposals"].includes(cfg.slug)) {
               const item = opts.itemById[row.itemId];
               const unit = opts.uoms.find((candidate) => candidate.value === (row.uomId || item?.baseUomId));
-              if (unit?.isIntegerOnly && hasFractionalQuantity(row.qty ?? "")) {
-                throw new Error(`Baris ${index + 1}: satuan ${unit.label} hanya menerima kuantitas bulat.`);
+              if ((unit?.isIntegerOnly || item?.hasSerial) && hasFractionalQuantity(row.qty ?? "")) {
+                throw new Error(`Baris ${index + 1}: satuan ${unit?.label ?? "barang berseri"} hanya menerima kuantitas bulat.`);
               }
               if (cfg.slug === "sales-returns" && item?.hasBatch && !row.batchNo?.trim() && !row.deliveryNoteLineId) {
                 throw new Error(`Baris ${index + 1}: isi nomor batch atau pilih baris surat jalan.`);
               }
-              if (cfg.slug === "sales-returns" && item?.hasSerial && !row.serialNo?.trim()) {
+              if (cfg.slug === "sales-returns" && item?.hasSerial && !row.serialNo?.trim() && !row.deliveryNoteLineId) {
                 throw new Error(`Baris ${index + 1}: isi nomor seri.`);
               }
             }
@@ -557,8 +558,11 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           const source = c.key === "salesOrderLineId" ? orderLines.find((l) => l.id === v) : undefined;
           if (source) return pickOrderLine(row, source);
           const returned = c.key === "deliveryNoteLineId" ? deliveryLines.find((line) => line.id === v) : undefined;
-          if (returned) return { ...row, deliveryNoteLineId: returned.id, itemId: returned.itemId, uomId: returned.uomId, qty: returned.remaining,
-            batchNo: "", serialNo: "", mfgDate: "", expiryDate: "" };
+          if (returned) {
+            const only = returned.allocations?.length === 1 ? returned.allocations[0] : undefined;
+            return { ...row, deliveryNoteLineId: returned.id, itemId: returned.itemId, uomId: returned.uomId, qty: returned.remaining,
+              batchNo: only?.batchNo ?? "", serialNo: only?.serialNo ?? "", mfgDate: "", expiryDate: "" };
+          }
 
           // Persen diubah: nominal lama tidak lagi berlaku.
           return { ...row, [c.key]: v, ...(c.key === "unitPrice" ? { manualPrice: "true" } : {}), ...(c.key === "discountPercent" && v !== (row.discountPercent ?? "") ? { discountAmount: "" } : {}) };

@@ -317,6 +317,14 @@ func (s *Server) registerPurchasingRoutes(prot *gin.RouterGroup) {
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
+	prot.GET("/purchase-orders/quote-lines/:quoteId", func(c *gin.Context) {
+		data, err := p.GetQuoteLinesForPO(c.Request.Context(), currentActor(c), c.Param("quoteId"))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
 	prot.GET("/purchase-orders/:id", func(c *gin.Context) {
 		data, err := p.GetPurchaseOrder(c.Request.Context(), currentActor(c), c.Param("id"))
 		if err != nil {
@@ -428,6 +436,38 @@ func (s *Server) registerPurchasingRoutes(prot *gin.RouterGroup) {
 			return
 		}
 		data, err := p.SetPurchaseOrderVendorConfirmation(c.Request.Context(), currentActor(c), c.Param("id"), in, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.POST("/purchase-orders/:id/hold", func(c *gin.Context) {
+		var body struct {
+			Version int    `json:"version"`
+			Reason  string `json:"reason"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
+			return
+		}
+		data, err := p.HoldPurchaseOrder(c.Request.Context(), currentActor(c), c.Param("id"), body.Version, body.Reason, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.POST("/purchase-orders/:id/release", func(c *gin.Context) {
+		var body struct {
+			Version int    `json:"version"`
+			Reason  string `json:"reason"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
+			return
+		}
+		data, err := p.ReleasePurchaseOrder(c.Request.Context(), currentActor(c), c.Param("id"), body.Version, body.Reason, auditMeta(c))
 		if err != nil {
 			writeErr(c, err)
 			return

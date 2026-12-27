@@ -11,7 +11,9 @@ import {
   docSlugToChainType,
   isZeroDecimalString,
   remainingQtyString,
+  paymentSchedulePayload,
 } from "../lib/purchasing.ts";
+import { auditActionLabel } from "../lib/audit-actions.ts";
 import {
   buildReceiptAllocations,
   buildReceiptDeductions,
@@ -534,6 +536,15 @@ test("menu dan kerangka detail merender navigasi, status, dan aksi yang tersedia
   assert.match(view, /Lampiran/);
   assert.doesNotMatch(view, /internal-only-id|aria-label="Sebelumnya"/);
 
+  const itemTabs = renderToStaticMarkup(h(DetailLayout, {
+    ...props,
+    formTabs: { labels: ["Rincian", "Persediaan", "Pembelian"], active: "Persediaan", onChange: () => {} },
+  }, section));
+  assert.equal((itemTabs.match(/role="tablist"/g) ?? []).length, 1);
+  assert.equal((itemTabs.match(/>Rincian<\/button>/g) ?? []).length, 1);
+  assert.match(itemTabs, /aria-selected="true">Persediaan/);
+  assert.match(itemTabs, /role="tabpanel" aria-label="Persediaan"/);
+
   const draft = renderToStaticMarkup(h(DetailLayout, { ...props, editing: true, actions: [false] }, section));
   assert.doesNotMatch(draft, /aria-label="Aksi"|Lampiran|Komentar/);
 });
@@ -677,4 +688,21 @@ test("PO gap helpers: poLastPriceUrl, revisi baris, kunci harga, tarif efektif, 
   assert.equal(formatTerbilangIdr("0.00"), "Nol rupiah");
   assert.equal(formatTerbilangIdr("150000.00"), "Seratus lima puluh ribu rupiah");
   assert.equal(formatTerbilangIdr("1250000.50"), "Satu juta dua ratus lima puluh ribu rupiah lima puluh sen");
+});
+
+test("riwayat dokumen menampilkan label Indonesia untuk aksi khusus dan aksi baru", () => {
+  assert.equal(auditActionLabel("item_uoms_replace"), "Konversi satuan barang diperbarui");
+  assert.equal(auditActionLabel("purchase_order_hold"), "Pesanan pembelian ditahan");
+  assert.equal(auditActionLabel("sales_return_post"), "Diposting");
+  assert.equal(auditActionLabel("example_unmapped"), "Aktivitas tercatat");
+});
+
+test("jadwal bayar PO memeriksa porsi empat desimal tepat 100 persen", () => {
+  const line = { dueDate: "2027-01-07", portionPercent: "33,3333", description: "Angsuran" };
+  assert.deepEqual(paymentSchedulePayload([]), []);
+  assert.deepEqual(paymentSchedulePayload([line, line, { ...line, portionPercent: "33,3334" }]).map((part) => part.portionPercent),
+    ["33.3333", "33.3333", "33.3334"]);
+  assert.throws(() => paymentSchedulePayload([line, line, line]), /tepat 100/);
+  assert.throws(() => paymentSchedulePayload([{ ...line, portionPercent: "100,0001" }]), /porsi/i);
+  assert.throws(() => paymentSchedulePayload([{ ...line, dueDate: "" }]), /jatuh tempo/);
 });

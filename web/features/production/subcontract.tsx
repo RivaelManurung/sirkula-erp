@@ -4,7 +4,7 @@ import { str, type Action, type Edit, type Row } from "@/components/resource-lis
 import { useSession } from "@/components/session";
 import { showDate } from "@/lib/business-date";
 import { has } from "@/lib/api";
-import { compareDecimal, formatDecimal, subDecimal } from "@/lib/decimal";
+import { addDecimal, compareDecimal, formatDecimal, subDecimal } from "@/lib/decimal";
 import { choices, dateColumn, pairs, q, reason } from "@/lib/screen-fields";
 import { allocations, allocationsByItem, batchFields, cancel } from "./orders";
 import {
@@ -18,8 +18,9 @@ export function SubcontractScreen() {
   const user = useSession();
   const canCost = has(user, "costing:view");
   const canPost = has(user, "production:post");
+  const canReturn = has(user, ["production:post", "mfg_subcontract:post"]);
   const canCreate = has(user, "production:create");
-  const canCancelReceipt = has(user, ["production:cancel", "production:post"]);
+  const canCancelReceipt = has(user, ["production:cancel", "mfg_subcontract:cancel"]);
   const canCancel = has(user, "production:cancel");
   const columns = [{ key: "docNo", label: "Nomor", render: (row: Row) => docLabel(row) },
     ...pairs({ vendorName: "Pemasok", outputItemSku: "SKU hasil", outputItemName: "Barang jadi" }),
@@ -62,9 +63,15 @@ export function SubcontractScreen() {
     };
   }
 
-  function send(row: Row): Edit {
+  async function send(row: Row): Promise<Edit> {
     const materials = childrenOf(row, "materials");
     const itemPicks = picks(materials.map((item) => ({ ...item, id: str(item, "itemId") })), itemLabel);
+    const batchQuery = new URLSearchParams({
+      warehouseId: str(row, "sourceWarehouseId"), branchId: str(row, "branchId"), fefo: "true", qualityStatus: "tersedia",
+    });
+    const batches = has(user, "inventory:view") ? await list("/inventory/batches?" + batchQuery) : [];
+    const batchOptions = picks(batches.filter((batch) => itemPicks.some((item) => item.value === batch.itemId) && compareDecimal(str(batch, "qty"), "0") > 0),
+      (batch) => [str(batch, "sku"), str(batch, "itemName"), str(batch, "batchNo"), "stok " + formatDecimal(str(batch, "qty"))].filter(Boolean).join(" · "));
     return {
       title: "Kirim bahan ke pemasok", path: rowPath(endpoint, row.id) + "/send", label: "Posting pengiriman", idempotent: true,
       description: "Bahan berpindah ke gudang pemasok dan tetap tercatat sebagai stok perusahaan.",
@@ -78,11 +85,23 @@ export function SubcontractScreen() {
           const remaining = subDecimal(str(material, "plannedQty"), str(material, "sentQty"), 6);
           return compareDecimal(remaining, "0") > 0 ? [{ itemId: str(material, "itemId"), qty: formatDecimal(remaining) }] : [];
         }) }),
-        batchFields("allocations", "Alokasi bahan", materials),
+        batchOptions.length ? repeating("allocations", "Alokasi bahan (urut kedaluwarsa)", [
+          { name: "itemId", label: "Bahan", options: itemPicks, required: true },
+          { name: "batchId", label: "Batch", options: batchOptions, required: true },
+          { name: "baseQty", label: "Kuantitas dalam satuan dasar", kind: "decimal", required: true },
+        ]) : batchFields("allocations", "Alokasi bahan", materials),
       ],
       mapValues: ({ materials: data, allocations: raw, ...values }) => {
         const lines = entries(data);
-        const grouped = allocationsByItem(raw);
+        const chosen = entries(raw);
+        for (const allocation of chosen) {
+          if (allocation.batchId && !batches.some((batch) => batch.id === allocation.batchId && batch.itemId === allocation.itemId)) {
+            throw new Error("Pilih batch yang sesuai dengan bahan.");
+          }
+        }
+        const grouped = allocationsByItem(JSON.stringify(chosen.map((allocation) => ({ ...allocation,
+          batchNo: batches.find((batch) => batch.id === allocation.batchId)?.batchNo ?? allocation.batchNo,
+        }))));
         if (new Set(lines.map((line) => line.itemId)).size !== lines.length || [...grouped.keys()].some((id) => !lines.some((line) => line.itemId === id))) {
           throw new Error("Catat setiap bahan satu kali dan pastikan setiap alokasi memiliki baris pengiriman.");
         }
@@ -116,44 +135,54 @@ export function SubcontractScreen() {
       str(material, "returnedQty") || "0", 6);
   }
 
-  function returnMaterials(row: Row, materials: Row[]): Edit {
+  async function returnMaterials(row: Row, materials: Row[]): Promise<Edit> {
+    const batchQuery = new URLSearchParams({ warehouseId: str(row, "vendorWarehouseId"), branchId: str(row, "branchId"), fefo: "true" });
+    const batches = has(user, "inventory:view") ? await list("/inventory/batches?" + batchQuery) : [];
+    const batchPicks = picks(batches.filter((batch) => materials.some((material) => material.itemId === batch.itemId) && compareDecimal(str(batch, "qty"), "0") > 0),
+      (batch) => itemLabel(batch) + " · " + str(batch, "batchNo"));
     const picksByItem = picks(materials.map((material) => ({ ...material, id: str(material, "itemId") })),
       (material) => `${itemLabel(material)} (sisa ${formatDecimal(remainingMaterial(material))})`);
     return {
       title: "Kembalikan bahan subkontrak", label: "Posting pengembalian", idempotent: true,
       path: rowPath(endpoint, row.id) + "/return-materials",
-      description: "Bahan yang belum dikonsumsi akan kembali ke gudang bahan. Stok dan jurnal terkait akan dibalik.",
+      description: "Bahan yang belum dikonsumsi akan kembali ke gudang bahan.",
       successMessage: "Pengembalian bahan diposting.",
       fields: [
-        postingDate(), reason(true),
-        repeating("items", "Bahan dikembalikan", [
+        postingDate(), notes,
+        repeating("lines", "Bahan dikembalikan", [
           { name: "itemId", label: "Bahan", options: picksByItem, required: true },
           { name: "qty", label: "Kuantitas", kind: "decimal", required: true },
-          { name: "batchNo", label: "Nomor batch" }, { name: "serialNo", label: "Nomor seri" },
+          ...(batchPicks.length ? [{ name: "batchId", label: "Batch", options: batchPicks }] : []),
         ], { minimum: 1 }),
       ],
-      mapValues: ({ items, ...values }) => ({
-        ...values,
-        items: entries(items).map((line) => {
-          const material = materials.find((entry) => entry.itemId === line.itemId);
-          const qty = decimal(line.qty, "Kuantitas dikembalikan");
-          if (!material || compareDecimal(qty, "0") <= 0 || compareDecimal(qty, remainingMaterial(material)) > 0) {
-            throw new Error("Kuantitas pengembalian harus lebih dari nol dan tidak boleh melebihi sisa bahan.");
+      mapValues: ({ lines, ...values }) => {
+        const totals = new Map<string, string>();
+        const parsed = entries(lines).map((line) => {
+          const itemId = String(line.itemId);
+          const material = materials.find((entry) => entry.itemId === itemId);
+          const quantity = decimal(line.qty, "Kuantitas dikembalikan");
+          const total = addDecimal(totals.get(itemId) || "0", quantity, 6);
+          if (!material || compareDecimal(quantity, "0") <= 0 || compareDecimal(total, remainingMaterial(material)) > 0) {
+            throw new Error("Total kuantitas pengembalian harus lebih dari nol dan tidak boleh melebihi sisa bahan.");
           }
-          return { itemId: line.itemId, uomId: material.uomId, qty, batchNo: line.batchNo || undefined, serialNo: line.serialNo || undefined };
-        }),
-      }),
+          const batch = batches.find((entry) => entry.id === line.batchId);
+          if (line.batchId && batch?.itemId !== itemId) throw new Error("Pilih batch untuk bahan pada baris yang sama.");
+          totals.set(itemId, total);
+          return { itemId, qty: quantity, batchId: line.batchId || undefined };
+        });
+        return { ...values, lines: parsed };
+      },
     };
   }
 
-  function cancelReceipt(row: Row, receipt: Row): Edit {
-    const label = str(receipt, "docNumber") || str(receipt, "docNo") || showDate(str(receipt, "postingDate"));
+  function cancelReceipt(row: Row, receipt?: Row): Edit {
+    const label = receipt ? str(receipt, "docNumber") || str(receipt, "docNo") || showDate(str(receipt, "postingDate")) : "terakhir";
     return {
       title: "Batalkan penerimaan subkontrak", label: "Batalkan penerimaan", idempotent: true,
       path: rowPath(endpoint, row.id) + "/cancel-receipt",
       description: `Penerimaan ${label === "—" ? "terakhir" : label} akan dibalik beserta stok dan jurnalnya.`,
       fields: [reason(true)],
-      extra: { receiptId: receipt.receiptId || receipt.id },
+      extra: receipt?.movementId ? { movementId: receipt.movementId } : undefined,
       successMessage: "Penerimaan subkontrak dibatalkan.",
     };
   }
@@ -167,9 +196,9 @@ export function SubcontractScreen() {
       ...(canPost && (row.status === "draft" || (row.status === "sent" && childrenOf(row, "materials").some((material) =>
         compareDecimal(str(material, "sentQty"), str(material, "plannedQty")) < 0))) ? [{ label: "Kirim bahan", edit: () => send(row) }] : []),
       ...(canPost && ["sent", "partial"].includes(str(row, "status")) ? [{ label: "Terima hasil", edit: () => receive(row) }] : []),
-      ...(canPost && ["sent", "partial", "received"].includes(str(row, "status")) && remaining.length
+      ...(canReturn && ["sent", "partial", "received"].includes(str(row, "status")) && remaining.length
         ? [{ label: "Kembalikan bahan", edit: () => returnMaterials(row, remaining) }] : []),
-      ...(canCancelReceipt && latest ? [{ label: "Batalkan penerimaan", edit: () => cancelReceipt(row, latest) }] : []),
+      ...(canCancelReceipt && compareDecimal(str(row, "receivedOutputQty"), "0") > 0 ? [{ label: "Batalkan penerimaan", edit: () => cancelReceipt(row, latest) }] : []),
       ...(canCancel && row.status === "draft" ? [{ label: "Batalkan", edit: () => cancel("Batalkan order subkontrak",
         rowPath(endpoint, row.id) + "/cancel", "Order draft akan ditandai batal.", false, row.version) }] : []),
     ];

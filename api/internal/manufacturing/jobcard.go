@@ -622,19 +622,33 @@ type TraceBatchInfo struct {
 }
 
 type TraceLink struct {
-	WorkOrderID string `json:"workOrderId"`
-	WorkOrderNo string `json:"workOrderNo"`
-	ItemID      string `json:"itemId"`
-	ItemSKU     string `json:"itemSku"`
-	BatchID     string `json:"batchId"`
-	BatchNo     string `json:"batchNo"`
-	Qty         string `json:"qty"`
+	WorkOrderID  string `json:"workOrderId"`
+	WorkOrderNo  string `json:"workOrderNo"`
+	ItemID       string `json:"itemId"`
+	ItemSKU      string `json:"itemSku"`
+	BatchID      string `json:"batchId"`
+	BatchNo      string `json:"batchNo"`
+	Qty          string `json:"qty"`
+	AllocatedQty string `json:"allocatedQty"`
+}
+
+type TraceSubcontractMovement struct {
+	ID                 string `json:"id"`
+	SubcontractOrderID string `json:"subcontractOrderId"`
+	MovementType       string `json:"movementType"`
+	PostingDate        string `json:"postingDate"`
+	ItemID             string `json:"itemId"`
+	Qty                string `json:"qty"`
+	BaseQty            string `json:"baseQty"`
+	BatchNo            string `json:"batchNo,omitempty"`
+	Reason             string `json:"reason,omitempty"`
 }
 
 type TraceabilityResult struct {
-	Batch   TraceBatchInfo `json:"batch"`
-	Inputs  []TraceLink    `json:"inputs"`
-	Outputs []TraceLink    `json:"outputs"`
+	Batch                TraceBatchInfo             `json:"batch"`
+	Inputs               []TraceLink                `json:"inputs"`
+	Outputs              []TraceLink                `json:"outputs"`
+	SubcontractMovements []TraceSubcontractMovement `json:"subcontractMovements,omitempty"`
 }
 
 func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID, batchNo, itemID string) (*TraceabilityResult, error) {
@@ -691,6 +705,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID, ba
 			inRows.Close()
 			return nil, err
 		}
+		tl.AllocatedQty = tl.Qty
 		inputs = append(inputs, tl)
 	}
 	inRows.Close()
@@ -714,13 +729,35 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID, ba
 			outRows.Close()
 			return nil, err
 		}
+		tl.AllocatedQty = tl.Qty
 		outputs = append(outputs, tl)
 	}
 	outRows.Close()
 
+	// D-20: Tautan pergerakan subkontrak berdasarkan batch_no & item_id
+	subMovs := []TraceSubcontractMovement{}
+	if b.BatchNo != "" {
+		mRows, err := s.pool.Query(ctx, `
+			SELECT id, subcontract_order_id, movement_type, posting_date::text, item_id, qty::text, base_qty::text, COALESCE(batch_no, ''), reason
+			FROM mfg_subcontract_movement
+			WHERE item_id = $1 AND batch_no = $2 AND branch_id = ANY($3)
+			ORDER BY created_at ASC
+		`, b.ItemID, b.BatchNo, actor.BranchIDs)
+		if err == nil {
+			for mRows.Next() {
+				var sm TraceSubcontractMovement
+				if serr := mRows.Scan(&sm.ID, &sm.SubcontractOrderID, &sm.MovementType, &sm.PostingDate, &sm.ItemID, &sm.Qty, &sm.BaseQty, &sm.BatchNo, &sm.Reason); serr == nil {
+					subMovs = append(subMovs, sm)
+				}
+			}
+			mRows.Close()
+		}
+	}
+
 	return &TraceabilityResult{
-		Batch:   b,
-		Inputs:  inputs,
-		Outputs: outputs,
+		Batch:                b,
+		Inputs:               inputs,
+		Outputs:              outputs,
+		SubcontractMovements: subMovs,
 	}, nil
 }

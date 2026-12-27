@@ -659,9 +659,23 @@ func (s *Server) handleCreatePeriod(c *gin.Context) {
 
 func (s *Server) handleLockPeriod(c *gin.Context) {
 	var body struct {
-		Reason string `json:"reason"`
+		Reason         string `json:"reason"`
+		CheckChecklist bool   `json:"checkChecklist"`
 	}
 	_ = c.ShouldBindJSON(&body)
+	if body.CheckChecklist || c.Query("checkChecklist") == "true" {
+		if s.cashbank != nil {
+			cl, err := s.cashbank.GetPeriodChecklist(c.Request.Context(), currentActor(c), c.Param("id"), "")
+			if err != nil {
+				writeErr(c, err)
+				return
+			}
+			if !cl.AllPassed {
+				writeErr(c, shared.Conflict("Periode belum siap dikunci. Selesaikan daftar periksa terlebih dahulu."))
+				return
+			}
+		}
+	}
 	data, err := s.sysSvc.LockPeriod(c.Request.Context(), currentActor(c), c.Param("id"), body.Reason, auditMeta(c))
 	if err != nil {
 		writeErr(c, err)

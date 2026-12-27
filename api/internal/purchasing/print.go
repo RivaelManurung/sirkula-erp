@@ -25,22 +25,26 @@ type printLine struct {
 }
 
 type printDoc struct {
-	DocType      string
-	Title        string
-	Number       string
-	DocDate      string
-	PostingDate  string
-	Party        string
-	PartyAddress string
-	PaymentTerm  string
-	Warehouse    string
-	TermsText    string
-	Branch       string
-	Status       string
-	Notes        string
-	Lines        []printLine
-	Totals       [][2]string
-	SignLabel    string
+	DocType         string
+	Title           string
+	Number          string
+	DocDate         string
+	PostingDate     string
+	Party           string
+	PartyAddress    string
+	PartyContact    string
+	ShippingAddress string
+	BillingAddress  string
+	PaymentTerm     string
+	PaymentSchedule []POPaymentScheduleLine
+	Warehouse       string
+	TermsText       string
+	Branch          string
+	Status          string
+	Notes           string
+	Lines           []printLine
+	Totals          [][2]string
+	SignLabel       string
 }
 
 // PrintPurchaseOrder renders a purchase order as printable HTML (DOC-02, DOC-10).
@@ -64,19 +68,33 @@ func (s *Service) PrintPurchaseOrder(ctx context.Context, actor *auth.Actor, id 
 		}
 		lines = append(lines, printLine{No: i + 1, Description: desc, Qty: l.Qty, Unit: l.UOMName, Price: l.UnitPrice, Total: l.LineTotal})
 	}
-	var vendorAddr, payTermName string
-	_ = s.pool.QueryRow(ctx, `
-		SELECT COALESCE(address, '') || CASE WHEN COALESCE(city, '') <> '' THEN ', ' || city ELSE '' END
-		FROM party_address WHERE party_id = $1
-		ORDER BY is_default DESC, (address_type = 'billing') DESC, created_at ASC LIMIT 1
-	`, po.VendorID).Scan(&vendorAddr)
+	vendorAddr := strings.TrimSpace(deref(po.VendorAddressSnapshot))
+	var payTermName string
+	if vendorAddr == "" {
+		_ = s.pool.QueryRow(ctx, `
+			SELECT COALESCE(address, '') || CASE WHEN COALESCE(city, '') <> '' THEN ', ' || city ELSE '' END
+			FROM party_address WHERE party_id = $1
+			ORDER BY is_default DESC, (address_type = 'billing') DESC, created_at ASC LIMIT 1
+		`, po.VendorID).Scan(&vendorAddr)
+	}
 	if po.PaymentTermID != nil && *po.PaymentTermID != "" {
 		_ = s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM payment_term WHERE id = $1`, *po.PaymentTermID).Scan(&payTermName)
 	}
+	totals := [][2]string{{"Subtotal", po.Subtotal}, {"Diskon", po.DiscountTotal}}
+	if mustDec(po.HeaderDiscountAmount).IsPositive() {
+		totals = append(totals, [2]string{"Diskon Total", po.HeaderDiscountAmount})
+	}
+	totals = append(totals, [2]string{"Pajak", po.TaxTotal}, [2]string{"Biaya", po.ChargesTotal})
+	if !mustDec(po.RoundingAdjustment).IsZero() {
+		totals = append(totals, [2]string{"Pembulatan", po.RoundingAdjustment})
+	}
+	totals = append(totals, [2]string{"Total", po.GrandTotal})
 	d := printDoc{Title: "PESANAN PEMBELIAN", Number: deref(po.Number), DocDate: po.DocDate, PostingDate: po.PostingDate,
-		Party: po.VendorName, PartyAddress: vendorAddr, PaymentTerm: payTermName, Warehouse: po.WarehouseName,
+		Party: po.VendorName, PartyAddress: vendorAddr, PartyContact: deref(po.VendorContactSnapshot),
+		ShippingAddress: deref(po.ShippingAddressSnapshot), BillingAddress: deref(po.BillingAddressSnapshot),
+		PaymentTerm: payTermName, PaymentSchedule: po.PaymentSchedule, Warehouse: po.WarehouseName,
 		TermsText: deref(po.TermsText), Status: po.Status, Notes: deref(po.Notes), Lines: lines, SignLabel: "Disetujui oleh",
-		Totals: [][2]string{{"Subtotal", po.Subtotal}, {"Diskon", po.DiscountTotal}, {"Pajak", po.TaxTotal}, {"Biaya", po.ChargesTotal}, {"Total", po.GrandTotal}}}
+		Totals: totals}
 	_ = s.bumpPrintCount(ctx, "purchase_order", id)
 	d.DocType = "purchase_order"
 	return s.renderPrintHTML(ctx, po.BranchID, d)
@@ -253,6 +271,12 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	if d.PartyAddress != "" || d.PaymentTerm != "" {
 		b.WriteString(`<tr><td>Alamat</td><td>` + html.EscapeString(orDash(d.PartyAddress)) + `</td><td>Termin bayar</td><td>` + html.EscapeString(orDash(d.PaymentTerm)) + `</td></tr>`)
 	}
+	if d.PartyContact != "" {
+		b.WriteString(`<tr><td>Kontak pemasok</td><td colspan="3">` + html.EscapeString(d.PartyContact) + `</td></tr>`)
+	}
+	if d.ShippingAddress != "" || d.BillingAddress != "" {
+		b.WriteString(`<tr><td>Alamat kirim</td><td>` + html.EscapeString(orDash(d.ShippingAddress)) + `</td><td>Alamat tagih</td><td>` + html.EscapeString(orDash(d.BillingAddress)) + `</td></tr>`)
+	}
 	b.WriteString(`</table>`)
 	tplLines := make([]printtpl.Line, len(d.Lines))
 	for i, l := range d.Lines {
@@ -278,6 +302,14 @@ td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{bord
 	if len(d.Totals) > 0 {
 		last := d.Totals[len(d.Totals)-1]
 		b.WriteString(`<div class="note">Terbilang: ` + html.EscapeString(TerbilangRupiah(last[1])) + `</div>`)
+	}
+	if len(d.PaymentSchedule) > 0 {
+		b.WriteString(`<div style="margin-top:12px"><strong>Jadwal Bayar</strong><table><thead><tr><th>No</th><th>Jatuh Tempo</th><th class="num">Porsi (%)</th><th class="num">Nilai</th><th>Keterangan</th></tr></thead><tbody>`)
+		for _, ps := range d.PaymentSchedule {
+			fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td class="num">%s</td><td>%s</td></tr>`,
+				ps.LineNo, html.EscapeString(ps.DueDate), html.EscapeString(ps.PortionPercent), html.EscapeString(ps.Amount), html.EscapeString(orDash(deref(ps.Description))))
+		}
+		b.WriteString(`</tbody></table></div>`)
 	}
 	if d.Notes != "" {
 		b.WriteString(`<div class="note">Catatan: ` + html.EscapeString(d.Notes) + `</div>`)

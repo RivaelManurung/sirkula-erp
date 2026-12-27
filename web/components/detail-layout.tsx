@@ -20,20 +20,25 @@ export function DetailSection({ title, children, closed = false }: { title: stri
 }
 
 export function DetailLayout({ list, title, status, identity, children, actions, primary, print, reload, createHref,
-  href, previous, next, reports, tabs = [], related, sidebar, editing, onBack, headingRef }: {
+  href, previous, next, reports, tabs = [], related, sidebar, editing, onBack, headingRef, formTabs }: {
   list: { label: string; href: string }; title: string; status?: ReactNode; identity?: DetailIdentity; children: ReactNode;
   actions?: ReactNode; primary?: ReactNode; print?: ReactNode; reload?: () => void; createHref?: string; href?: string;
   previous?: () => void; next?: () => void; reports?: ReactNode; tabs?: { label: string; content: ReactNode }[];
+  formTabs?: { labels: string[]; active: string; onChange: (label: string) => void };
   related?: ReactNode; sidebar?: ReactNode; editing?: boolean; onBack?: () => void; headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const [tab, setTab] = useState("Rincian");
   const [panel, setPanel] = useState(true);
   const [notice, setNotice] = useState("");
   const context = !editing && identity;
-  const entries = [{ label: "Rincian", content: children }, ...(context || related ? [{
+  const entries = [...(context || related ? [{
     label: "Terkait", content: <>{context && <RelatedDocuments identity={context} />}{related}</>,
   }] : []), ...tabs];
-  const active = editing || !entries.some((entry) => entry.label === tab) ? "Rincian" : tab;
+  const formLabels = formTabs?.labels ?? ["Rincian"];
+  const labels = [...formLabels, ...entries.map(({ label }) => label)];
+  const selected = formTabs?.active ?? tab;
+  const active = labels.includes(selected) && (!editing || formTabs) ? selected : "Rincian";
+  const showForm = formLabels.includes(active);
 
   return <>
     <header className="page-header document-header">
@@ -58,13 +63,15 @@ export function DetailLayout({ list, title, status, identity, children, actions,
       </div>
     </header>
     {notice && <p className="notice" role="status">{notice}</p>}
-    {entries.length > 1 && <div className="tabs doc-tabs detail-tabs" role="tablist" aria-label="Bagian dokumen">
-      {entries.map(({ label }) => <button key={label} type="button" role="tab" aria-selected={active === label} onClick={() => setTab(label)}>{label}</button>)}
+    {labels.length > 1 && <div className="tabs doc-tabs detail-tabs" role="tablist" aria-label="Bagian dokumen">
+      {labels.map((label) => <button key={label} type="button" role="tab" aria-selected={active === label} onClick={() => formTabs ? formTabs.onChange(label) : setTab(label)}>{label}</button>)}
     </div>}
     <div className={context && panel ? "detail-layout with-panel" : "detail-layout"}>
       <div className="detail-main">
-        {entries.map(({ label, content }) => <div key={label} role={entries.length > 1 ? "tabpanel" : undefined} aria-label={label} hidden={label !== active}>
-          {(label === "Rincian" || label === active) && content}
+        <div role={labels.length > 1 ? "tabpanel" : undefined}
+          aria-label={showForm && labels.length > 1 ? active : undefined} hidden={!showForm}>{children}</div>
+        {entries.map(({ label, content }) => <div key={label} role={labels.length > 1 ? "tabpanel" : undefined} aria-label={label} hidden={label !== active}>
+          {label === active && content}
         </div>)}
         {context && <CommentsPanel entity={context.entity} entityId={context.id} branchId={context.branchId} />}
       </div>

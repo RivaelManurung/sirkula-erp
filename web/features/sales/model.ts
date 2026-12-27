@@ -31,6 +31,7 @@ export type SalesLineRefOpt = {
   conversionFactor?: string;
   label: string;
   remaining: string;
+  allocations?: { batchId?: string; batchNo?: string; serialId?: string; serialNo?: string; baseQty?: string }[];
 };
 
 export type SalesCtx = {
@@ -661,21 +662,32 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       { key: "batchNo", label: "Batch", kind: "text", width: "130px" },
       { key: "mfgDate", label: "Tanggal produksi", kind: "date", width: "132px" },
       { key: "expiryDate", label: "Kedaluwarsa", kind: "date", width: "132px" },
-      { key: "serialNo", label: "Seri", kind: "text", width: "130px" },
+      { key: "serialNo", label: "Seri (pisahkan dengan koma)", kind: "text", width: "170px" },
     ],
     lineToApi: (row, o, _header, ctx) => {
       const item = o.itemById[row.itemId];
+      const source = ctx.deliveryLines.find((line) => line.id === row.deliveryNoteLineId);
+      const batchNo = row.batchNo?.trim();
+      const serialNos = [...new Set((row.serialNo || "").split(",").map((serial) => serial.trim()).filter(Boolean))];
+      const batchId = batchNo ? source?.allocations?.find((allocation) => allocation.batchNo === batchNo)?.batchId : undefined;
+      const selectedSerials = serialNos.map((serial) => source?.allocations?.find((allocation) =>
+        allocation.serialNo === serial && (!batchNo || allocation.batchNo === batchNo)));
+      if (source?.allocations?.length && ((batchNo && !batchId) || selectedSerials.some((allocation) => !allocation?.serialId))) {
+        throw new Error("Pilih batch dan nomor seri yang tercatat pada baris surat jalan.");
+      }
+      const serialIds = selectedSerials.flatMap((allocation) => allocation?.serialId ? [allocation.serialId] : []);
+      const allocations = serialIds.length ? selectedSerials.map((allocation) => ({
+        batchId: allocation?.batchId, serialId: allocation?.serialId, baseQty: allocation?.baseQty || "1",
+      })) : parseAllocations(row, source?.conversionFactor).map((allocation) => ({ ...allocation, batchId }));
       return {
         deliveryNoteLineId: row.deliveryNoteLineId || "",
         salesInvoiceLineId: row.salesInvoiceLineId || "",
         itemId: row.itemId,
         uomId: row.uomId || item?.baseUomId || "",
         qty: row.qty || "0",
-        batchNo: row.batchNo?.trim() || undefined,
-        serialNo: row.serialNo?.trim() || undefined,
-        mfgDate: row.mfgDate || undefined,
-        expiryDate: row.expiryDate || undefined,
-        allocations: parseAllocations(row, ctx.deliveryLines.find((line) => line.id === row.deliveryNoteLineId)?.conversionFactor),
+        batchId,
+        serialIds: serialIds.length ? serialIds : undefined,
+        allocations,
       };
     },
     buildBody: (header) => ({

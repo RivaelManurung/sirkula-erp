@@ -1,6 +1,6 @@
 "use client";
 
-import { today } from "@/lib/business-date";
+import { showDate, today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, Scale, Send, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -136,7 +136,7 @@ export function RfqsScreen({ path }: { path: string }) {
             title="Daftar RFQ"
             columns={[
               { key: "number", label: "Nomor", render: (r) => String(r.number ?? r.docNo ?? "Draft") },
-              { key: "docDate", label: "Tanggal", render: (r) => String(r.docDate ?? "—") },
+              { key: "docDate", label: "Tanggal", render: (r) => showDate(String(r.docDate ?? "")) },
               { key: "branchCode", label: "Cabang", render: (r) => branches.find((b) => b.id === r.branchId)?.name ?? String(r.branchCode ?? "—") },
               { key: "notes", label: "Catatan", render: (r) => String(r.notes ?? "—") },
               { key: "status", label: "Status", render: (r) => {

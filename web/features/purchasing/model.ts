@@ -14,7 +14,7 @@ export type PoLineOpt = { id: string; itemId: string; uomId: string; unitPrice?:
 
 export type Ctx = {
   poLines: PoLineOpt[];
-  receiptLines: { id: string; itemId?: string; label: string; remaining: string; fill?: Dict }[];
+  receiptLines: { id: string; itemId?: string; uomId?: string; label: string; remaining: string; fill?: Dict }[];
 };
 export type Opts = {
   branches: Option[];
@@ -29,7 +29,7 @@ export type Opts = {
   accounts: (Option & { accountType?: string })[];
   items: ItemOpt[];
   prs: Option[];
-  pos: (Option & { branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string })[];
+  pos: (Option & { branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string; onHold?: boolean })[];
   receipts: Option[];
   bills: Option[];
   billInfo: Record<string, { vendorId: string; outstandingAmount: string }>;
@@ -114,7 +114,7 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     scoped<{ id: string; code: string; name: string; frozen?: boolean; accountType?: string }>("/accounts?active=true&isGroup=false", allow("accounting:view", "financial_reports:view", "tax:view", "invoices_payments:view", "inventory:view", "admin_settings:view")),
     list<{ id: string; sku: string; name: string; itemType: string; baseUomId: string; hasBatch: boolean; hasSerial: boolean }>("/items").catch(() => []),
     list<{ id: string; number?: string }>("/purchase-requests?status=posted").catch(() => []),
-    scoped<{ id: string; number?: string; vendorName?: string; branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string }>("/purchase-orders?status=posted", allowPurchaseOrders),
+    scoped<{ id: string; number?: string; vendorName?: string; branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string; onHold?: boolean }>("/purchase-orders?status=posted", allowPurchaseOrders),
     list<{ id: string; number?: string; vendorName?: string }>("/goods-receipts?status=posted").catch(() => []),
     scoped<{ id: string; number?: string; vendorBillNo?: string; vendorName?: string; vendorId: string; outstandingAmount: string }>("/vendor-bills?status=posted", !isSalesRole(user) && allow("invoices_payments:view")),
   ]);
@@ -134,7 +134,7 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     accounts: accounts.filter((a) => !a.frozen).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}`, accountType: a.accountType })),
     items: itemOpts,
     prs: prs.map((p) => ({ value: p.id, label: p.number ?? "Belum bernomor" })),
-    pos: pos.map((p) => ({ value: p.id, branchId: p.branchId, vendorId: p.vendorId, receiveStatus: p.receiveStatus, billStatus: p.billStatus, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    pos: pos.map((p) => ({ value: p.id, branchId: p.branchId, vendorId: p.vendorId, receiveStatus: p.receiveStatus, billStatus: p.billStatus, onHold: p.onHold, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
     receipts: receipts.map((p) => ({ value: p.id, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
     bills: bills.map((p) => ({ value: p.id, label: `${p.number ?? p.vendorBillNo ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
     billInfo: Object.fromEntries(bills.map((b) => [b.id, { vendorId: b.vendorId, outstandingAmount: b.outstandingAmount }])),
@@ -188,7 +188,7 @@ export const docConfigs: Record<string, DocConfig> = {
       { key: "warehouseId", label: "Gudang", kind: "select", width: "160px", options: (o, h) => o.warehouses.filter((w) => !h.branchId || w.branchId === h.branchId) },
       { key: "description", label: "Deskripsi", kind: "text", width: "180px" },
       { key: "notes", label: "Catatan", kind: "text", width: "180px" }],
-    keep: ["id", "itemId", "sourceLineId"],
+    keep: ["id", "itemId", "sourceLineId", "sourceQuoteLineId"],
     lineToApi: (r) => {
       // Barang diganti: keterangan dan asal permintaan baris lama tidak berlaku lagi.
       const { itemId, ...kept } = parseJson<Record<string, string>>(r._keep, {});

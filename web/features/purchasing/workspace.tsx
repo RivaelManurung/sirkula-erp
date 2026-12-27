@@ -16,12 +16,16 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
-import { formatDecimal, groupTyping, hasFractionalQuantity, parseIdrAmount, parseIdrQty, sumDecimals, calculateDocumentTotals, calculateLineAmounts } from "@/lib/decimal";
-import { billRow, billRows, buildRevisePOLinesPayload, chainTypeToHref, docSlugToChainType, effectiveTaxRate, formatTerbilangIdr, isPOLineLockedForPrice, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString } from "@/lib/purchasing";
+import { addDecimal, compareDecimal, formatDecimal, groupTyping, hasFractionalQuantity, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts } from "@/lib/decimal";
+import { billRow, billRows, buildRevisePOLinesPayload, chainTypeToHref, docSlugToChainType, effectiveTaxRate, formatTerbilangIdr, isPOLineLockedForPrice, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString, paymentSchedulePayload, type ScheduleLine } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
 import "@/components/document-page.css";
 import { Select } from "@/components/select";
+import { OrderQuotePicker, OrderSchedule, orderAddresses, type OrderQuote } from "./order-options";
+
+type Currency = { code: string; name: string; active: boolean };
+type Rate = { rate: string; rateDate: string };
 
 const statusLabel: Record<string, string> = { ...documentStatuses, belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup", cocok: "Cocok", selisih: "Selisih", tidak_berlaku: "Tidak berlaku", lunas: "Lunas", menunggu: "Menunggu", disetujui: "Disetujui", ditolak: "Ditolak", aktif: "Aktif", dilepas: "Dilepas" };
 
@@ -104,6 +108,50 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const [chain, setChain] = useState<Row[]>([]);
   const readyRef = useRef(false);
   const creating = !id;
+  const isOrder = cfg.slug === "purchase-orders";
+  const [quotePicker, setQuotePicker] = useState(false);
+  const [barcode, setBarcode] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [schedule, setSchedule] = useState<ScheduleLine[]>([]);
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [currencyProblem, setCurrencyProblem] = useState("");
+  const [rate, setRate] = useState<Rate>();
+  const [rateProblem, setRateProblem] = useState("");
+  const [linkedOrderHeld, setLinkedOrderHeld] = useState(false);
+  const [vendorDirectory, setVendorDirectory] = useState<{
+    id: string; addresses?: { id: string; label: string; address: string }[]; contacts?: { id: string; name: string }[];
+  }>();
+  useEffect(() => {
+    if (!isOrder || !editing || !header.vendorId) return;
+    const controller = new AbortController();
+    api<{ data: NonNullable<typeof vendorDirectory> }>("/parties/" + encodeURIComponent(header.vendorId), { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setVendorDirectory(data); })
+      .catch(() => { if (!controller.signal.aborted) setVendorDirectory(undefined); });
+    return () => controller.abort();
+  }, [isOrder, editing, header.vendorId]);
+  const mayReadRates = has(user, ["accounting:view", "financial_reports:view"]);
+  const poCurrency = header.currency || "IDR";
+
+  useEffect(() => {
+    if (!isOrder || !editing || !mayReadRates) return;
+    const controller = new AbortController();
+    api<{ data: Currency[] }>("/currencies", { signal: controller.signal })
+      .then(({ data }) => { setCurrencies((data ?? []).filter((entry) => entry.active)); setCurrencyProblem(""); })
+      .catch((failure: Error) => { if (!controller.signal.aborted) setCurrencyProblem(failure.message); });
+    return () => controller.abort();
+  }, [isOrder, editing, mayReadRates]);
+
+  useEffect(() => {
+    setRate(undefined);
+    setRateProblem("");
+    if (!isOrder || !editing || !mayReadRates || poCurrency === "IDR" || !header.docDate) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ currency: poCurrency, date: header.docDate });
+    api<{ data: Rate }>("/exchange-rates/latest?" + query, { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setRate(data); })
+      .catch((failure: Error) => { if (!controller.signal.aborted) setRateProblem(failure.message); });
+    return () => controller.abort();
+  }, [isOrder, editing, mayReadRates, poCurrency, header.docDate]);
   const custom = useCustomFields(cfg.slug === "purchase-orders" ? "purchase_order" : undefined, id);
 
   useEffect(() => {
@@ -121,6 +169,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const appliedPo = useRef("");
   useEffect(() => {
     if (cfg.slug !== "goods-receipts" && cfg.slug !== "vendor-bills") return;
+    setLinkedOrderHeld(false);
     if (!poId) {
       appliedPo.current = "";
       setCtx((c) => (c.poLines.length || c.receiptLines.length ? { poLines: [], receiptLines: [] } : c));
@@ -138,6 +187,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       return [] as Row[];
     }) : []]).then(([{ data: po }, receipts]) => {
       if (!live) return;
+      setLinkedOrderHeld(po.onHold === true);
+      if (po.onHold === true && editing) return;
       const lines = (po.lines as Row[] | undefined) ?? [];
       const received = receipts.flatMap((gr) => ((gr.lines as Row[] | undefined) ?? []).map((l): Row => ({ ...l, grNumber: gr.number })));
       const billable = isBill ? billRows(lines, received) : [];
@@ -187,6 +238,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       setCtx((c) => ({ ...c, receiptLines: lines.map((l) => ({
         id: String(l.id),
         itemId: String(l.itemId ?? ""),
+        uomId: String(l.uomId ?? ""),
         label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qtyReceived ?? "0"))})`,
         remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyReturned ?? "0"))),
       })) }));
@@ -278,7 +330,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     }
     if (field.name === "poId") {
       return { ...field, options: opts.pos.filter((po) =>
-        po.value === header.poId || ((!header.branchId || po.branchId === header.branchId) &&
+        po.value === header.poId || ((!header.branchId || po.branchId === header.branchId) && !po.onHold &&
           (!header.vendorId || po.vendorId === header.vendorId) &&
           (cfg.slug === "goods-receipts" ? !["penuh", "ditutup"].includes(po.receiveStatus ?? "")
             : cfg.slug !== "vendor-bills" || po.billStatus !== "penuh"))) };
@@ -303,11 +355,11 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     const lines = rows.filter((row) => Object.values(row).some(Boolean)).map((row, index) => {
       const line = cfg.lineToApi ? cfg.lineToApi(row, opts, header, ctx) : row;
       if (["purchase-requests", "purchase-orders", "goods-receipts", "vendor-bills", "purchase-returns"].includes(cfg.slug)) {
-        const source = ctx.poLines.find((entry) => entry.id === row.poLineId);
+        const source = ctx.poLines.find((entry) => entry.id === row.poLineId) ?? ctx.receiptLines.find((entry) => entry.id === row.receiptLineId);
         const item = opts.itemById[row.itemId || source?.itemId || ""];
         const unit = opts.uoms.find((candidate) => candidate.value === (row.uomId || source?.uomId || item?.baseUomId));
-        if (unit?.isIntegerOnly && [row.qty, row.qtyReceived, row.qtyRejected].some((qty) => hasFractionalQuantity(qty ?? ""))) {
-          throw new Error(`Baris ${index + 1}: satuan ${unit.label} hanya menerima kuantitas bulat.`);
+        if ((unit?.isIntegerOnly || item?.hasSerial) && [row.qty, row.qtyReceived, row.qtyRejected].some((qty) => hasFractionalQuantity(qty ?? ""))) {
+          throw new Error(`Baris ${index + 1}: satuan ${unit?.label ?? "barang berseri"} hanya menerima kuantitas bulat.`);
         }
       }
       return line;
@@ -316,6 +368,29 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     for (const f of fields) {
       if (f.kind === "check") body[f.name] = header[f.name] === "true";
       else body[f.name] = header[f.name] ?? "";
+    }
+    if (isOrder) {
+      const percent = parseIdrQty(header.poDiscountPercent || "0", 4);
+      const amount = parseIdrAmount(header.poDiscountAmount || "0");
+      const rounding = parseSignedIdrAmount(header.poRounding || "0");
+      if (percent === null || compareDecimal(percent, "100") > 0 || amount === null || rounding === null) {
+        throw new Error("Periksa diskon dokumen dan penyesuaian pembulatan.");
+      }
+      if (!isZeroDecimalString(percent) && !isZeroDecimalString(amount)) throw new Error("Isi diskon dokumen sebagai persen atau nominal.");
+      const exchangeRate = header.poRate ? parseIdrQty(header.poRate, 8) : "";
+      if (!/^[A-Z]{3}$/.test(poCurrency)) throw new Error("Isi kode mata uang dengan tiga huruf.");
+      if (poCurrency !== "IDR" && (exchangeRate === null || (exchangeRate && !/[1-9]/.test(exchangeRate)))) {
+        throw new Error("Kurs harus lebih dari nol dan memakai paling banyak delapan desimal.");
+      }
+      Object.assign(body, {
+        sourceRfqQuoteId: header.sourceRfqQuoteId || "",
+        currency: poCurrency, exchangeRate: poCurrency === "IDR" ? "" : exchangeRate,
+        headerDiscountPercent: percent, headerDiscountAmount: amount, roundingAdjustment: rounding,
+        paymentSchedule: paymentSchedulePayload(schedule),
+      });
+      for (const [name] of orderAddresses) body[name] = header[name] || "";
+      body.vendorAddressId = header.vendorAddressId || "";
+      body.vendorContactId = header.vendorContactId || "";
     }
     body.lines = lines;
     if (cfg.chargeColumns) {
@@ -332,6 +407,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       if (cfg.slug === "cash-transactions" && opts.banks.find((bank) => bank.value === header.bankAccountId)?.accountId === header.offsetAccountId) {
         throw new Error("Pilih akun lawan yang berbeda dari rekening kas atau bank sumber.");
       }
+      if (linkedOrderHeld) throw new Error("Pesanan pembelian ditahan.");
       const body = { ...buildPayload(), ...(custom.payload && { custom: custom.payload }) };
       if (editing && id && doc) {
         const { data } = await api<{ data: Row }>(`${cfg.apiBase}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ ...body, version: doc.version }) });
@@ -364,13 +440,28 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       return;
     }
     setDoc(data);
-    setNotice(`Status: ${statusLabel[String(data.status)] ?? String(data.status)}.`);
+    setNotice(action.key === "hold" && isOrder ? "Pesanan ditahan."
+      : action.key === "release" && isOrder ? "Pesanan dilepas dari tahanan."
+      : `Status: ${statusLabel[String(data.status)] ?? String(data.status)}.`);
   }
 
   function startEdit() {
     if (!doc || !opts) return;
     const h: Dict = {};
     for (const f of fields) { const v = doc[f.name]; h[f.name] = v === null || v === undefined ? "" : String(v); }
+    if (isOrder) {
+      h.currency = String(doc.currency || "IDR");
+      h.poRate = h.currency === "IDR" ? "" : formatDecimal(String(doc.exchangeRate ?? ""));
+      h.poDiscountPercent = formatDecimal(String(doc.headerDiscountPercent ?? ""));
+      h.poDiscountAmount = isZeroDecimalString(String(doc.headerDiscountPercent ?? "0")) ? formatDecimal(String(doc.headerDiscountAmount ?? "")) : "";
+      h.poRounding = formatDecimal(String(doc.roundingAdjustment ?? ""));
+      h.sourceRfqQuoteId = String(doc.sourceRfqQuoteId ?? "");
+      for (const [name] of orderAddresses) h[name] = String(doc[name] ?? "");
+      setSchedule(((doc.paymentSchedule as Row[] | undefined) ?? []).map((line) => ({
+        dueDate: String(line.dueDate ?? ""), portionPercent: formatDecimal(String(line.portionPercent ?? "")),
+        description: String(line.description ?? ""),
+      })));
+    }
     setHeader(h);
     appliedPr.current = String(doc.purchaseRequestId ?? "");
     appliedPo.current = String(doc.poId ?? "");
@@ -413,10 +504,52 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const approval = doc?.approval as Row | undefined;
   const emptyCtx: Ctx = { poLines: [], receiptLines: [] };
 
+  async function addBarcode() {
+    const code = barcode.trim();
+    if (!code || scanning) return;
+    setScanning(true);
+    setProblem("");
+    try {
+      const query = new URLSearchParams({ code });
+      const { data } = await api<{ data: { itemId: string; uomId: string; name: string } }>("/items/lookup-barcode?" + query);
+      if (!opts?.itemById[data.itemId] || !opts.uoms.some((unit) => unit.value === data.uomId)) {
+        throw new Error("Barang atau satuan barcode belum tersedia pada formulir.");
+      }
+      setRows((current) => {
+        const line = { itemId: data.itemId, uomId: data.uomId, qty: "1" };
+        const empty = current.findIndex((row) => !Object.values(row).some(Boolean));
+        return empty < 0 ? [...current, line] : current.map((row, index) => index === empty ? line : row);
+      });
+      setBarcode("");
+      setNotice(data.name + " ditambahkan dari barcode.");
+    } catch (failure) { setProblem((failure as Error).message); }
+    finally { setScanning(false); }
+  }
+
+  function importQuote(quote: OrderQuote) {
+    if (rows.some((row) => row.itemId) && !window.confirm("Ganti baris pesanan dengan baris penawaran yang dipilih?")) return;
+    setHeader((current) => ({
+      ...current, vendorId: quote.vendorId, sourceRfqQuoteId: quote.quoteId, purchaseRequestId: "",
+      ...(current.vendorId !== quote.vendorId ? { vendorAddressId: "", vendorContactId: "", vendorAddressSnapshot: "", vendorContactSnapshot: "" } : {}),
+    }));
+    setRows(quote.lines.map((line) => ({
+      itemId: line.itemId, uomId: line.uomId, qty: line.qty, unitPrice: line.unitPrice,
+      neededDate: header.neededDate || "", warehouseId: line.warehouseId || "", notes: line.notes || "",
+      _keep: keptFields(line, ["itemId", "sourceQuoteLineId"]),
+    })));
+    setQuotePicker(false);
+    setNotice("Baris penawaran pemasok ditambahkan.");
+  }
+
   function updateRow(idx: number, key: string, value: string) {
     setRows((prev) => prev.map((r, i) => {
       if (i !== idx) return r;
       const next = { ...r, [key]: value };
+      if (isOrder && key === "uomId" && value !== r.uomId) {
+        const kept = parseJson<Record<string, string>>(r._keep, {});
+        delete kept.sourceQuoteLineId;
+        next._keep = JSON.stringify(kept);
+      }
       if (key === "billId" && !next.amount) next.amount = opts?.billInfo[value]?.outstandingAmount ?? "";
       if (cfg.slug === "vendor-bills" && key === "poLineId") {
         const fill = ctx.poLines.find((x) => x.id === value)?.fill;
@@ -449,12 +582,12 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       const item = opts!.itemById[v];
       const uom = row.uomId || item?.baseUomId || "";
       setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, [c.key]: v, uomId: r.uomId || item?.baseUomId || "" } : r)));
-      if (cfg.slug === "purchase-orders" && header.vendorId && v && !row.unitPrice) {
-        api<{ data?: { unitPrice?: string; price?: string; source?: string; converted?: boolean } }>(poLastPriceUrl(header.vendorId, v, uom))
+      if (isOrder && poCurrency === "IDR" && header.vendorId && v && !row.unitPrice) {
+        api<{ data?: { unitPriceRaw?: string; unitPrice?: string; price?: string; source?: string; converted?: boolean } }>(poLastPriceUrl(header.vendorId, v, uom))
           .then((res) => {
-            const p = res.data?.unitPrice ?? res.data?.price;
+            const p = res.data?.unitPriceRaw ?? res.data?.unitPrice ?? res.data?.price;
             if (p && !isZeroDecimalString(p)) {
-              setRows((prev) => prev.map((r, i) => (i === idx && !r.unitPrice ? { ...r, unitPrice: String(p) } : r)));
+              setRows((prev) => prev.map((r, i) => (i === idx && r.itemId === v && r.uomId === uom && !r.unitPrice ? { ...r, unitPrice: String(p) } : r)));
               if (res.data?.source === "vendor_price_list") {
                 setNotice(res.data.converted ? "Harga baris diisi dari daftar harga pemasok (dikonversi satuan)." : "Harga baris diisi dari daftar harga pemasok.");
               } else if (res.data?.converted) {
@@ -470,12 +603,12 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     if (c.kind === "uom") return <Select value={row[c.key] ?? ""} onChange={(e) => {
       const uom = e.target.value;
       updateRow(idx, c.key, uom);
-      if (cfg.slug === "purchase-orders" && header.vendorId && row.itemId && uom && !row.unitPrice) {
-        api<{ data?: { unitPrice?: string; price?: string; source?: string; converted?: boolean } }>(poLastPriceUrl(header.vendorId, row.itemId, uom))
+      if (isOrder && poCurrency === "IDR" && header.vendorId && row.itemId && uom && !row.unitPrice) {
+        api<{ data?: { unitPriceRaw?: string; unitPrice?: string; price?: string; source?: string; converted?: boolean } }>(poLastPriceUrl(header.vendorId, row.itemId, uom))
           .then((res) => {
-            const p = res.data?.unitPrice ?? res.data?.price;
+            const p = res.data?.unitPriceRaw ?? res.data?.unitPrice ?? res.data?.price;
             if (p && !isZeroDecimalString(p)) {
-              setRows((prev) => prev.map((r, i) => (i === idx && !r.unitPrice ? { ...r, unitPrice: String(p) } : r)));
+              setRows((prev) => prev.map((r, i) => (i === idx && r.itemId === row.itemId && r.uomId === uom && !r.unitPrice ? { ...r, unitPrice: String(p) } : r)));
             }
           }).catch(() => undefined);
       }
@@ -483,7 +616,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       <option value="">—</option>
       {opts!.uoms.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
     </Select>;
-    if (c.kind === "qty" || c.kind === "price") return <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty"} label={c.label} onChange={(v) => updateRow(idx, c.key, v)} />;
+    if (c.kind === "qty" || c.kind === "price") return <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty" || (isOrder && c.kind === "price")} label={c.label} onChange={(v) => updateRow(idx, c.key, v)} />;
     if (c.kind === "date") return <DateInput aria-label={c.label} value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)} />;
     return <input aria-label={c.label} value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)} />;
   }
@@ -528,37 +661,102 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       actions={!creating && doc && !editing ? [
         cfg.slug === "purchase-requests" && status === "posted" && doc.orderStatus !== "penuh" && has(user, docPerms["purchase-orders"].create) &&
           <Link key="purchase-order" href={`/purchasing/orders/new?purchaseRequestId=${encodeURIComponent(String(doc.id))}`}>Buat pesanan pembelian</Link>,
-        cfg.slug === "purchase-orders" && status === "posted" && !["penuh", "ditutup"].includes(String(doc.receiveStatus)) && has(user, docPerms["goods-receipts"].create) &&
+        cfg.slug === "purchase-orders" && doc.onHold !== true && status === "posted" && !["penuh", "ditutup"].includes(String(doc.receiveStatus)) && has(user, docPerms["goods-receipts"].create) &&
           <Link key="goods-receipt" href={`/purchasing/receipts/new?poId=${encodeURIComponent(String(doc.id))}`}>Buat penerimaan barang</Link>,
-        cfg.slug === "purchase-orders" && status === "posted" && !["penuh", "ditutup"].includes(String(doc.billStatus))
+        cfg.slug === "purchase-orders" && doc.onHold !== true && status === "posted" && !["penuh", "ditutup"].includes(String(doc.billStatus))
           && (["sebagian", "penuh"].includes(String(doc.receiveStatus)) || docLines.some((line) => line.itemType === "service")) && has(user, docPerms["vendor-bills"].create) &&
           <Link key="vendor-bill" href={`/purchasing/bills/new?poId=${encodeURIComponent(String(doc.id))}`}>Buat tagihan pemasok</Link>,
-        !creating && doc && !editing && status === "draft" && canCreate && <button className="button" onClick={startEdit}>Ubah</button>,
-        !creating && doc && !editing && (status === "draft") && canCreate && <button className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>,
-        !creating && doc && !editing && status !== "cancelled" && (status !== "draft" || ["purchase-orders", "purchase-requests"].includes(cfg.slug)) && canCancel && <button className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>,
+        !creating && doc && !editing && status === "draft" && canCreate && <button key="edit" className="button" onClick={startEdit}>Ubah</button>,
+        !creating && doc && !editing && (status === "draft") && canCreate && <button key="submit" className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>,
+        !creating && doc && !editing && status !== "cancelled" && (status !== "draft" || ["purchase-orders", "purchase-requests"].includes(cfg.slug)) && canCancel && <button key="cancel" className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="approve" className="button primary" onClick={() => setApprovalDecision("setujui")}>Setujui</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="return" className="button" onClick={() => setApprovalDecision("kembalikan")}>Kembalikan</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="reject" className="button" onClick={() => setApprovalDecision("tolak")}>Tolak</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status !== "cancelled" && canCreate && <button key="vendor-confirm" className="button" onClick={() => setVendorConfirmOpen(true)}>Konfirmasi pemasok</button>,
-        !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && (canCreate || canPost) && <button className="button" onClick={() => setReviseOpen(true)}>Revisi baris</button>,
-        !creating && doc && !editing && cfg.slug === "goods-receipts" && status === "posted" && canPost && docLines.some((l) => l.inspectionStatus === "menunggu") && <button className="button primary" onClick={() => setInspectOpen(true)}>Inspeksi</button>,
+        !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && (canCreate || canPost) && <button key="revise" className="button" onClick={() => setReviseOpen(true)}>Revisi baris</button>,
+        !creating && doc && !editing && cfg.slug === "goods-receipts" && status === "posted" && canPost && docLines.some((l) => l.inspectionStatus === "menunggu") && <button key="inspect" className="button primary" onClick={() => setInspectOpen(true)}>Inspeksi</button>,
+        isOrder && canPost && user.branchIds.includes(String(doc.branchId)) && ["approved", "posted"].includes(status) && <button key="order-hold" className="button" onClick={() => {
+          const operation = doc.onHold === true ? "release" : "hold";
+          setAction({ key: operation, label: operation === "hold" ? "Tahan pesanan" : "Lepas tahanan", needsReason: true,
+            path: cfg.apiBase + "/" + encodeURIComponent(String(doc.id)) + "/" + operation });
+        }}>{doc.onHold === true ? "Lepas tahanan" : "Tahan pesanan"}</button>,
         !creating && doc && !editing && extraActions.map((a) => <button key={a.key} className="button" onClick={() => setAction(a)}>{a.key === "copy" ? "Duplikat" : a.label}</button>)
       ].flat() : undefined}
-      primary={editing ? <button className="button primary" disabled={saving} onClick={() => void save()}>{saving ? "Menyimpan…" : "Simpan"}</button> : !creating && doc && !editing && (status === "draft" || status === "approved") && canPost && <button className="button primary" onClick={() => setAction({ key: "post", label: "Posting", idempotent: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/post` })}>Posting</button>}>
+      primary={editing ? <button className="button primary" disabled={saving || linkedOrderHeld} onClick={() => void save()}>{saving ? "Menyimpan…" : "Simpan"}</button> : !creating && doc && !editing && (status === "draft" || status === "approved") && canPost && !linkedOrderHeld && <button className="button primary" onClick={() => setAction({ key: "post", label: "Posting", idempotent: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/post` })}>Posting</button>}>
     <div className="document-content">
       {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
+      {linkedOrderHeld && <p className="notice" role="alert">Pesanan pembelian ditahan. Penerimaan dan penagihan menunggu pelepasan tahanan.</p>}
+      {doc?.onHold === true && <p className="notice" role="status">Pesanan ditahan. {String(doc.holdReason ?? "")}</p>}
+      {typeof doc?.fxVatWarning === "string" && <p className="notice" role="status">{doc.fxVatWarning}</p>}
       {notice && <p className="document-notice muted" role="status">{notice}</p>}
       <section className="document-section" aria-label="Rincian dokumen">
         {editing ? <>
-          <DocTabs fields={fields} values={header} onChange={(next) => setHeader({
-            ...next,
-            ...(next.branchId !== header.branchId ? { warehouseId: "", bankAccountId: "", fromBankAccountId: "", toBankAccountId: "", poId: "" } : {}),
-            ...(next.vendorId !== header.vendorId ? { poId: "" } : {}),
-            ...(next.bankAccountId !== header.bankAccountId ? { offsetAccountId: "" } : {}),
-            ...(next.fromBranchId !== header.fromBranchId ? { fromWarehouseId: "" } : {}),
-            ...(next.toBranchId !== header.toBranchId ? { toWarehouseId: "" } : {}),
-          })}
+          <DocTabs fields={fields} values={header}
+            lockedFields={isOrder ? [...(id || header.sourceRfqQuoteId ? ["branchId"] : []), ...(header.sourceRfqQuoteId ? ["vendorId", "purchaseRequestId"] : [])] : []}
+            onChange={(next) => {
+              if (next.paymentTermId !== header.paymentTermId && schedule.length && window.confirm("Gunakan jadwal dari termin yang baru?")) setSchedule([]);
+              setHeader({
+                ...next,
+                ...(next.branchId !== header.branchId ? { warehouseId: "", bankAccountId: "", fromBankAccountId: "", toBankAccountId: "", poId: "" } : {}),
+                ...(next.vendorId !== header.vendorId ? { poId: "", vendorAddressSnapshot: "", vendorContactSnapshot: "" } : {}),
+                ...(next.docDate !== header.docDate ? { poRate: "" } : {}),
+                ...(next.bankAccountId !== header.bankAccountId ? { offsetAccountId: "" } : {}),
+                ...(next.fromBranchId !== header.fromBranchId ? { fromWarehouseId: "" } : {}),
+                ...(next.toBranchId !== header.toBranchId ? { toWarehouseId: "" } : {}),
+              });
+            }}
             decimal={(value, set, label) => <DecimalInput value={value} onChange={set} label={label} />}>
+          {isOrder && <>
+            <DetailSection title="Penawaran pemasok" closed>
+              {header.sourceRfqQuoteId && <p className="muted">Pesanan memakai penawaran pemasok.</p>}
+              {quotePicker ? <OrderQuotePicker key={header.branchId} branchId={header.branchId} onImport={importQuote} />
+                : <button type="button" className="button" disabled={!header.branchId} onClick={() => setQuotePicker(true)}>Ambil baris penawaran</button>}
+            </DetailSection>
+            <DetailSection title="Alamat dan narahubung" closed>
+              <p className="muted">Isian kosong memakai alamat dan narahubung utama yang tersedia saat pesanan dibuat.</p>
+              <div className="form-fields">
+                {vendorDirectory?.id === header.vendorId && Boolean(vendorDirectory?.addresses?.length) && <label className="form-field">Alamat dari kontak pemasok
+                  <Select value={header.vendorAddressId || ""} onChange={(event) => setHeader({ ...header, vendorAddressId: event.target.value })}>
+                    <option value="">Ikuti isian atau alamat utama</option>
+                    {(vendorDirectory?.addresses ?? []).map((address) => <option key={address.id} value={address.id}>{address.label || address.address}</option>)}
+                  </Select>
+                </label>}
+                {vendorDirectory?.id === header.vendorId && Boolean(vendorDirectory?.contacts?.length) && <label className="form-field">Narahubung dari kontak pemasok
+                  <Select value={header.vendorContactId || ""} onChange={(event) => setHeader({ ...header, vendorContactId: event.target.value })}>
+                    <option value="">Ikuti isian atau narahubung utama</option>
+                    {(vendorDirectory?.contacts ?? []).map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}
+                  </Select>
+                </label>}
+                {orderAddresses.map(([name, label]) => <label key={name} className="form-field">{label}
+                <textarea rows={2} disabled={(name === "vendorAddressSnapshot" && !!header.vendorAddressId) || (name === "vendorContactSnapshot" && !!header.vendorContactId)} value={header[name] || ""} onChange={(event) => setHeader({ ...header, [name]: event.target.value })} />
+              </label>)}</div>
+            </DetailSection>
+            <DetailSection title="Jadwal bayar" closed><OrderSchedule lines={schedule} onChange={setSchedule} /></DetailSection>
+            <DetailSection title="Mata uang, diskon, dan pembulatan">
+              <div className="form-fields">
+                <label className="form-field">Mata uang
+                  {currencies.length ? <Select value={poCurrency} onChange={(event) => setHeader({ ...header, currency: event.target.value || "IDR", poRate: "" })}>
+                    {!currencies.some((entry) => entry.code === "IDR") && <option value="IDR">IDR · Rupiah</option>}
+                    {poCurrency !== "IDR" && !currencies.some((entry) => entry.code === poCurrency) && <option value={poCurrency}>{poCurrency}</option>}
+                    {currencies.map((entry) => <option key={entry.code} value={entry.code}>{entry.code} · {entry.name}</option>)}
+                  </Select> : <input maxLength={3} value={header.currency ?? "IDR"} onChange={(event) => setHeader({ ...header, currency: event.target.value.toUpperCase(), poRate: "" })} />}
+                </label>
+                {poCurrency !== "IDR" && <label className="form-field">Kurs ke rupiah
+                  <input inputMode="decimal" value={header.poRate || ""} onChange={(event) => setHeader({ ...header, poRate: event.target.value })} />
+                  <span className="form-note">{rate ? "Kurs " + formatDecimal(rate.rate) + " berlaku " + showDate(rate.rateDate) + "."
+                    : rateProblem || currencyProblem || "Kosongkan agar sistem mencari kurs sesuai tanggal dokumen."}</span>
+                </label>}
+                {([["poDiscountPercent", "Diskon dokumen (%)"], ["poDiscountAmount", "Diskon dokumen (nominal)"], ["poRounding", "Penyesuaian pembulatan"]] as const).map(([name, label]) =>
+                  <label key={name} className="form-field">{label}
+                    <input inputMode="decimal" value={header[name] || ""} onChange={(event) => setHeader({ ...header, [name]: event.target.value })} />
+                  </label>)}
+              </div>
+            </DetailSection>
+          </>}
+          {isOrder && <form className="inline-actions" onSubmit={(event) => { event.preventDefault(); void addBarcode(); }}>
+            <input aria-label="Barcode barang" placeholder="Pindai barcode" value={barcode} disabled={scanning} onChange={(event) => setBarcode(event.target.value)} />
+            <button type="submit" className="button" disabled={!barcode.trim() || scanning}>{scanning ? "Mencari…" : "Tambah dari barcode"}</button>
+          </form>}
           {showLines && <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="data-table">
               <thead><tr>{lineActions.header}<th>#</th>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead>
@@ -581,12 +779,19 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                 const tax = opts.taxCodes.find((t) => t.value === row.taxCodeId);
                 return { ...line, taxRate: effectiveTaxRate(tax?.rates, header.docDate ?? today()), taxInclusive: tax?.priceInclusive };
               }));
-              const terbilang = formatTerbilangIdr(totals.total);
+              const hasOrderDiscount = !isZeroDecimalString(parseIdrQty(header.poDiscountPercent || "0", 4) ?? "0")
+                || !isZeroDecimalString(parseIdrAmount(header.poDiscountAmount || "0") ?? "0");
+              const rounding = parseSignedIdrAmount(header.poRounding || "0") ?? "0";
+              const payableCharges = sumDecimals(charges.filter((charge) => charge.addsToPayable === "true").map((charge) => charge.amount || "0"));
+              const total = addDecimal(addDecimal(totals.total, rounding), payableCharges);
+              const terbilang = poCurrency === "IDR" && !hasOrderDiscount ? formatTerbilangIdr(total) : "";
               return <div className="inline-actions line-summary" style={{ flexWrap: "wrap", marginTop: 4 }}>
                 <span>Subtotal <strong>{formatDecimal(totals.subtotal)}</strong></span>
                 {!isZeroDecimalString(totals.discount) && <span>Diskon <strong>{formatDecimal(totals.discount)}</strong></span>}
-                <span>Pajak (est.) <strong>{formatDecimal(totals.tax)}</strong></span>
-                <span>Total akhir (est.) <strong>{formatDecimal(totals.total)}</strong></span>
+                {hasOrderDiscount ? <span className="muted">Pajak dan total setelah diskon dokumen dihitung saat disimpan.</span> : <>
+                  <span>Pajak (est.) <strong>{formatDecimal(totals.tax)}</strong></span>
+                  <span>Total akhir (est.) <strong>{poCurrency} {formatDecimal(total)}</strong></span>
+                </>}
                 {terbilang && <span className="muted" style={{ flexBasis: "100%" }}>Terbilang: {terbilang}</span>}
               </div>;
             })()}
@@ -634,6 +839,14 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             {doc.discountTotal !== undefined && !isZeroDecimalString(String(doc.discountTotal)) && <div><dt>Diskon</dt><dd className="numeric">{formatDecimal(String(doc.discountTotal))}</dd></div>}
             {doc.taxTotal !== undefined && <div><dt>Pajak</dt><dd className="numeric">{formatDecimal(String(doc.taxTotal))}</dd></div>}
             {doc.chargesTotal !== undefined && !isZeroDecimalString(String(doc.chargesTotal)) && <div><dt>Biaya tambahan</dt><dd className="numeric">{formatDecimal(String(doc.chargesTotal))}</dd></div>}
+            {isOrder && <>
+              {Boolean(doc.sourceRfqQuoteId) && <div><dt>Sumber baris</dt><dd>Penawaran pemasok</dd></div>}
+              {Boolean(doc.currency) && <div><dt>Mata uang</dt><dd>{String(doc.currency)}</dd></div>}
+              {Boolean(doc.currency && doc.currency !== "IDR") && <div><dt>Kurs ke rupiah</dt><dd>{formatDecimal(String(doc.exchangeRate ?? ""))}</dd></div>}
+              {Boolean(doc.headerDiscountAmount && !isZeroDecimalString(String(doc.headerDiscountAmount))) && <div><dt>Diskon dokumen</dt><dd>{formatDecimal(String(doc.headerDiscountAmount))}</dd></div>}
+              {Boolean(doc.roundingAdjustment && !isZeroDecimalString(String(doc.roundingAdjustment))) && <div><dt>Penyesuaian pembulatan</dt><dd>{formatDecimal(String(doc.roundingAdjustment))}</dd></div>}
+              {Boolean(doc.releaseReason) && doc.onHold !== true && <div><dt>Alasan lepas tahanan</dt><dd>{String(doc.releaseReason)}</dd></div>}
+            </>}
             {doc.grandTotal !== undefined && <div><dt>Total</dt><dd className="numeric">{formatDecimal(String(doc.grandTotal))}</dd></div>}
             {doc.withholdingAmount !== undefined && <div><dt>Potongan PPh</dt><dd className="numeric">{formatDecimal(String(doc.withholdingAmount))}</dd></div>}
             {doc.amountPayable !== undefined && <div><dt>Total yang harus dibayar</dt><dd className="numeric">{formatDecimal(String(doc.amountPayable))}</dd></div>}
@@ -647,11 +860,23 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             {Boolean(doc.vendorConfirmationDate) && <div><dt>Tgl. konfirmasi pemasok</dt><dd>{showDate(String(doc.vendorConfirmationDate))}</dd></div>}
             {Boolean(doc.termsText || doc.termsSnapshot || doc.termsContent) && <div className="wide"><dt>Syarat &amp; ketentuan</dt><dd style={{ whiteSpace: "pre-wrap" }}>{String(doc.termsText ?? doc.termsSnapshot ?? doc.termsContent)}</dd></div>}
           </dl></DetailSection>
+          {isOrder && orderAddresses.some(([name]) => doc[name]) && <DetailSection title="Alamat dan narahubung">
+            <dl className="detail-grid">{orderAddresses.filter(([name]) => doc[name]).map(([name, label]) =>
+              <div key={name}><dt>{label}</dt><dd style={{ whiteSpace: "pre-wrap" }}>{String(doc[name])}</dd></div>)}</dl>
+          </DetailSection>}
+          {isOrder && Array.isArray(doc.paymentSchedule) && doc.paymentSchedule.length > 0 && <DetailSection title="Jadwal bayar">
+            <DataTable title="Jadwal bayar" rows={doc.paymentSchedule as (Row & { id: string })[]} columns={[
+              { key: "dueDate", label: "Jatuh tempo", render: (line) => showDate(String(line.dueDate)) },
+              { key: "portionPercent", label: "Porsi (%)", numeric: true, render: (line) => formatDecimal(String(line.portionPercent)) },
+              { key: "amount", label: "Nilai", numeric: true, render: (line) => formatDecimal(String(line.amount)) },
+              { key: "description", label: "Keterangan", render: (line) => String(line.description || "—") },
+            ]} />
+          </DetailSection>}
           {showLines && docLines.length > 0 && <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="data-table">
               <thead><tr>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}
                 {cfg.slug === "goods-receipts" && <th>Inspeksi</th>}
-                {cfg.slug === "purchase-orders" && <><th>Diterima</th><th>Ditagih</th><th>Diretur</th></>}
+                {cfg.slug === "purchase-orders" && <><th>Diterima</th><th>Ditagih</th><th>Diretur</th><th>Alokasi diskon dokumen</th></>}
                 {(cfg.slug === "purchase-orders" || cfg.slug === "vendor-bills") && <><th>DPP</th><th>Pajak</th></>}
                 {cfg.slug === "purchase-orders" && <th>Total</th>}
               </tr></thead>
@@ -663,6 +888,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                     <td className="numeric">{l.qtyReceived !== undefined ? formatDecimal(String(l.qtyReceived)) : "—"}</td>
                     <td className="numeric">{l.qtyBilled !== undefined ? formatDecimal(String(l.qtyBilled)) : "—"}</td>
                     <td className="numeric">{l.qtyReturned !== undefined ? formatDecimal(String(l.qtyReturned)) : "—"}</td>
+                    <td className="numeric">{l.allocatedHeaderDiscount !== undefined ? formatDecimal(String(l.allocatedHeaderDiscount)) : "—"}</td>
                   </>}
                   {(cfg.slug === "purchase-orders" || cfg.slug === "vendor-bills") && <>
                     <td className="numeric">{l.taxBase !== undefined ? formatDecimal(String(l.taxBase)) : "—"}</td>

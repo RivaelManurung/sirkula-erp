@@ -152,6 +152,8 @@ export function ItemPage({ id }: { id: string }) {
       status={isNew || dirty ? <span className="badge warn">Belum disimpan</span>
         : <span className="badge">{item?.active ? "Aktif" : "Nonaktif"}</span>}
       identity={!isNew && item ? { entity: "item", id } : undefined}
+      formTabs={{ labels: tabs.map(({ label }) => label), active: tab === "related" ? "Terkait" : tabs.find((entry) => entry.key === tab)?.label ?? "Rincian",
+        onChange: (label) => setTab(label === "Terkait" ? "related" : tabs.find((entry) => entry.label === label)?.key ?? "rincian") }}
       editing={isNew} createHref={canEdit ? "/inventory/items/new" : undefined} {...neighbors}
       reload={() => {
         if (dirty && !window.confirm("Buang perubahan yang belum disimpan?")) return;
@@ -160,9 +162,6 @@ export function ItemPage({ id }: { id: string }) {
       reports={item && has(user, "inventory:view") ? <><Link href={`/inventory/stock-card?itemId=${encodeURIComponent(id)}`}>Kartu stok</Link>
         <Link href={`/inventory/stock?itemId=${encodeURIComponent(id)}`}>Saldo stok</Link></> : undefined}
       primary={canEdit && <button type="submit" form="item-form" className="button primary" disabled={busy}>{busy ? "Memproses…" : "Simpan"}</button>}>
-    <div className="tabs" role="tablist">
-      {tabs.map((entry) => <button key={entry.key} type="button" role="tab" aria-selected={tab === entry.key} onClick={() => setTab(entry.key)}>{entry.label}</button>)}
-    </div>
     {error && <p className="form-message" role="alert">{error}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
 

@@ -560,11 +560,16 @@ func computeBillMatchTx(ctx context.Context, tx pgx.Tx, vendorID, branchID, poID
 			poQty, _ := decimal.NewFromString(pl.Qty)
 			poOrderedBase := poQty.Mul(poFactor)
 			poLineNet, _ := decimal.NewFromString(pl.LineNet)
+			poAllocDisc, _ := decimal.NewFromString(pl.AllocatedHeaderDiscount)
+			poEffLineNet := poLineNet.Sub(poAllocDisc)
+			if poEffLineNet.IsNegative() {
+				poEffLineNet = decimal.Zero
+			}
 
-			// Normalize both PO and bill net unit prices (excl. tax, after discount) to base UOM.
+			// Normalize both PO and bill net unit prices (excl. tax, after line + header discount) to base UOM.
 			var poBaseNet decimal.Decimal
-			if pl.PriceInclusive && poOrderedBase.IsPositive() && poLineNet.IsPositive() {
-				poBaseNet = poLineNet.DivRound(poOrderedBase, 6)
+			if (pl.PriceInclusive || poAllocDisc.IsPositive()) && poOrderedBase.IsPositive() && poEffLineNet.IsPositive() {
+				poBaseNet = poEffLineNet.DivRound(poOrderedBase, 6)
 			} else {
 				poDiscFactor := decimal.NewFromInt(100).Sub(poDiscPct).Div(decimal.NewFromInt(100))
 				poBaseNet = poPrice.Mul(poDiscFactor).DivRound(poFactor, 6)
@@ -931,6 +936,9 @@ func (s *Service) CreateVendorBill(ctx context.Context, actor *auth.Actor, in Bi
 		return nil, shared.Internal("Gagal membaca pemasok.", err)
 	}
 	if strings.TrimSpace(in.POID) != "" {
+		if err := ensurePONotOnHoldTx(ctx, tx, in.POID, "ditagih"); err != nil {
+			return nil, err
+		}
 		var poBranch, poVendor, poStatus string
 		err := tx.QueryRow(ctx, `SELECT branch_id, vendor_id, status FROM purchase_order WHERE id = $1`, in.POID).Scan(&poBranch, &poVendor, &poStatus)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1268,6 +1276,11 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 	}
 	if b.Status != "draft" && b.Status != "approved" {
 		return nil, shared.Conflict("Tagihan tidak dapat diposting pada status saat ini.")
+	}
+	if deref(b.POID) != "" {
+		if err := ensurePONotOnHoldTx(ctx, tx, deref(b.POID), "ditagih"); err != nil {
+			return nil, err
+		}
 	}
 	if err := requireApprovalTx(ctx, tx, "vendor_bill", b.BranchID, b.Status, mustDec(b.GrandTotal)); err != nil {
 		return nil, err

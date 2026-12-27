@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowDownUp, CircleAlert, Lock, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -29,6 +30,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
   const [showOpen, setShowOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<Rec | null>(null);
   const [closeTarget, setCloseTarget] = useState<Rec | null>(null);
+  const [hasDraftConflict, setHasDraftConflict] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
@@ -89,7 +91,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
                 </button>
               )}
               {canPost && (
-                <button type="button" className="button primary" onClick={() => setCloseTarget(r)}>
+                <button type="button" className="button primary" onClick={() => { setHasDraftConflict(false); setCloseTarget(r); }}>
                   <Lock size={13} /> Tutup sesi
                 </button>
               )}
@@ -160,16 +162,25 @@ export function PosSessionsScreen({ path }: { path: string }) {
           { name: "notes", label: "Catatan penutupan", kind: "textarea", value: "" },
         ]}
         onClose={() => setCloseTarget(null)}
+        renderErrorDetails={() => hasDraftConflict && <p>
+          <Link className="button" href={`/pos/terminal?draftSessionId=${encodeURIComponent(closeTarget.id)}#history`}>Lihat draf sesi ini</Link>
+        </p>}
         onSave={async (v) => {
-          await api(`/pos/sessions/${encodeURIComponent(closeTarget.id)}/close`, {
-            method: "POST",
-            headers: { "Idempotency-Key": makeF5IdempotencyKey("pos-close") },
-            body: JSON.stringify({
-              version: Number(closeTarget.version ?? 1),
-              countedCash: v.countedCash,
-              notes: v.notes,
-            }),
-          });
+          setHasDraftConflict(false);
+          try {
+            await api(`/pos/sessions/${encodeURIComponent(closeTarget.id)}/close`, {
+              method: "POST",
+              headers: { "Idempotency-Key": makeF5IdempotencyKey("pos-close") },
+              body: JSON.stringify({
+                version: Number(closeTarget.version ?? 1),
+                countedCash: v.countedCash,
+                notes: v.notes,
+              }),
+            });
+          } catch (failure) {
+            setHasDraftConflict(failure instanceof ApiError && failure.status === 409 && /\b(?:draft|draf)\b/i.test(failure.message));
+            throw failure;
+          }
           setCloseTarget(null);
           setNotice("Sesi kasir ditutup. Selisih (bila ada) telah diposting ke jurnal.");
           setRevision((x) => x + 1);

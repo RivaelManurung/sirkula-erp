@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, Printer, RotateCcw, Search, ShieldAlert, ShoppingCart, Trash2, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -44,9 +46,15 @@ type PaymentLine = {
   reference: string;
 };
 
+function isReturn(sale: Rec) {
+  return sale.isReturn === true || (sale.isReturn == null && sale.kind === "return");
+}
+
 export function PosTerminalScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
   const user = useSession();
+  const params = useSearchParams();
+  const draftSessionId = params.get("draftSessionId") ?? "";
   const [sessions, setSessions] = useState<Rec[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [customerId, setCustomerId] = useState("");
@@ -89,10 +97,18 @@ export function PosTerminalScreen({ path }: { path: string }) {
   }, [revision]);
 
   useEffect(() => {
-    api<{ data: Rec[] }>("/pos/sales")
-      .then((r) => { setSales(r.data ?? []); })
-      .catch((e: unknown) => { setSales([]); setProblem(e instanceof ApiError ? e.message : "Gagal memuat riwayat struk POS."); });
-  }, [revision]);
+    const controller = new AbortController();
+    setSales(undefined);
+    const filter = draftSessionId ? "?" + new URLSearchParams({ sessionId: draftSessionId, status: "draft" }) : "";
+    api<{ data: Rec[] }>("/pos/sales" + filter, { signal: controller.signal })
+      .then((r) => { if (!controller.signal.aborted) setSales(r.data ?? []); })
+      .catch((e: unknown) => {
+        if (controller.signal.aborted) return;
+        setSales([]);
+        setProblem(e instanceof ApiError ? e.message : "Gagal memuat riwayat struk POS.");
+      });
+    return () => controller.abort();
+  }, [revision, draftSessionId]);
 
   const subtotals = useMemo(() => cart.map((line) => computePosLineSubtotal({
     qty: parseIdrQty(line.qty, 6) ?? "",
@@ -398,9 +414,10 @@ export function PosTerminalScreen({ path }: { path: string }) {
       </section>
     </fieldset>
 
-    <section style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
+    <section id="history" style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
       <div className="page-section">
-        <h2>Riwayat Transaksi Kasir</h2>
+        <h2>{draftSessionId ? "Draf sesi kasir" : "Riwayat Transaksi Kasir"}</h2>
+        {draftSessionId && <Link href="/pos/terminal#history" className="button">Semua transaksi</Link>}
         <label className="inline-actions">Lebar struk
           <Select value={receiptWidth} onChange={(event) => setReceiptWidth(event.target.value)}>
             <option value="80mm">80 mm</option><option value="58mm">58 mm</option>
@@ -408,11 +425,11 @@ export function PosTerminalScreen({ path }: { path: string }) {
         </label>
       </div>
       {!sales ? <EmptyState icon={CircleAlert} title="Memuat riwayat…" />
-        : sales.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada transaksi POS" />
+        : sales.length === 0 ? <EmptyState icon={ShieldAlert} title={draftSessionId ? "Belum ada draf pada sesi ini" : "Belum ada transaksi POS"} />
           : <DataTable rows={sales} title="Riwayat struk POS" columns={[
             { key: "number", label: "No. struk", render: (r) => String(r.number ?? "Draft") },
             { key: "docDate", label: "Tanggal", render: (r) => showDate(String(r.docDate ?? r.createdAt ?? "")) },
-            { key: "kind", label: "Jenis", render: (r) => r.kind === "return" ? "Retur" : "Penjualan" },
+            { key: "isReturn", label: "Jenis", render: (r) => isReturn(r) ? "Retur" : "Penjualan" },
             { key: "grandTotal", label: "Total", numeric: true, render: (r) => formatDecimal(String(r.grandTotal ?? "0")) },
             { key: "status", label: "Status", render: (r) => {
               const st = posSaleStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
@@ -425,12 +442,12 @@ export function PosTerminalScreen({ path }: { path: string }) {
                 </a>}
                 {canPost && r.status === "draft" && r.sessionId === activeSession?.id &&
                   <button type="button" className="button" disabled={busy} onClick={() => setDraftTarget(r)}>Posting draf</button>}
-                {canCreate && r.status === "posted" && r.kind !== "return" && (
+                {canCreate && r.status === "posted" && !isReturn(r) && (
                   <button type="button" className="button" onClick={() => void openReturn(r)}>
                     <RotateCcw size={13} /> Retur
                   </button>
                 )}
-                {canVoid && r.status === "posted" && r.kind !== "return" && (
+                {canVoid && r.status === "posted" && !isReturn(r) && (
                   <button type="button" className="button" onClick={() => setVoidTarget(r)}>
                     <XCircle size={13} /> Void
                   </button>

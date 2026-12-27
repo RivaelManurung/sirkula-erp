@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { showDate } from "@/lib/business-date";
+import { auditActionLabel } from "@/lib/audit-actions";
 import { api, apiAll, has } from "@/lib/api";
 import { documentHref, documentWritePermissions } from "@/lib/document-links";
 import type { DetailIdentity } from "./detail-layout";
@@ -47,7 +49,7 @@ export function RelatedDocuments({ identity }: { identity: DetailIdentity }) {
             ? `/inventory/stock-card?itemId=${encodeURIComponent(identity.id)}` : identity.entity === "item" && group.entity === "stock_balance"
               ? `/inventory/stock?itemId=${encodeURIComponent(identity.id)}` : undefined);
           const label = item.number || group.label;
-          return <li key={item.id}>{href ? <Link href={href}>{label}</Link> : label}{item.date && <span className="muted"> · {item.date}</span>}</li>;
+          return <li key={item.id}>{href ? <Link href={href}>{label}</Link> : label}{item.date && <span className="muted"> · {showDate(item.date)}</span>}</li>;
         })}</ul>
       </details>)}
   </section>;
@@ -57,10 +59,6 @@ const fieldLabels: Record<string, string> = {
   name: "Nama", code: "Kode", sku: "SKU", status: "Status", active: "Aktif", email: "Email", phone: "Telepon",
   docdate: "Tanggal dokumen", duedate: "Jatuh tempo", grandtotal: "Total", qty: "Qty", notes: "Catatan",
   number: "Nomor", docnumber: "Nomor dokumen", description: "Keterangan", unitprice: "Harga satuan",
-};
-const actionLabels: Record<string, string> = {
-  create: "Dibuat", insert: "Dibuat", update: "Diubah", post: "Diposting", submit: "Diajukan",
-  approve: "Disetujui", reject: "Ditolak", cancel: "Dibatalkan", delete: "Dihapus", deactivate: "Dinonaktifkan",
 };
 function safeChanges(changes: History["changes"]) {
   return (changes ?? []).flatMap(({ field, from, to }) => {
@@ -82,7 +80,7 @@ export function DocumentHistory({ entity, id }: { entity: string; id: string }) 
     {!result ? <p className="muted">Memuat riwayat…</p> : result.error ? <p role="alert">{result.error}</p>
       : !result.data?.length ? <p className="muted">Belum ada riwayat.</p>
       : <ul>{result.data.map((entry) => <li key={entry.id}>
-        <strong>{actionLabels[entry.action] ?? actionLabels[entry.action.replace(/^.*_/, "")] ?? entry.action}</strong>
+        <strong>{auditActionLabel(entry.action)}</strong>
         <span className="muted"> · {entry.actorName || entry.actorEmail || "Sistem"} · {displayTime(entry.at)}</span>
         {entry.reason && <p>{entry.reason}</p>}
         {safeChanges(entry.changes).map((change) => <p key={change.field}>{change.label} · {change.from} → {change.to}</p>)}
@@ -138,6 +136,8 @@ export function DocumentContext({ identity }: { identity: DetailIdentity }) {
   const [action, setAction] = useState<"tag" | "assign" | Attachment>();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [attachment, setAttachment] = useState<File>();
   const changed = () => setRevision((value) => value + 1);
   const query = new URLSearchParams({ entity, entityId: id });
   const admin = has(user, "admin_settings:view");
@@ -158,7 +158,7 @@ export function DocumentContext({ identity }: { identity: DetailIdentity }) {
     {problem && <p className="form-message" role="alert">{problem}</p>}
     <section>
       <h3>Penugasan</h3>
-      {assignments?.data?.map((item) => <p key={item.id}>{(item.assigneeName !== item.assigneeId && item.assigneeName) || "Petugas"}{item.dueDate && ` · ${item.dueDate}`}</p>)}
+      {assignments?.data?.map((item) => <p key={item.id}>{(item.assigneeName !== item.assigneeId && item.assigneeName) || "Petugas"}{item.dueDate && ` · ${showDate(item.dueDate)}`}</p>)}
       {assignments?.error && <p role="alert">{assignments.error}</p>}
       {assignments?.data?.length === 0 && <p className="muted">{admin ? "Belum ada penugasan." : "Tidak ada tugas untuk Anda."}</p>}
       {admin && branchId && assignments?.data && <button className="button" type="button" onClick={() => setAction("assign")}>Tugaskan</button>}
@@ -173,15 +173,22 @@ export function DocumentContext({ identity }: { identity: DetailIdentity }) {
       {files?.data?.length === 0 && <p className="muted">Belum ada lampiran.</p>}
       {write && <form className="attachment-upload" onSubmit={(event) => {
         event.preventDefault();
-        const form = event.currentTarget;
-        const body = new FormData(form);
+        if (!attachment || busy) return;
+        const body = new FormData();
+        body.set("file", attachment);
         body.set("entity", entity);
         body.set("entityId", id);
         if (branchId) body.set("branchId", branchId);
-        void run(async () => { await api("/attachments", { method: "POST", body }); form.reset(); });
+        void run(async () => { await api("/attachments", { method: "POST", body }); setAttachment(undefined); });
       }}>
-        <input type="file" name="file" aria-label="Berkas lampiran" required />
-        <button type="submit" className="button" disabled={busy}>Unggah</button>
+        <input ref={fileInput} type="file" hidden onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          if (file) setAttachment(file);
+          event.currentTarget.value = "";
+        }} />
+        <button type="button" className="button" disabled={busy} onClick={() => fileInput.current?.click()}>Pilih berkas</button>
+        {attachment && <><p role="status">{attachment.name}</p>
+          <button type="submit" className="button" disabled={busy}>{busy ? "Mengunggah…" : "Unggah lampiran"}</button></>}
       </form>}
     </section>
     <section>

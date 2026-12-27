@@ -478,40 +478,42 @@ func (s *Service) CancelPurchaseRequest(ctx context.Context, actor *auth.Actor, 
 // --- Purchase Order (PUR-02, PUR-14, PUR-17, ADM-26, TAX-02) ---
 
 type POLine struct {
-	ID               string  `json:"id"`
-	POID             string  `json:"-"`
-	LineNo           int     `json:"lineNo"`
-	ItemID           string  `json:"itemId"`
-	ItemSku          string  `json:"itemSku,omitempty"`
-	ItemName         string  `json:"itemName,omitempty"`
-	ItemType         string  `json:"itemType,omitempty"`
-	Description      *string `json:"description"`
-	UOMID            string  `json:"uomId"`
-	UOMName          string  `json:"uomName,omitempty"`
-	ConversionFactor string  `json:"conversionFactor"`
-	Qty              string  `json:"qty"`
-	QtyReceived      string  `json:"qtyReceived"`
-	QtyBilled        string  `json:"qtyBilled"`
-	QtyReturned      string  `json:"qtyReturned"`
-	UnitPrice        string  `json:"unitPrice"`
-	DiscountPercent  string  `json:"discountPercent"`
-	TaxCodeID        *string `json:"taxCodeId"`
-	TaxRateID        *string `json:"taxRateId"`
-	TaxTreatment     *string `json:"taxTreatment"`
-	PriceInclusive   bool    `json:"priceInclusive"`
-	TaxRatePercent   string  `json:"taxRatePercent"`
-	DPPNumerator     int     `json:"dppNumerator"`
-	DPPDenominator   int     `json:"dppDenominator"`
-	TaxBase          string  `json:"taxBase"`
-	TaxAmount        string  `json:"taxAmount"`
-	LineSubtotal     string  `json:"lineSubtotal"`
-	LineDiscount     string  `json:"lineDiscount"`
-	LineNet          string  `json:"lineNet"`
-	LineTotal        string  `json:"lineTotal"`
-	SourceLineID     *string `json:"sourceLineId"`
-	WarehouseID      *string `json:"warehouseId"`
-	NeededDate       *string `json:"neededDate"`
-	Notes            *string `json:"notes"`
+	ID                      string  `json:"id"`
+	POID                    string  `json:"-"`
+	LineNo                  int     `json:"lineNo"`
+	ItemID                  string  `json:"itemId"`
+	ItemSku                 string  `json:"itemSku,omitempty"`
+	ItemName                string  `json:"itemName,omitempty"`
+	ItemType                string  `json:"itemType,omitempty"`
+	Description             *string `json:"description"`
+	UOMID                   string  `json:"uomId"`
+	UOMName                 string  `json:"uomName,omitempty"`
+	ConversionFactor        string  `json:"conversionFactor"`
+	Qty                     string  `json:"qty"`
+	QtyReceived             string  `json:"qtyReceived"`
+	QtyBilled               string  `json:"qtyBilled"`
+	QtyReturned             string  `json:"qtyReturned"`
+	UnitPrice               string  `json:"unitPrice"`
+	DiscountPercent         string  `json:"discountPercent"`
+	TaxCodeID               *string `json:"taxCodeId"`
+	TaxRateID               *string `json:"taxRateId"`
+	TaxTreatment            *string `json:"taxTreatment"`
+	PriceInclusive          bool    `json:"priceInclusive"`
+	TaxRatePercent          string  `json:"taxRatePercent"`
+	DPPNumerator            int     `json:"dppNumerator"`
+	DPPDenominator          int     `json:"dppDenominator"`
+	TaxBase                 string  `json:"taxBase"`
+	TaxAmount               string  `json:"taxAmount"`
+	LineSubtotal            string  `json:"lineSubtotal"`
+	LineDiscount            string  `json:"lineDiscount"`
+	AllocatedHeaderDiscount string  `json:"allocatedHeaderDiscount"`
+	LineNet                 string  `json:"lineNet"`
+	LineTotal               string  `json:"lineTotal"`
+	SourceLineID            *string `json:"sourceLineId"`
+	SourceQuoteLineID       *string `json:"sourceQuoteLineId"`
+	WarehouseID             *string `json:"warehouseId"`
+	NeededDate              *string `json:"neededDate"`
+	Notes                   *string `json:"notes"`
 }
 
 type POCharge struct {
@@ -525,67 +527,89 @@ type POCharge struct {
 }
 
 type PurchaseOrder struct {
-	ID                     string        `json:"id"`
-	Number                 *string       `json:"number"`
-	BranchID               string        `json:"branchId"`
-	DocDate                string        `json:"docDate"`
-	PostingDate            string        `json:"postingDate"`
-	NeededDate             *string       `json:"neededDate"`
-	VendorConfirmationNo   *string       `json:"vendorConfirmationNo"`
-	VendorConfirmationDate *string       `json:"vendorConfirmationDate"`
-	VendorID               string        `json:"vendorId"`
-	VendorName             string        `json:"vendorName,omitempty"`
-	PaymentTermID          *string       `json:"paymentTermId"`
-	WarehouseID            string        `json:"warehouseId"`
-	WarehouseName          string        `json:"warehouseName,omitempty"`
-	PurchaseRequestID      *string       `json:"purchaseRequestId"`
-	Status                 string        `json:"status"`
-	Version                int           `json:"version"`
-	Currency               string        `json:"currency"`
-	ExchangeRate           string        `json:"exchangeRate"`
-	Subtotal               string        `json:"subtotal"`
-	DiscountTotal          string        `json:"discountTotal"`
-	TaxTotal               string        `json:"taxTotal"`
-	ChargesTotal           string        `json:"chargesTotal"`
-	GrandTotal             string        `json:"grandTotal"`
-	ShortClosed            bool          `json:"shortClosed"`
-	ShortCloseReason       *string       `json:"shortCloseReason"`
-	TermsTemplateID        *string       `json:"termsTemplateId"`
-	TermsText              *string       `json:"termsText"`
-	Notes                  *string       `json:"notes"`
-	CancelReason           *string       `json:"cancelReason"`
-	PeriodID               *string       `json:"periodId"`
-	AmendedFromID          *string       `json:"amendedFromId"`
-	PrintCount             int           `json:"printCount"`
-	CreatedBy              string        `json:"createdBy"`
-	ApprovedBy             *string       `json:"approvedBy"`
-	ApprovedAt             *string       `json:"approvedAt"`
-	PostedBy               *string       `json:"postedBy"`
-	PostedAt               *string       `json:"postedAt"`
-	CancelledBy            *string       `json:"cancelledBy"`
-	CancelledAt            *string       `json:"cancelledAt"`
-	CreatedAt              string        `json:"createdAt"`
-	UpdatedAt              string        `json:"updatedAt"`
-	ReceiveStatus          string        `json:"receiveStatus,omitempty"`
-	BillStatus             string        `json:"billStatus,omitempty"`
-	Lines                  []POLine      `json:"lines,omitempty"`
-	Charges                []POCharge    `json:"charges,omitempty"`
-	Approval               *approvalInfo `json:"approval,omitempty"`
+	ID                      string                  `json:"id"`
+	Number                  *string                 `json:"number"`
+	BranchID                string                  `json:"branchId"`
+	DocDate                 string                  `json:"docDate"`
+	PostingDate             string                  `json:"postingDate"`
+	NeededDate              *string                 `json:"neededDate"`
+	VendorConfirmationNo    *string                 `json:"vendorConfirmationNo"`
+	VendorConfirmationDate  *string                 `json:"vendorConfirmationDate"`
+	VendorID                string                  `json:"vendorId"`
+	VendorName              string                  `json:"vendorName,omitempty"`
+	PaymentTermID           *string                 `json:"paymentTermId"`
+	WarehouseID             string                  `json:"warehouseId"`
+	WarehouseName           string                  `json:"warehouseName,omitempty"`
+	PurchaseRequestID       *string                 `json:"purchaseRequestId"`
+	SourceRFQQuoteID        *string                 `json:"sourceRfqQuoteId"`
+	Status                  string                  `json:"status"`
+	Version                 int                     `json:"version"`
+	Currency                string                  `json:"currency"`
+	ExchangeRate            string                  `json:"exchangeRate"`
+	FXVATWarning            *string                 `json:"fxVatWarning,omitempty"`
+	Subtotal                string                  `json:"subtotal"`
+	DiscountTotal           string                  `json:"discountTotal"`
+	HeaderDiscountPercent   string                  `json:"headerDiscountPercent"`
+	HeaderDiscountAmount    string                  `json:"headerDiscountAmount"`
+	RoundingAdjustment      string                  `json:"roundingAdjustment"`
+	TaxTotal                string                  `json:"taxTotal"`
+	ChargesTotal            string                  `json:"chargesTotal"`
+	GrandTotal              string                  `json:"grandTotal"`
+	ShortClosed             bool                    `json:"shortClosed"`
+	ShortCloseReason        *string                 `json:"shortCloseReason"`
+	OnHold                  bool                    `json:"onHold"`
+	HoldReason              *string                 `json:"holdReason"`
+	HeldBy                  *string                 `json:"heldBy"`
+	HeldAt                  *string                 `json:"heldAt"`
+	ReleasedBy              *string                 `json:"releasedBy"`
+	ReleasedAt              *string                 `json:"releasedAt"`
+	ReleaseReason           *string                 `json:"releaseReason"`
+	VendorAddressID         *string                 `json:"vendorAddressId"`
+	VendorAddressSnapshot   *string                 `json:"vendorAddressSnapshot"`
+	VendorContactID         *string                 `json:"vendorContactId"`
+	VendorContactSnapshot   *string                 `json:"vendorContactSnapshot"`
+	ShippingAddressID       *string                 `json:"shippingAddressId"`
+	ShippingAddressSnapshot *string                 `json:"shippingAddressSnapshot"`
+	BillingAddressID        *string                 `json:"billingAddressId"`
+	BillingAddressSnapshot  *string                 `json:"billingAddressSnapshot"`
+	TermsTemplateID         *string                 `json:"termsTemplateId"`
+	TermsText               *string                 `json:"termsText"`
+	Notes                   *string                 `json:"notes"`
+	CancelReason            *string                 `json:"cancelReason"`
+	PeriodID                *string                 `json:"periodId"`
+	AmendedFromID           *string                 `json:"amendedFromId"`
+	PrintCount              int                     `json:"printCount"`
+	CreatedBy               string                  `json:"createdBy"`
+	ApprovedBy              *string                 `json:"approvedBy"`
+	ApprovedAt              *string                 `json:"approvedAt"`
+	PostedBy                *string                 `json:"postedBy"`
+	PostedAt                *string                 `json:"postedAt"`
+	CancelledBy             *string                 `json:"cancelledBy"`
+	CancelledAt             *string                 `json:"cancelledAt"`
+	CreatedAt               string                  `json:"createdAt"`
+	UpdatedAt               string                  `json:"updatedAt"`
+	ReceiveStatus           string                  `json:"receiveStatus,omitempty"`
+	BillStatus              string                  `json:"billStatus,omitempty"`
+	Lines                   []POLine                `json:"lines,omitempty"`
+	Charges                 []POCharge              `json:"charges,omitempty"`
+	PaymentSchedule         []POPaymentScheduleLine `json:"paymentSchedule,omitempty"`
+	Approval                *approvalInfo           `json:"approval,omitempty"`
 }
 
 type POLineInput struct {
-	ID              string `json:"id"`
-	ItemID          string `json:"itemId"`
-	Description     string `json:"description"`
-	UOMID           string `json:"uomId"`
-	Qty             string `json:"qty"`
-	UnitPrice       string `json:"unitPrice"`
-	DiscountPercent string `json:"discountPercent"`
-	TaxCodeID       string `json:"taxCodeId"`
-	WarehouseID     string `json:"warehouseId"`
-	SourceLineID    string `json:"sourceLineId"`
-	NeededDate      string `json:"neededDate"`
-	Notes           string `json:"notes"`
+	ID                string `json:"id"`
+	ItemID            string `json:"itemId"`
+	Description       string `json:"description"`
+	UOMID             string `json:"uomId"`
+	Qty               string `json:"qty"`
+	UnitPrice         string `json:"unitPrice"`
+	DiscountPercent   string `json:"discountPercent"`
+	TaxCodeID         string `json:"taxCodeId"`
+	WarehouseID       string `json:"warehouseId"`
+	SourceLineID      string `json:"sourceLineId"`
+	SourceQuoteLineID string `json:"sourceQuoteLineId"`
+	NeededDate        string `json:"neededDate"`
+	Notes             string `json:"notes"`
 }
 
 type POChargeInput struct {
@@ -597,28 +621,47 @@ type POChargeInput struct {
 }
 
 type POInput struct {
-	Version                int             `json:"version"`
-	BranchID               string          `json:"branchId"`
-	DocDate                string          `json:"docDate"`
-	PostingDate            string          `json:"postingDate"`
-	NeededDate             string          `json:"neededDate"`
-	VendorConfirmationNo   string          `json:"vendorConfirmationNo"`
-	VendorConfirmationDate string          `json:"vendorConfirmationDate"`
-	VendorID               string          `json:"vendorId"`
-	PaymentTermID          string          `json:"paymentTermId"`
-	WarehouseID            string          `json:"warehouseId"`
-	PurchaseRequestID      string          `json:"purchaseRequestId"`
-	TermsTemplateID        string          `json:"termsTemplateId"`
-	Notes                  string          `json:"notes"`
-	Lines                  []POLineInput   `json:"lines"`
-	Charges                []POChargeInput `json:"charges"`
+	Version                 int                      `json:"version"`
+	BranchID                string                   `json:"branchId"`
+	DocDate                 string                   `json:"docDate"`
+	PostingDate             string                   `json:"postingDate"`
+	NeededDate              string                   `json:"neededDate"`
+	VendorConfirmationNo    string                   `json:"vendorConfirmationNo"`
+	VendorConfirmationDate  string                   `json:"vendorConfirmationDate"`
+	VendorID                string                   `json:"vendorId"`
+	PaymentTermID           string                   `json:"paymentTermId"`
+	WarehouseID             string                   `json:"warehouseId"`
+	PurchaseRequestID       string                   `json:"purchaseRequestId"`
+	SourceRFQQuoteID        string                   `json:"sourceRfqQuoteId"`
+	Currency                string                   `json:"currency"`
+	ExchangeRate            string                   `json:"exchangeRate"`
+	HeaderDiscountPercent   string                   `json:"headerDiscountPercent"`
+	HeaderDiscountAmount    string                   `json:"headerDiscountAmount"`
+	RoundingAdjustment      string                   `json:"roundingAdjustment"`
+	VendorAddressID         string                   `json:"vendorAddressId"`
+	VendorAddressSnapshot   string                   `json:"vendorAddressSnapshot"`
+	VendorContactID         string                   `json:"vendorContactId"`
+	VendorContactSnapshot   string                   `json:"vendorContactSnapshot"`
+	ShippingAddressID       string                   `json:"shippingAddressId"`
+	ShippingAddressSnapshot string                   `json:"shippingAddressSnapshot"`
+	BillingAddressID        string                   `json:"billingAddressId"`
+	BillingAddressSnapshot  string                   `json:"billingAddressSnapshot"`
+	TermsTemplateID         string                   `json:"termsTemplateId"`
+	Notes                   string                   `json:"notes"`
+	Lines                   []POLineInput            `json:"lines"`
+	Charges                 []POChargeInput          `json:"charges"`
+	PaymentSchedule         []POPaymentScheduleInput `json:"paymentSchedule"`
 }
 
 const poCols = `p.id, p.number, p.branch_id, p.doc_date::text, p.posting_date::text, p.needed_date::text,
 	p.vendor_confirmation_no, p.vendor_confirmation_date::text, p.vendor_id, COALESCE(v.name, ''),
-	p.payment_term_id, p.warehouse_id, COALESCE(w.name, ''), p.purchase_request_id, p.status, p.version, p.currency,
-	p.exchange_rate::text, p.subtotal::text, p.discount_total::text, p.tax_total::text, p.charges_total::text, p.grand_total::text,
-	p.short_closed, p.short_close_reason, p.terms_template_id, p.terms_text, p.notes, p.cancel_reason, p.period_id, p.amended_from_id,
+	p.payment_term_id, p.warehouse_id, COALESCE(w.name, ''), p.purchase_request_id, p.source_rfq_quote_id, p.status, p.version, p.currency,
+	p.exchange_rate::text, p.subtotal::text, p.discount_total::text, p.header_discount_percent::text, p.header_discount_amount::text,
+	p.rounding_adjustment::text, p.tax_total::text, p.charges_total::text, p.grand_total::text,
+	p.short_closed, p.short_close_reason, p.on_hold, p.hold_reason, p.held_by, p.held_at::text, p.released_by, p.released_at::text, p.release_reason,
+	p.vendor_address_id, p.vendor_address_snapshot, p.vendor_contact_id, p.vendor_contact_snapshot,
+	p.shipping_address_id, p.shipping_address_snapshot, p.billing_address_id, p.billing_address_snapshot,
+	p.terms_template_id, p.terms_text, p.notes, p.cancel_reason, p.period_id, p.amended_from_id,
 	p.print_count, p.created_by, p.approved_by, p.approved_at::text, p.posted_by, p.posted_at::text, p.cancelled_by, p.cancelled_at::text,
 	p.created_at::text, p.updated_at::text`
 
@@ -626,9 +669,13 @@ func scanPO(row pgx.Row) (*PurchaseOrder, error) {
 	var p PurchaseOrder
 	err := row.Scan(&p.ID, &p.Number, &p.BranchID, &p.DocDate, &p.PostingDate, &p.NeededDate,
 		&p.VendorConfirmationNo, &p.VendorConfirmationDate, &p.VendorID, &p.VendorName,
-		&p.PaymentTermID, &p.WarehouseID, &p.WarehouseName, &p.PurchaseRequestID, &p.Status, &p.Version, &p.Currency,
-		&p.ExchangeRate, &p.Subtotal, &p.DiscountTotal, &p.TaxTotal, &p.ChargesTotal, &p.GrandTotal,
-		&p.ShortClosed, &p.ShortCloseReason, &p.TermsTemplateID, &p.TermsText, &p.Notes, &p.CancelReason, &p.PeriodID, &p.AmendedFromID,
+		&p.PaymentTermID, &p.WarehouseID, &p.WarehouseName, &p.PurchaseRequestID, &p.SourceRFQQuoteID, &p.Status, &p.Version, &p.Currency,
+		&p.ExchangeRate, &p.Subtotal, &p.DiscountTotal, &p.HeaderDiscountPercent, &p.HeaderDiscountAmount,
+		&p.RoundingAdjustment, &p.TaxTotal, &p.ChargesTotal, &p.GrandTotal,
+		&p.ShortClosed, &p.ShortCloseReason, &p.OnHold, &p.HoldReason, &p.HeldBy, &p.HeldAt, &p.ReleasedBy, &p.ReleasedAt, &p.ReleaseReason,
+		&p.VendorAddressID, &p.VendorAddressSnapshot, &p.VendorContactID, &p.VendorContactSnapshot,
+		&p.ShippingAddressID, &p.ShippingAddressSnapshot, &p.BillingAddressID, &p.BillingAddressSnapshot,
+		&p.TermsTemplateID, &p.TermsText, &p.Notes, &p.CancelReason, &p.PeriodID, &p.AmendedFromID,
 		&p.PrintCount, &p.CreatedBy, &p.ApprovedBy, &p.ApprovedAt, &p.PostedBy, &p.PostedAt, &p.CancelledBy, &p.CancelledAt,
 		&p.CreatedAt, &p.UpdatedAt)
 	return &p, err
@@ -650,7 +697,8 @@ func (s *Service) loadPOTx(ctx context.Context, tx pgx.Tx, id string) (*Purchase
 			l.uom_id, COALESCE(u.name, ''), l.conversion_factor::text, l.qty::text, l.qty_received::text, l.qty_billed::text, l.qty_returned::text,
 			l.unit_price::text, l.discount_percent::text, l.tax_code_id, l.tax_rate_id, l.tax_treatment, l.price_inclusive,
 			l.tax_rate_percent::text, l.dpp_numerator, l.dpp_denominator, l.tax_base::text, l.tax_amount::text,
-			l.line_subtotal::text, l.line_discount::text, l.line_net::text, l.line_total::text, l.source_line_id, l.warehouse_id, l.needed_date::text, l.notes
+			l.line_subtotal::text, l.line_discount::text, l.allocated_header_discount::text, l.line_net::text, l.line_total::text,
+			l.source_line_id, l.source_quote_line_id, l.warehouse_id, l.needed_date::text, l.notes
 		FROM purchase_order_line l
 		LEFT JOIN item i ON i.id = l.item_id
 		LEFT JOIN uom u ON u.id = l.uom_id
@@ -667,7 +715,8 @@ func (s *Service) loadPOTx(ctx context.Context, tx pgx.Tx, id string) (*Purchase
 			&l.UOMID, &l.UOMName, &l.ConversionFactor, &l.Qty, &l.QtyReceived, &l.QtyBilled, &l.QtyReturned,
 			&l.UnitPrice, &l.DiscountPercent, &l.TaxCodeID, &l.TaxRateID, &l.TaxTreatment, &l.PriceInclusive,
 			&l.TaxRatePercent, &l.DPPNumerator, &l.DPPDenominator, &l.TaxBase, &l.TaxAmount,
-			&l.LineSubtotal, &l.LineDiscount, &l.LineNet, &l.LineTotal, &l.SourceLineID, &l.WarehouseID, &l.NeededDate, &l.Notes); err != nil {
+			&l.LineSubtotal, &l.LineDiscount, &l.AllocatedHeaderDiscount, &l.LineNet, &l.LineTotal,
+			&l.SourceLineID, &l.SourceQuoteLineID, &l.WarehouseID, &l.NeededDate, &l.Notes); err != nil {
 			return nil, shared.Internal("Gagal memindai baris PO.", err)
 		}
 		p.Lines = append(p.Lines, l)
@@ -690,6 +739,21 @@ func (s *Service) loadPOTx(ctx context.Context, tx pgx.Tx, id string) (*Purchase
 	}
 	if err := rows2.Err(); err != nil {
 		return nil, shared.Internal("Gagal membaca biaya PO.", err)
+	}
+	sched, err := loadPOPaymentScheduleTx(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	p.PaymentSchedule = sched
+	if p.Currency != "" && p.Currency != "IDR" {
+		cfg := loadFXVATRateConfigTx(ctx, tx)
+		if !cfg.Verified {
+			msg := cfg.Note
+			if strings.TrimSpace(msg) == "" {
+				msg = "Perlakuan kurs untuk PPN valas belum diverifikasi akuntan (PRD V-33)."
+			}
+			p.FXVATWarning = &msg
+		}
 	}
 	computePODerived(p)
 	return p, nil
@@ -837,9 +901,13 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 		var c int
 		if err := rows.Scan(&p.ID, &p.Number, &p.BranchID, &p.DocDate, &p.PostingDate, &p.NeededDate,
 			&p.VendorConfirmationNo, &p.VendorConfirmationDate, &p.VendorID, &p.VendorName,
-			&p.PaymentTermID, &p.WarehouseID, &p.WarehouseName, &p.PurchaseRequestID, &p.Status, &p.Version, &p.Currency,
-			&p.ExchangeRate, &p.Subtotal, &p.DiscountTotal, &p.TaxTotal, &p.ChargesTotal, &p.GrandTotal,
-			&p.ShortClosed, &p.ShortCloseReason, &p.TermsTemplateID, &p.TermsText, &p.Notes, &p.CancelReason, &p.PeriodID, &p.AmendedFromID,
+			&p.PaymentTermID, &p.WarehouseID, &p.WarehouseName, &p.PurchaseRequestID, &p.SourceRFQQuoteID, &p.Status, &p.Version, &p.Currency,
+			&p.ExchangeRate, &p.Subtotal, &p.DiscountTotal, &p.HeaderDiscountPercent, &p.HeaderDiscountAmount,
+			&p.RoundingAdjustment, &p.TaxTotal, &p.ChargesTotal, &p.GrandTotal,
+			&p.ShortClosed, &p.ShortCloseReason, &p.OnHold, &p.HoldReason, &p.HeldBy, &p.HeldAt, &p.ReleasedBy, &p.ReleasedAt, &p.ReleaseReason,
+			&p.VendorAddressID, &p.VendorAddressSnapshot, &p.VendorContactID, &p.VendorContactSnapshot,
+			&p.ShippingAddressID, &p.ShippingAddressSnapshot, &p.BillingAddressID, &p.BillingAddressSnapshot,
+			&p.TermsTemplateID, &p.TermsText, &p.Notes, &p.CancelReason, &p.PeriodID, &p.AmendedFromID,
 			&p.PrintCount, &p.CreatedBy, &p.ApprovedBy, &p.ApprovedAt, &p.PostedBy, &p.PostedAt, &p.CancelledBy, &p.CancelledAt,
 			&p.CreatedAt, &p.UpdatedAt, &c); err != nil {
 			return nil, 0, shared.Internal("Gagal memindai PO.", err)
@@ -1079,14 +1147,14 @@ func savePOLinesTx(ctx context.Context, tx pgx.Tx, poID, vendorID, branchID, war
 			INSERT INTO purchase_order_line (
 				id, po_id, line_no, item_id, description, uom_id, conversion_factor, qty, unit_price, discount_percent,
 				tax_code_id, tax_rate_id, tax_treatment, price_inclusive, tax_rate_percent, dpp_numerator, dpp_denominator,
-				tax_base, tax_amount, line_subtotal, line_discount, line_net, line_total, source_line_id, warehouse_id, needed_date, notes
+				tax_base, tax_amount, line_subtotal, line_discount, line_net, line_total, source_line_id, source_quote_line_id, warehouse_id, needed_date, notes
 			) VALUES ($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9::numeric,$10::numeric,$11,$12,$13,$14,$15::numeric,$16,$17,
-				$18::numeric,$19::numeric,$20::numeric,$21::numeric,$22::numeric,$23::numeric,$24,$25,$26::date,$27)
+				$18::numeric,$19::numeric,$20::numeric,$21::numeric,$22::numeric,$23::numeric,$24,$25,$26,$27::date,$28)
 		`, shared.NewID("pol"), poID, lineNo, in.ItemID, strPtr(in.Description), uomID, shared.FormatFactor(factor), shared.FormatQty(qty),
 			unitPrice.StringFixed(6), discPct.StringFixed(4), strPtr(snap.TaxCodeID), strPtr(snap.TaxRateID), strPtr(snap.Treatment), snap.PriceInclusive,
 			snap.RatePercent.StringFixed(4), snap.DPPNum, snap.DPPDen, shared.FormatMoney(amt.TaxBase), shared.FormatMoney(amt.Tax),
 			shared.FormatMoney(amt.Subtotal), shared.FormatMoney(amt.Discount), shared.FormatMoney(amt.Net), shared.FormatMoney(amt.Total),
-			strPtr(in.SourceLineID), strPtr(whID), lineNeeded, strPtr(in.Notes)); err != nil {
+			strPtr(in.SourceLineID), strPtr(in.SourceQuoteLineID), strPtr(whID), lineNeeded, strPtr(in.Notes)); err != nil {
 			return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.Internal("Gagal menyimpan baris PO.", err)
 		}
 		subtotal = subtotal.Add(amt.Subtotal)
@@ -1278,6 +1346,17 @@ func (s *Service) CreatePurchaseOrder(ctx context.Context, actor *auth.Actor, in
 			return nil, err
 		}
 	}
+	if err := validateSourceQuoteTx(ctx, tx, in.BranchID, in.VendorID, in.SourceRFQQuoteID); err != nil {
+		return nil, err
+	}
+	currency, exRate, _, err := resolvePOCurrencyAndRateTx(ctx, tx, in.Currency, in.ExchangeRate, docDate)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := resolvePOAddressesTx(ctx, tx, in.BranchID, in.VendorID, in, nil)
+	if err != nil {
+		return nil, err
+	}
 	var neededDatePtr, confDatePtr *string
 	if nd := strings.TrimSpace(in.NeededDate); nd != "" {
 		if !validDate(nd) {
@@ -1294,20 +1373,39 @@ func (s *Service) CreatePurchaseOrder(ctx context.Context, actor *auth.Actor, in
 	id := shared.NewID("po")
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO purchase_order (id, branch_id, doc_date, posting_date, needed_date, vendor_confirmation_no, vendor_confirmation_date,
-			vendor_id, payment_term_id, warehouse_id, purchase_request_id, status, version, terms_template_id, terms_text, notes, created_by)
-		VALUES ($1, $2, $3::date, $4::date, $5::date, $6, $7::date, $8, $9, $10, $11, 'draft', 1, $12, $13, $14, $15)
+			vendor_id, payment_term_id, warehouse_id, purchase_request_id, source_rfq_quote_id, currency, exchange_rate,
+			vendor_address_id, vendor_address_snapshot, vendor_contact_id, vendor_contact_snapshot,
+			shipping_address_id, shipping_address_snapshot, billing_address_id, billing_address_snapshot,
+			status, version, terms_template_id, terms_text, notes, created_by)
+		VALUES ($1, $2, $3::date, $4::date, $5::date, $6, $7::date, $8, $9, $10, $11, $12, $13, $14::numeric,
+			$15, $16, $17, $18, $19, $20, $21, $22, 'draft', 1, $23, $24, $25, $26)
 	`, id, in.BranchID, docDate, postingDate, neededDatePtr, strPtr(in.VendorConfirmationNo), confDatePtr,
 		in.VendorID, strPtr(in.PaymentTermID), in.WarehouseID,
-		strPtr(in.PurchaseRequestID), strPtr(ttID), strPtr(termsText), strPtr(in.Notes), actor.ID); err != nil {
+		strPtr(in.PurchaseRequestID), strPtr(in.SourceRFQQuoteID), currency, exRate.StringFixed(8),
+		addrs.VendorAddressID, addrs.VendorAddressSnapshot, addrs.VendorContactID, addrs.VendorContactSnapshot,
+		addrs.ShippingAddressID, addrs.ShippingAddressSnapshot, addrs.BillingAddressID, addrs.BillingAddressSnapshot,
+		strPtr(ttID), strPtr(termsText), strPtr(in.Notes), actor.ID); err != nil {
 		return nil, shared.Internal("Gagal membuat PO.", err)
 	}
-	sub, disc, tax, chg, grand, err := savePOLinesTx(ctx, tx, id, in.VendorID, in.BranchID, in.WarehouseID, docDate, in.Lines, in.Charges, false)
+	sub, disc, _, chg, _, err := savePOLinesTx(ctx, tx, id, in.VendorID, in.BranchID, in.WarehouseID, docDate, in.Lines, in.Charges, false)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE purchase_order SET subtotal = $2::numeric, discount_total = $3::numeric, tax_total = $4::numeric, charges_total = $5::numeric, grand_total = $6::numeric WHERE id = $1`,
-		id, shared.FormatMoney(sub), shared.FormatMoney(disc), shared.FormatMoney(tax), shared.FormatMoney(chg), shared.FormatMoney(grand)); err != nil {
+	hd, err := applyPOHeaderDiscountTx(ctx, tx, id, in.HeaderDiscountPercent, in.HeaderDiscountAmount, in.RoundingAdjustment, disc, chg)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE purchase_order SET subtotal = $2::numeric, discount_total = $3::numeric,
+			header_discount_percent = $4::numeric, header_discount_amount = $5::numeric, rounding_adjustment = $6::numeric,
+			tax_total = $7::numeric, charges_total = $8::numeric, grand_total = $9::numeric WHERE id = $1
+	`, id, shared.FormatMoney(sub), shared.FormatMoney(hd.DiscountTotal),
+		hd.HeaderDiscountPercent.StringFixed(4), shared.FormatMoney(hd.HeaderDiscountAmount), shared.FormatMoney(hd.RoundingAdjustment),
+		shared.FormatMoney(hd.TaxTotal), shared.FormatMoney(chg), shared.FormatMoney(hd.GrandTotal)); err != nil {
 		return nil, shared.Internal("Gagal menghitung total PO.", err)
+	}
+	if err := savePOPaymentScheduleTx(ctx, tx, id, docDate, in.PaymentTermID, hd.GrandTotal, in.PaymentSchedule); err != nil {
+		return nil, err
 	}
 	out, err := s.loadPOTx(ctx, tx, id)
 	if err != nil {
@@ -1429,22 +1527,64 @@ func (s *Service) UpdatePurchaseOrder(ctx context.Context, actor *auth.Actor, id
 		}
 		confDate = &cd
 	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE purchase_order SET doc_date = $2::date, posting_date = $3::date, needed_date = $4::date,
-			vendor_confirmation_no = $5, vendor_confirmation_date = $6::date,
-			vendor_id = $7, warehouse_id = $8, purchase_request_id = $9, payment_term_id = $10,
-			terms_template_id = $11, terms_text = $12, notes = $13,
-			version = version + 1, updated_at = now() WHERE id = $1
-	`, id, docDate, postingDate, neededDatePtr, confNo, confDate, vendorID, warehouseID, strPtr(prID), strPtr(paymentTerm), strPtr(ttID), strPtr(termsText), strPtr(notes)); err != nil {
-		return nil, shared.Internal("Gagal memperbarui PO.", err)
+	quoteID := deref(prev.SourceRFQQuoteID)
+	if strings.TrimSpace(in.SourceRFQQuoteID) != "" {
+		quoteID = strings.TrimSpace(in.SourceRFQQuoteID)
 	}
-	sub, disc, tax, chg, grand, err := savePOLinesTx(ctx, tx, id, vendorID, prev.BranchID, warehouseID, docDate, in.Lines, in.Charges, true)
+	if err := validateSourceQuoteTx(ctx, tx, prev.BranchID, vendorID, quoteID); err != nil {
+		return nil, err
+	}
+	currRaw := prev.Currency
+	rateRaw := prev.ExchangeRate
+	if strings.TrimSpace(in.Currency) != "" {
+		currRaw = strings.TrimSpace(in.Currency)
+		rateRaw = strings.TrimSpace(in.ExchangeRate)
+	} else if strings.TrimSpace(in.ExchangeRate) != "" {
+		rateRaw = strings.TrimSpace(in.ExchangeRate)
+	}
+	currency, exRate, _, err := resolvePOCurrencyAndRateTx(ctx, tx, currRaw, rateRaw, docDate)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE purchase_order SET subtotal = $2::numeric, discount_total = $3::numeric, tax_total = $4::numeric, charges_total = $5::numeric, grand_total = $6::numeric WHERE id = $1`,
-		id, shared.FormatMoney(sub), shared.FormatMoney(disc), shared.FormatMoney(tax), shared.FormatMoney(chg), shared.FormatMoney(grand)); err != nil {
+	addrs, err := resolvePOAddressesTx(ctx, tx, prev.BranchID, vendorID, in, prev)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE purchase_order SET doc_date = $2::date, posting_date = $3::date, needed_date = $4::date,
+			vendor_confirmation_no = $5, vendor_confirmation_date = $6::date,
+			vendor_id = $7, warehouse_id = $8, purchase_request_id = $9, source_rfq_quote_id = $10, payment_term_id = $11,
+			currency = $12, exchange_rate = $13::numeric,
+			vendor_address_id = $14, vendor_address_snapshot = $15, vendor_contact_id = $16, vendor_contact_snapshot = $17,
+			shipping_address_id = $18, shipping_address_snapshot = $19, billing_address_id = $20, billing_address_snapshot = $21,
+			terms_template_id = $22, terms_text = $23, notes = $24,
+			version = version + 1, updated_at = now() WHERE id = $1
+	`, id, docDate, postingDate, neededDatePtr, confNo, confDate, vendorID, warehouseID, strPtr(prID), strPtr(quoteID), strPtr(paymentTerm),
+		currency, exRate.StringFixed(8),
+		addrs.VendorAddressID, addrs.VendorAddressSnapshot, addrs.VendorContactID, addrs.VendorContactSnapshot,
+		addrs.ShippingAddressID, addrs.ShippingAddressSnapshot, addrs.BillingAddressID, addrs.BillingAddressSnapshot,
+		strPtr(ttID), strPtr(termsText), strPtr(notes)); err != nil {
+		return nil, shared.Internal("Gagal memperbarui PO.", err)
+	}
+	sub, disc, _, chg, _, err := savePOLinesTx(ctx, tx, id, vendorID, prev.BranchID, warehouseID, docDate, in.Lines, in.Charges, true)
+	if err != nil {
+		return nil, err
+	}
+	hd, err := applyPOHeaderDiscountTx(ctx, tx, id, in.HeaderDiscountPercent, in.HeaderDiscountAmount, in.RoundingAdjustment, disc, chg)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE purchase_order SET subtotal = $2::numeric, discount_total = $3::numeric,
+			header_discount_percent = $4::numeric, header_discount_amount = $5::numeric, rounding_adjustment = $6::numeric,
+			tax_total = $7::numeric, charges_total = $8::numeric, grand_total = $9::numeric WHERE id = $1
+	`, id, shared.FormatMoney(sub), shared.FormatMoney(hd.DiscountTotal),
+		hd.HeaderDiscountPercent.StringFixed(4), shared.FormatMoney(hd.HeaderDiscountAmount), shared.FormatMoney(hd.RoundingAdjustment),
+		shared.FormatMoney(hd.TaxTotal), shared.FormatMoney(chg), shared.FormatMoney(hd.GrandTotal)); err != nil {
 		return nil, shared.Internal("Gagal menghitung total PO.", err)
+	}
+	if err := savePOPaymentScheduleTx(ctx, tx, id, docDate, paymentTerm, hd.GrandTotal, in.PaymentSchedule); err != nil {
+		return nil, err
 	}
 	out, err := s.loadPOTx(ctx, tx, id)
 	if err != nil {

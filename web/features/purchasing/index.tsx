@@ -60,10 +60,11 @@ export function PurchaseListScreen({ path }: { path: string }) {
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "orders": listConfig("orders", "/purchase-orders", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) },
-      { key: "neededDate", label: "Dibutuhkan", render: (r: Row) => str(r, "neededDate") ? showDate(str(r, "neededDate")) : "—" }, docStatus,
+      { key: "neededDate", label: "Dibutuhkan", render: (r: Row) => str(r, "neededDate") ? showDate(str(r, "neededDate")) : "—" }, { ...docStatus, render: (r: Row) => r.onHold === true ? <Status tone="warn">Ditahan</Status> : docStatus.render?.(r) },
       statusColumn("receiveStatus", "Diterima", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup" }, ["penuh"], [], ["sebagian"]),
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
-      money("grandTotal", "Total"),
+      { key: "grandTotal", label: "Total", numeric: true, render: (r: Row) =>
+        (str(r, "currency") && r.currency !== "IDR" ? String(r.currency) + " " : "") + formatDecimal(str(r, "grandTotal") || "0") },
     ], {
       filters: [
         { key: "q", label: "Cari nomor / pemasok", server: true },

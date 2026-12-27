@@ -11,7 +11,8 @@ import { choices, dateColumn, field, idPath, ids, names, options, pairs, q, reas
 import { ResourceList, str, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { AccessSelection, RiskWarnings, RoleList, type Role, type RoleCatalog } from "./roles";
-import { AuditDetails, auditActions, auditEntities, auditLabel } from "./audit";
+import { auditActionLabel, auditActions } from "@/lib/audit-actions";
+import { AuditDetails, auditEntities, auditLabel } from "./audit";
 import { useActorName } from "@/lib/use-actor-name";
 import { useAll } from "@/lib/use-all";
 import "./admin.css";
@@ -185,7 +186,7 @@ export function AuditScreen() {
   const branchName = (id: unknown) => user.branches.find((branch) => branch.id === id)?.name ?? "Cabang terkait";
   const columns = [
     dateColumn("at", "Waktu (WIB)", true),
-    { key: "action", label: "Aksi", render: (row: Row) => auditLabel(auditActions, str(row, "action")) },
+    { key: "action", label: "Aksi", render: (row: Row) => auditActionLabel(str(row, "action")) },
     { key: "entity", label: "Entitas", render: (row: Row) => auditLabel(auditEntities, str(row, "entity")) },
     { key: "actorEmail", label: "Pelaku", render: (row: Row) => str(row, "actorId") || str(row, "actorEmail")
       ? actorName(row.actorId, row.actorEmail) : "Sistem" },

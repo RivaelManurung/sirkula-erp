@@ -1,5 +1,5 @@
 // Pure helpers for F2 purchasing/payment payloads (no React, no floats).
-import { mulDecimal } from "./decimal.ts";
+import { compareDecimal, mulDecimal, parseIdrQty, sumDecimals } from "./decimal.ts";
 
 export const BANK_FEE_ACCOUNT_ID = "acc-5-9000";
 
@@ -259,11 +259,14 @@ export function effectiveTaxRate(rates: TaxRateLike[] | undefined, docDate: stri
   return matching[0]?.ratePercent ?? "0";
 }
 
-const TERBILANG_SATUAN = ["", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"];
+const TERBILANG_SATUAN: Record<string, string> = {
+  0: "", 1: "satu", 2: "dua", 3: "tiga", 4: "empat", 5: "lima",
+  6: "enam", 7: "tujuh", 8: "delapan", 9: "sembilan", 10: "sepuluh", 11: "sebelas",
+};
 
 function terbilangInt(n: bigint): string {
   if (n < ZERO) return `minus ${terbilangInt(-n)}`;
-  if (n < BigInt(12)) return TERBILANG_SATUAN[Number(n)];
+  if (n < BigInt(12)) return TERBILANG_SATUAN[n.toString()];
   if (n < BigInt(20)) return `${terbilangInt(n - BigInt(10))} belas`;
   if (n < BigInt(100)) return `${terbilangInt(n / BigInt(10))} puluh ${terbilangInt(n % BigInt(10))}`.trim();
   if (n < BigInt(200)) return `seratus ${terbilangInt(n - BigInt(100))}`.trim();
@@ -288,4 +291,20 @@ export function formatTerbilangIdr(amount: string): string {
   const sen = senPart === ZERO ? "" : `${terbilangInt(senPart)} sen`;
   const full = `${prefix}${[main, sen].filter(Boolean).join(" ")}`.trim().replace(/\s+/g, " ");
   return full.charAt(0).toUpperCase() + full.slice(1);
+}
+
+export type ScheduleLine = { dueDate: string; portionPercent: string; description: string };
+
+export function paymentSchedulePayload(lines: ScheduleLine[]) {
+  const parsed = lines.map((line, index) => {
+    const portionPercent = parseIdrQty(line.portionPercent, 4);
+    if (!line.dueDate || !portionPercent || compareDecimal(portionPercent, "0") <= 0 || compareDecimal(portionPercent, "100") > 0) {
+      throw new Error("Jadwal bayar baris " + (index + 1) + ": isi jatuh tempo dan porsi di atas 0 sampai 100%.");
+    }
+    return { ...line, portionPercent };
+  });
+  if (parsed.length && sumDecimals(parsed.map((line) => line.portionPercent), 4) !== "100.0000") {
+    throw new Error("Total porsi jadwal bayar harus tepat 100%.");
+  }
+  return parsed;
 }

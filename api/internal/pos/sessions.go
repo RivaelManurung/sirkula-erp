@@ -490,6 +490,17 @@ func (s *Service) CloseSession(ctx context.Context, actor *auth.Actor, sessionID
 		return nil, shared.Conflict("Versi sesi kasir berubah, silakan muat ulang.")
 	}
 
+	// C-26: Tolak penutupan sesi bila masih ada transaksi draft yatim.
+	var draftCount int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) FROM pos_sale WHERE session_id = $1 AND status = 'draft'
+	`, sessionID).Scan(&draftCount); err != nil {
+		return nil, shared.Internal("Gagal memeriksa transaksi draft sesi kasir.", err)
+	}
+	if draftCount > 0 {
+		return nil, shared.Conflict(fmt.Sprintf("Sesi kasir tidak dapat ditutup karena masih ada %d transaksi draft. Selesaikan atau batalkan terlebih dahulu.", draftCount))
+	}
+
 	openingFloat, _ := decimal.NewFromString(openingFloatStr)
 
 	// Compute authoritative expected cash:

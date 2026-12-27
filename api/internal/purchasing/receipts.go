@@ -470,9 +470,14 @@ func saveGRLinesTx(ctx context.Context, tx pgx.Tx, receiptID, branchID, warehous
 			}
 			orderedBase = orderedBase.Mul(pf)
 			lineNet, _ := decimal.NewFromString(poLine.LineNet)
-			if orderedBase.IsPositive() && lineNet.IsPositive() {
-				// B-04: gunakan DPP baris PO (setelah diskon baris dan tanpa PPN inclusive yang dapat dikreditkan).
-				unitCostBase = lineNet.DivRound(orderedBase, 6)
+			allocDisc, _ := decimal.NewFromString(poLine.AllocatedHeaderDiscount)
+			effLineNet := lineNet.Sub(allocDisc)
+			if effLineNet.IsNegative() {
+				effLineNet = decimal.Zero
+			}
+			if orderedBase.IsPositive() && effLineNet.IsPositive() {
+				// B-04 / PO-37: gunakan DPP baris PO (setelah diskon baris dan alokasi diskon header).
+				unitCostBase = effLineNet.DivRound(orderedBase, 6)
 			} else {
 				price, _ := decimal.NewFromString(poLine.UnitPrice)
 				unitCostBase = price.DivRound(pf, 6)
@@ -569,12 +574,12 @@ func loadPOLineTx(ctx context.Context, tx pgx.Tx, id string) (*POLine, error) {
 		SELECT l.id, l.po_id, l.line_no, l.item_id, l.description, l.uom_id, l.conversion_factor::text, l.qty::text,
 			l.qty_received::text, l.qty_billed::text, l.unit_price::text, l.discount_percent::text, l.tax_code_id, l.tax_rate_id,
 			l.tax_treatment, l.price_inclusive, l.tax_rate_percent::text, l.dpp_numerator, l.dpp_denominator,
-			l.tax_base::text, l.tax_amount::text, l.line_subtotal::text, l.line_discount::text, l.line_net::text, l.line_total::text
+			l.tax_base::text, l.tax_amount::text, l.line_subtotal::text, l.line_discount::text, l.allocated_header_discount::text, l.line_net::text, l.line_total::text
 		FROM purchase_order_line l WHERE l.id = $1
 	`, id).Scan(&l.ID, &poID, &l.LineNo, &l.ItemID, &l.Description, &l.UOMID, &l.ConversionFactor, &l.Qty,
 		&l.QtyReceived, &l.QtyBilled, &l.UnitPrice, &l.DiscountPercent, &l.TaxCodeID, &l.TaxRateID,
 		&l.TaxTreatment, &l.PriceInclusive, &l.TaxRatePercent, &l.DPPNumerator, &l.DPPDenominator,
-		&l.TaxBase, &l.TaxAmount, &l.LineSubtotal, &l.LineDiscount, &l.LineNet, &l.LineTotal)
+		&l.TaxBase, &l.TaxAmount, &l.LineSubtotal, &l.LineDiscount, &l.AllocatedHeaderDiscount, &l.LineNet, &l.LineTotal)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.BadRequest("Baris PO tidak ditemukan.")
 	}
@@ -609,6 +614,9 @@ func (s *Service) CreateGoodsReceipt(ctx context.Context, actor *auth.Actor, in 
 		return nil, err
 	}
 	if strings.TrimSpace(in.POID) != "" {
+		if err := ensurePONotOnHoldTx(ctx, tx, in.POID, "diterima"); err != nil {
+			return nil, err
+		}
 		var poBranch, poVendor, poStatus string
 		var shortClosed bool
 		err := tx.QueryRow(ctx, `SELECT branch_id, vendor_id, status, short_closed FROM purchase_order WHERE id = $1`, in.POID).Scan(&poBranch, &poVendor, &poStatus, &shortClosed)
@@ -810,6 +818,9 @@ func (s *Service) PostGoodsReceipt(ctx context.Context, actor *auth.Actor, id st
 		return nil, err
 	}
 	if deref(g.POID) != "" {
+		if err := ensurePONotOnHoldTx(ctx, tx, deref(g.POID), "diterima"); err != nil {
+			return nil, err
+		}
 		var poStatus string
 		var shortClosed bool
 		if err := tx.QueryRow(ctx, `SELECT status, short_closed FROM purchase_order WHERE id = $1`, deref(g.POID)).Scan(&poStatus, &shortClosed); err != nil {

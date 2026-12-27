@@ -46,6 +46,7 @@ type POSSale struct {
 	CustomerID        *string       `json:"customerId"`
 	CustomerName      *string       `json:"customerName,omitempty"`
 	Kind              string        `json:"kind"`
+	IsReturn          bool          `json:"isReturn"`
 	OriginalSaleID    *string       `json:"originalSaleId"`
 	DocDate           string        `json:"docDate"`
 	PostingDate       string        `json:"postingDate"`
@@ -334,6 +335,7 @@ func (s *Service) ListSales(ctx context.Context, actor *auth.Actor, f SaleFilter
 		); err != nil {
 			return nil, shared.Internal("Gagal membaca baris penjualan POS.", err)
 		}
+		sale.IsReturn = sale.Kind == "return"
 		out = append(out, sale)
 	}
 	return out, nil
@@ -374,6 +376,7 @@ func (s *Service) GetSale(ctx context.Context, actor *auth.Actor, id string) (*P
 		}
 		return nil, shared.Internal("Gagal membaca transaksi POS.", err)
 	}
+	sale.IsReturn = sale.Kind == "return"
 	if !actor.HasBranch(sale.BranchID) {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
@@ -1323,6 +1326,7 @@ func (s *Service) getSaleTx(ctx context.Context, tx pgx.Tx, id string) (*POSSale
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca hasil transaksi POS.", err)
 	}
+	sale.IsReturn = sale.Kind == "return"
 	lineRows, err := tx.Query(ctx, `
 		SELECT l.id, l.sale_id, l.line_no, l.item_id, i.sku, i.name,
 		       l.uom_id, u.code, l.qty::text, l.base_qty::text, l.unit_price::text,

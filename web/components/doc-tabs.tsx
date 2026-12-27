@@ -21,9 +21,10 @@ function tabOf(field: Field) {
 }
 
 /** Isian kepala dokumen bertab; children (tabel baris) tampil di tab Rincian. */
-export function DocTabs({ fields, values, onChange, decimal, children, readOnly }: {
+export function DocTabs({ fields, values, onChange, decimal, children, readOnly, lockedFields = [] }: {
   fields: Field[];
   readOnly?: boolean;
+  lockedFields?: string[];
   values: Values;
   onChange: (next: Values) => void;
   decimal: (value: string, set: (next: string) => void, label: string) => ReactNode;
@@ -50,7 +51,7 @@ export function DocTabs({ fields, values, onChange, decimal, children, readOnly 
     return <label key={field.name} className={`form-field ${field.kind === "textarea" ? "wide" : ""}`}>
       <span>{field.label}{field.required ? " *" : ""}</span>
       {field.kind === "textarea" ? <textarea value={value} onChange={(event) => set(event.target.value)} rows={3} />
-        : field.kind === "select" ? <Select value={value} onChange={(event) => set(event.target.value)}>
+        : field.kind === "select" ? <Select value={value} disabled={lockedFields.includes(field.name)} onChange={(event) => set(event.target.value)}>
           <option value="">Pilih {field.label.toLocaleLowerCase("id")}</option>
           {(field.options ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </Select>

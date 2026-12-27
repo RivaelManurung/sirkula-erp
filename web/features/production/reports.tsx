@@ -59,6 +59,9 @@ export function WipScreen() {
 
 const directions = { both: "Dua arah", backward: "Ke batch bahan", forward: "Ke batch hasil" };
 const traceColumns = [...pairs({ batchNo: "Batch", itemSku: "SKU", workOrderNo: "Perintah kerja" }), qty("qty", "Kuantitas")];
+const subcontractMovement = statusColumn("movementType", "Pergerakan", {
+  send: "Kirim bahan", receive: "Terima hasil", return: "Kembalikan bahan", cancel_receive: "Batalkan penerimaan",
+});
 const quality = statusColumn("qualityStatus", "Status mutu", { tersedia: "Tersedia", ditahan: "Ditahan", ditolak: "Ditolak" },
   ["tersedia"], ["ditolak"], ["ditahan"]);
 
@@ -70,6 +73,7 @@ export function ProductionBatchTraceScreen() {
   const [busy, setBusy] = useState(false);
   const [direction, setDirection] = useState("both");
   const batch = result?.batch as Row | undefined;
+  const subcontractRows = result ? childrenOf(result, "subcontractMovements") : [];
 
   return <>
     <PageHeader title="Telusur Batch Produksi" />
@@ -116,15 +120,15 @@ export function ProductionBatchTraceScreen() {
         <RowsTable title="Batch bahan" rows={childrenOf(result, "inputs")} columns={traceColumns} /></section>}
       {direction !== "backward" && <section className="document-section"><h2>Batch hasil</h2>
         <RowsTable title="Batch hasil" rows={childrenOf(result, "outputs")} columns={[...traceColumns.slice(0, -1), qty("allocatedQty", "Alokasi dari batch"), qty("qty", "Kuantitas hasil")]} /></section>}
-      {!!childrenOf(result, "subcontractOrders").length && <section className="document-section"><h2>Order subkontrak</h2>
-        <RowsTable title="Order subkontrak terkait" rows={childrenOf(result, "subcontractOrders")}
+      {subcontractRows.length > 0 && <section className="document-section"><h2>Order subkontrak</h2>
+        <RowsTable title="Pergerakan subkontrak terkait" rows={subcontractRows}
           columns={[
             { key: "docNo", label: "Nomor", render: (row) => {
               const orderId = str(row, "subcontractOrderId") || str(row, "orderId");
-              const label = str(row, "docNo") || str(row, "docNumber") || "Belum bernomor";
+              const label = str(row, "docNo") || str(row, "docNumber") || "Buka order";
               return orderId ? <Link href={`/production/subcontract-orders?document=${encodeURIComponent(orderId)}`}>{label}</Link> : label;
             } },
-            ...pairs({ vendorName: "Pemasok", itemSku: "SKU" }),
+            subcontractMovement, ...pairs({ batchNo: "Batch", reason: "Alasan" }),
             { key: "postingDate", label: "Tanggal", render: (row) => showDate(str(row, "postingDate")) },
             qty("qty", "Kuantitas"),
           ]} />
