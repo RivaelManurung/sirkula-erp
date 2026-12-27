@@ -1,6 +1,6 @@
 "use client";
 
-import { showDate } from "@/lib/business-date";
+import { showDate, today } from "@/lib/business-date";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert, Plus, Settings2, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -19,7 +19,7 @@ import "./pipeline.css";
 type FormState =
   | { kind: "create" }
   | { kind: "edit" | "quote" | "activity"; row: Opportunity }
-  | { kind: "lost"; row: Opportunity; stageId: string }
+  | { kind: "lost" | "reopen"; row: Opportunity; stageId: string }
   | { kind: "stage"; stage?: Stage };
 
 export function PipelineScreen({ path }: { path: string }) {
@@ -59,6 +59,7 @@ export function PipelineScreen({ path }: { path: string }) {
     const stage = stages.find((s) => s.id === stageId);
     if (!stage || stage.id === row.stageId || moving) return;
     if (stage.kind === "lost") { setForm({ kind: "lost", row, stageId }); return; }
+    if (row.stageKind === "won" && stage.kind === "open") { setForm({ kind: "reopen", row, stageId }); return; }
     setMoving(true);
     try {
       await post(`/crm/opportunities/${encodeURIComponent(row.id)}/move`, { stageId, version: row.version });
@@ -176,11 +177,23 @@ export function PipelineScreen({ path }: { path: string }) {
       ]}
       onClose={() => setForm(null)}
       onSave={async (values) => {
+        const closeDate = String(values.expectedCloseDate ?? "");
+        if (closeDate && closeDate !== editing?.expectedCloseDate && closeDate < today()) {
+          throw new Error("Perkiraan tutup harus hari ini atau sesudahnya.");
+        }
         const body = { ...values, probability: String(values.probability ?? "").replace(",", "."), version: editing?.version };
         await post(editing ? `/crm/opportunities/${encodeURIComponent(editing.id)}` : "/crm/opportunities", body, editing ? "PUT" : "POST");
         done("Peluang disimpan.");
       }}
     />}
+
+    {form?.kind === "reopen" && <DocumentForm title="Buka kembali peluang"
+      description={`Pindahkan ${form.row.title} ke tahap ${stages.find((entry) => entry.id === form.stageId)?.name ?? "terbuka"}?`}
+      submitLabel="Pindahkan" fields={[]} onClose={() => setForm(null)} onSave={async () => {
+        await post(`/crm/opportunities/${encodeURIComponent(form.row.id)}/move`, { stageId: form.stageId, version: form.row.version });
+        focusId.current = form.row.id;
+        done("Peluang dibuka kembali.");
+      }} />}
 
     {form?.kind === "lost" && <DocumentForm
       title="Tandai kalah"

@@ -2,9 +2,10 @@
 
 import { str, type Action, type Edit, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
+import { showDate } from "@/lib/business-date";
 import { has } from "@/lib/api";
 import { compareDecimal, formatDecimal, subDecimal } from "@/lib/decimal";
-import { choices, dateColumn, pairs, q } from "@/lib/screen-fields";
+import { choices, dateColumn, pairs, q, reason } from "@/lib/screen-fields";
 import { allocations, allocationsByItem, batchFields, cancel } from "./orders";
 import {
   amountField, arrayTable, byBranch, childrenOf, decimal, docLabel, entries, itemLabel, itemOptions,
@@ -18,6 +19,7 @@ export function SubcontractScreen() {
   const canCost = has(user, "costing:view");
   const canPost = has(user, "production:post");
   const canCreate = has(user, "production:create");
+  const canCancelReceipt = has(user, ["production:cancel", "production:post"]);
   const canCancel = has(user, "production:cancel");
   const columns = [{ key: "docNo", label: "Nomor", render: (row: Row) => docLabel(row) },
     ...pairs({ vendorName: "Pemasok", outputItemSku: "SKU hasil", outputItemName: "Barang jadi" }),
@@ -109,21 +111,77 @@ export function SubcontractScreen() {
     };
   }
 
-  const actions = (row: Row): Action[] => [
-    ...(canPost && (row.status === "draft" || (row.status === "sent" && childrenOf(row, "materials").some((material) =>
-      compareDecimal(str(material, "sentQty"), str(material, "plannedQty")) < 0))) ? [{ label: "Kirim bahan", edit: () => send(row) }] : []),
-    ...(canPost && ["sent", "partial"].includes(str(row, "status")) ? [{ label: "Terima hasil", edit: () => receive(row) }] : []),
-    ...(canCancel && row.status === "draft" ? [{ label: "Batalkan", edit: () => cancel("Batalkan order subkontrak",
-      rowPath(endpoint, row.id) + "/cancel", "Order draft akan ditandai batal.", false, row.version) }] : []),
-  ];
+  function remainingMaterial(material: Row) {
+    return subDecimal(subDecimal(str(material, "sentQty"), str(material, "consumedQty") || "0", 6),
+      str(material, "returnedQty") || "0", 6);
+  }
+
+  function returnMaterials(row: Row, materials: Row[]): Edit {
+    const picksByItem = picks(materials.map((material) => ({ ...material, id: str(material, "itemId") })),
+      (material) => `${itemLabel(material)} (sisa ${formatDecimal(remainingMaterial(material))})`);
+    return {
+      title: "Kembalikan bahan subkontrak", label: "Posting pengembalian", idempotent: true,
+      path: rowPath(endpoint, row.id) + "/return-materials",
+      description: "Bahan yang belum dikonsumsi akan kembali ke gudang bahan. Stok dan jurnal terkait akan dibalik.",
+      successMessage: "Pengembalian bahan diposting.",
+      fields: [
+        postingDate(), reason(true),
+        repeating("items", "Bahan dikembalikan", [
+          { name: "itemId", label: "Bahan", options: picksByItem, required: true },
+          { name: "qty", label: "Kuantitas", kind: "decimal", required: true },
+          { name: "batchNo", label: "Nomor batch" }, { name: "serialNo", label: "Nomor seri" },
+        ], { minimum: 1 }),
+      ],
+      mapValues: ({ items, ...values }) => ({
+        ...values,
+        items: entries(items).map((line) => {
+          const material = materials.find((entry) => entry.itemId === line.itemId);
+          const qty = decimal(line.qty, "Kuantitas dikembalikan");
+          if (!material || compareDecimal(qty, "0") <= 0 || compareDecimal(qty, remainingMaterial(material)) > 0) {
+            throw new Error("Kuantitas pengembalian harus lebih dari nol dan tidak boleh melebihi sisa bahan.");
+          }
+          return { itemId: line.itemId, uomId: material.uomId, qty, batchNo: line.batchNo || undefined, serialNo: line.serialNo || undefined };
+        }),
+      }),
+    };
+  }
+
+  function cancelReceipt(row: Row, receipt: Row): Edit {
+    const label = str(receipt, "docNumber") || str(receipt, "docNo") || showDate(str(receipt, "postingDate"));
+    return {
+      title: "Batalkan penerimaan subkontrak", label: "Batalkan penerimaan", idempotent: true,
+      path: rowPath(endpoint, row.id) + "/cancel-receipt",
+      description: `Penerimaan ${label === "—" ? "terakhir" : label} akan dibalik beserta stok dan jurnalnya.`,
+      fields: [reason(true)],
+      extra: { receiptId: receipt.receiptId || receipt.id },
+      successMessage: "Penerimaan subkontrak dibatalkan.",
+    };
+  }
+
+  const actions = (row: Row): Action[] => {
+    const remaining = childrenOf(row, "materials").filter((material) => compareDecimal(remainingMaterial(material), "0") > 0);
+    const receipts = childrenOf(row, "receipts");
+    const latest = receipts.filter((receipt) => !receipt.cancelled && receipt.status !== "cancelled" && (receipt.receiptId || receipt.id))
+      .sort((a, b) => str(b, "createdAt").localeCompare(str(a, "createdAt")))[0];
+    return [
+      ...(canPost && (row.status === "draft" || (row.status === "sent" && childrenOf(row, "materials").some((material) =>
+        compareDecimal(str(material, "sentQty"), str(material, "plannedQty")) < 0))) ? [{ label: "Kirim bahan", edit: () => send(row) }] : []),
+      ...(canPost && ["sent", "partial"].includes(str(row, "status")) ? [{ label: "Terima hasil", edit: () => receive(row) }] : []),
+      ...(canPost && ["sent", "partial", "received"].includes(str(row, "status")) && remaining.length
+        ? [{ label: "Kembalikan bahan", edit: () => returnMaterials(row, remaining) }] : []),
+      ...(canCancelReceipt && latest ? [{ label: "Batalkan penerimaan", edit: () => cancelReceipt(row, latest) }] : []),
+      ...(canCancel && row.status === "draft" ? [{ label: "Batalkan", edit: () => cancel("Batalkan order subkontrak",
+        rowPath(endpoint, row.id) + "/cancel", "Order draft akan ditandai batal.", false, row.version) }] : []),
+    ];
+  };
 
   return <ProductionList path="/production/subcontract-orders" config={{
     endpoint, item: "order subkontrak", columns, filters: [q("Cari nomor atau pemasok"), { key: "status", label: "Status",
       options: choices({ draft: "Draft", sent: "Dikirim", partial: "Sebagian", received: "Diterima", closed: "Ditutup", cancelled: "Dibatalkan" }) }],
     details: [...columns, ...pairs({ branchName: "Cabang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"),
       ...(canCost ? [money("serviceFee", "Biaya jasa"), money("materialCostSent", "Biaya bahan dikirim"), money("totalReceivedCost", "Nilai hasil diterima")] : []),
-      arrayTable("Bahan", "materials", [...pairs({ itemSku: "SKU", itemName: "Bahan" }), qty("plannedQty", "Rencana"), qty("sentQty", "Dikirim"),
+      arrayTable("Bahan", "materials", [...pairs({ itemSku: "SKU", itemName: "Bahan" }), qty("plannedQty", "Rencana"), qty("sentQty", "Dikirim"), qty("consumedQty", "Dikonsumsi"), qty("returnedQty", "Dikembalikan"),
         ...(canCost ? [money("sentCost", "Biaya bahan")] : [])])],
-    detailEndpoint: (row) => rowPath(endpoint, row.id), create: canCreate ? create : undefined, actions,
+    linkableDetail: true, detailEndpoint: (row) => rowPath(endpoint, row.id), create: canCreate ? create : undefined, actions,
   }} />;
 }

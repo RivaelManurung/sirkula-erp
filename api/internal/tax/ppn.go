@@ -32,17 +32,18 @@ type PPNPeriod struct {
 // PPNSummary summarizes Output VAT, Input VAT, Net VAT, lock status, e-Faktur counts,
 // and input VAT match counts for a YYYY-MM period (TAX-07, TAX-13).
 type PPNSummary struct {
-	Period             string         `json:"period"`
-	BranchID           string         `json:"branchId"`
-	OutputVAT          string         `json:"outputVat"`
-	InputVAT           string         `json:"inputVat"`
-	NetVAT             string         `json:"netVat"`
-	LockStatus         string         `json:"lockStatus"`
-	LockedBy           string         `json:"lockedBy"`
-	LockedAt           *time.Time     `json:"lockedAt"`
-	ReopenReason       string         `json:"reopenReason"`
-	EFakturCounts      map[string]int `json:"efakturCounts"`
-	InputVATMatchCount map[string]int `json:"inputVatMatchCounts"`
+	Period             string            `json:"period"`
+	BranchID           string            `json:"branchId"`
+	OutputVAT          string            `json:"outputVat"`
+	InputVAT           string            `json:"inputVat"`
+	NetVAT             string            `json:"netVat"`
+	Sources            map[string]string `json:"sources,omitempty"`
+	LockStatus         string            `json:"lockStatus"`
+	LockedBy           string            `json:"lockedBy"`
+	LockedAt           *time.Time        `json:"lockedAt"`
+	ReopenReason       string            `json:"reopenReason"`
+	EFakturCounts      map[string]int    `json:"efakturCounts"`
+	InputVATMatchCount map[string]int    `json:"inputVatMatchCounts"`
 }
 
 // InputVATMatch represents a row in input_vat_match (TAX-13).
@@ -80,20 +81,57 @@ var validInputVATMatchStatuses = map[string]bool{
 	"hanya_coretax": true,
 }
 
-// computeVATTotals sums posted VAT; nil branches means the whole company.
+// computeVATTotals sums posted VAT across all sources (C-10); nil branches means the whole company.
 func computeVATTotals(ctx context.Context, q interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }, start, end time.Time, branches []string) (outputVAT, inputVAT, netVAT decimal.Decimal, err error) {
-	var outStr, inStr string
+	out, in, net, _, err := computeVATTotalsDetailed(ctx, q, start, end, branches)
+	return out, in, net, err
+}
+
+func computeVATTotalsDetailed(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, start, end time.Time, branches []string) (outputVAT, inputVAT, netVAT decimal.Decimal, sources map[string]string, err error) {
+	var siStr, posSaleStr, posRetStr, cnStr, vbStr, dnStr string
 	err = q.QueryRow(ctx, `
 		SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
 		FROM sales_invoice
 		WHERE status = 'posted'
 		  AND posting_date >= $1 AND posting_date < $2
 		  AND ($3::text[] IS NULL OR branch_id = ANY($3))
-	`, start, end, branches).Scan(&outStr)
+	`, start, end, branches).Scan(&siStr)
 	if err != nil {
-		return decimal.Zero, decimal.Zero, decimal.Zero, err
+		return decimal.Zero, decimal.Zero, decimal.Zero, nil, err
+	}
+	err = q.QueryRow(ctx, `
+		SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
+		FROM pos_sale
+		WHERE status = 'posted' AND kind = 'sale'
+		  AND posting_date >= $1 AND posting_date < $2
+		  AND ($3::text[] IS NULL OR branch_id = ANY($3))
+	`, start, end, branches).Scan(&posSaleStr)
+	if err != nil {
+		return decimal.Zero, decimal.Zero, decimal.Zero, nil, err
+	}
+	err = q.QueryRow(ctx, `
+		SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
+		FROM pos_sale
+		WHERE status = 'posted' AND kind = 'return'
+		  AND posting_date >= $1 AND posting_date < $2
+		  AND ($3::text[] IS NULL OR branch_id = ANY($3))
+	`, start, end, branches).Scan(&posRetStr)
+	if err != nil {
+		return decimal.Zero, decimal.Zero, decimal.Zero, nil, err
+	}
+	err = q.QueryRow(ctx, `
+		SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
+		FROM credit_note
+		WHERE status = 'posted'
+		  AND posting_date >= $1 AND posting_date < $2
+		  AND ($3::text[] IS NULL OR branch_id = ANY($3))
+	`, start, end, branches).Scan(&cnStr)
+	if err != nil {
+		return decimal.Zero, decimal.Zero, decimal.Zero, nil, err
 	}
 	err = q.QueryRow(ctx, `
 		SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
@@ -101,20 +139,39 @@ func computeVATTotals(ctx context.Context, q interface {
 		WHERE status = 'posted'
 		  AND posting_date >= $1 AND posting_date < $2
 		  AND ($3::text[] IS NULL OR branch_id = ANY($3))
-	`, start, end, branches).Scan(&inStr)
+	`, start, end, branches).Scan(&vbStr)
 	if err != nil {
-		return decimal.Zero, decimal.Zero, decimal.Zero, err
+		return decimal.Zero, decimal.Zero, decimal.Zero, nil, err
+	}
+	err = q.QueryRow(ctx, `
+		SELECT COALESCE(SUM(tax_total), 0)::numeric(20,2)::text
+		FROM debit_note
+		WHERE status = 'posted'
+		  AND posting_date >= $1 AND posting_date < $2
+		  AND ($3::text[] IS NULL OR branch_id = ANY($3))
+	`, start, end, branches).Scan(&dnStr)
+	if err != nil {
+		return decimal.Zero, decimal.Zero, decimal.Zero, nil, err
 	}
 
-	outputVAT, err = decimal.NewFromString(outStr)
-	if err != nil {
-		return decimal.Zero, decimal.Zero, decimal.Zero, err
+	siVAT, _ := decimal.NewFromString(siStr)
+	posSaleVAT, _ := decimal.NewFromString(posSaleStr)
+	posRetVAT, _ := decimal.NewFromString(posRetStr)
+	cnVAT, _ := decimal.NewFromString(cnStr)
+	vbVAT, _ := decimal.NewFromString(vbStr)
+	dnVAT, _ := decimal.NewFromString(dnStr)
+
+	outputVAT = siVAT.Add(posSaleVAT).Sub(posRetVAT).Sub(cnVAT)
+	inputVAT = vbVAT.Sub(dnVAT)
+	sources = map[string]string{
+		"salesInvoice": shared.FormatMoney(siVAT),
+		"posSale":      shared.FormatMoney(posSaleVAT),
+		"posReturn":    shared.FormatMoney(posRetVAT.Neg()),
+		"creditNote":   shared.FormatMoney(cnVAT.Neg()),
+		"vendorBill":   shared.FormatMoney(vbVAT),
+		"debitNote":    shared.FormatMoney(dnVAT.Neg()),
 	}
-	inputVAT, err = decimal.NewFromString(inStr)
-	if err != nil {
-		return decimal.Zero, decimal.Zero, decimal.Zero, err
-	}
-	return outputVAT, inputVAT, outputVAT.Sub(inputVAT), nil
+	return outputVAT, inputVAT, outputVAT.Sub(inputVAT), sources, nil
 }
 
 // GetPPNSummary returns PPN Keluaran - PPN Masukan, lock status, e-Faktur status
@@ -130,7 +187,7 @@ func (s *Service) GetPPNSummary(ctx context.Context, period, branchID string, al
 		branches = []string{br}
 	}
 
-	outVAT, inVAT, netVAT, err := computeVATTotals(ctx, s.pool, start, end, branches)
+	outVAT, inVAT, netVAT, sources, err := computeVATTotalsDetailed(ctx, s.pool, start, end, branches)
 	if err != nil {
 		return nil, shared.Internal("gagal menghitung ringkasan PPN", err)
 	}
@@ -141,6 +198,7 @@ func (s *Service) GetPPNSummary(ctx context.Context, period, branchID string, al
 		OutputVAT:          shared.FormatMoney(outVAT),
 		InputVAT:           shared.FormatMoney(inVAT),
 		NetVAT:             shared.FormatMoney(netVAT),
+		Sources:            sources,
 		LockStatus:         "open",
 		EFakturCounts:      map[string]int{"belum": 0, "diekspor": 0, "disetujui_djp": 0, "pengganti": 0, "batal": 0},
 		InputVATMatchCount: map[string]int{"cocok": 0, "beda": 0, "hanya_erp": 0, "hanya_coretax": 0},

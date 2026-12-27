@@ -962,3 +962,57 @@ func (s *Service) RenderBankReconciliationHTML(ctx context.Context, actor *auth.
 	}
 	return buildReportHTML("Laporan Rekonsiliasi Bank", company, fmt.Sprintf("%s · %s s/d %s", rep.BankAccountName, rep.PeriodStart, rep.PeriodEnd), headers, rows, notes), nil
 }
+
+// DeleteBankStatement deletes a bank statement that has not been finalized and has no matched lines (C-16).
+func (s *Service) DeleteBankStatement(ctx context.Context, actor *auth.Actor, statementID string, meta system.AuditMeta) error {
+	if err := auth.AuthorizeAny(actor, []string{"accounting:delete", "accounting:post"}, ""); err != nil {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var branchID, status, bankAccountID string
+	var periodStart, periodEnd string
+	err = tx.QueryRow(ctx, `
+		SELECT branch_id, status, bank_account_id, period_start::text, period_end::text
+		FROM bank_statement
+		WHERE id = $1 FOR UPDATE
+	`, statementID).Scan(&branchID, &status, &bankAccountID, &periodStart, &periodEnd)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return shared.NotFound("Rekening koran tidak ditemukan.")
+	}
+	if err != nil {
+		return shared.Internal("Gagal membaca rekening koran.", err)
+	}
+	if !actor.HasBranch(branchID) {
+		return shared.Forbidden("Anda tidak memiliki akses ke cabang rekening koran ini.")
+	}
+	if status == "finalized" {
+		return shared.Conflict("Rekening koran yang sudah difinalisasi tidak dapat dihapus.")
+	}
+
+	var matchedCount int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM bank_statement_line
+		WHERE statement_id = $1 AND match_status = 'matched'
+	`, statementID).Scan(&matchedCount); err != nil {
+		return shared.Internal("Gagal memeriksa status pencocokan baris.", err)
+	}
+	if matchedCount > 0 {
+		return shared.Conflict(fmt.Sprintf("Rekening koran masih memiliki %d baris yang sudah dicocokkan; batalkan pencocokan terlebih dahulu.", matchedCount))
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM bank_statement WHERE id = $1`, statementID); err != nil {
+		return shared.Internal("Gagal menghapus rekening koran.", err)
+	}
+
+	if err := system.WriteAuditTx(ctx, tx, actor, "bank_statement.deleted", "bank_statement", &statementID, &branchID,
+		map[string]any{"bankAccountId": bankAccountID, "periodStart": periodStart, "periodEnd": periodEnd, "status": status},
+		nil, "Hapus rekening koran belum final", meta); err != nil {
+		return shared.Internal("Gagal mencatat audit hapus rekening koran.", err)
+	}
+	return tx.Commit(ctx)
+}

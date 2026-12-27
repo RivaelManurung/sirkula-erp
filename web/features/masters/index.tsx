@@ -1,9 +1,11 @@
 "use client";
 
+import { validateTaxIds } from "@/lib/tax-id-fields";
+
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Calculator, Download } from "lucide-react";
+import { Calculator } from "lucide-react";
 import { api, apiAll, has, type Named } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
@@ -14,6 +16,7 @@ import { PageHeader } from "@/components/page-header";
 import { Status } from "@/components/table";
 import { DateInput } from "@/components/date-input";
 import { CustomFieldsInput, useCustomColumns, useHasCustomFields, withCustomValues } from "@/components/custom-fields";
+import { PartyDetails } from "./party-details";
 import { PartyPeople } from "./party-people";
 import { WarehouseTree } from "@/features/masters/warehouse-tree";
 import { AccountTree } from "@/features/masters/account-tree";
@@ -108,7 +111,7 @@ export function AccountsScreen() {
     statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"]),
   ];
   return <ResourceList screen={screen} config={{
-    endpoint: "/accounts", item: "Akun",
+    endpoint: "/accounts", item: "Akun", exportEntity: "accounts", importKind: "accounts",
     columns,
     renderRows: asTable ? undefined : (rows, open) => <AccountTree rows={rows} onOpen={open} />,
     headerAction: () => <>
@@ -353,7 +356,7 @@ export function WarehousesScreen() {
   const screen = findScreen("/inventory/warehouses");
   const types = { regular: "Biasa", transit: "Transit", quarantine: "Karantina" };
   return <ResourceList screen={screen} config={{
-    endpoint: "/warehouses", item: "Gudang",
+    endpoint: "/warehouses", item: "Gudang", exportEntity: "warehouses",
     renderRows: (rows, open) => <WarehouseTree rows={rows} onOpen={open} />,
     columns: [
       ...pairs({ code: "Kode", name: "Nama", branchName: "Cabang" }),
@@ -457,7 +460,7 @@ export function ItemsScreen() {
   const customColumns = useCustomColumns("item");
   const hasCustomItem = useHasCustomFields("item");
   return <ResourceList screen={screen} config={{
-    endpoint: "/items", item: "Barang", paged: true,
+    endpoint: "/items", item: "Barang", paged: true, exportEntity: "items", importKind: "items",
     detailHref: (row) => `/inventory/items/${row.id}`,
     columns: [
       ...pairs({ sku: "SKU", name: "Nama" }),
@@ -545,9 +548,8 @@ export function TerritoriesScreen() {
 export function PartiesScreen() {
   const user = useSession();
   const canEdit = has(user, "contacts:create");
-  const canExport = has(user, "contacts:export");
   const screen = findScreen("/contacts/list");
-  const kinds = { customer: "Pelanggan", supplier: "Pemasok", both: "Keduanya" };
+  const kinds = { customer: "Pelanggan", supplier: "Pemasok" };
   const customColumns = useCustomColumns("party");
   const hasCustomParty = useHasCustomFields("party");
   async function contactFields(row?: Row) {
@@ -573,7 +575,7 @@ export function PartiesScreen() {
   }
 
   function contactValues(values: Record<string, unknown>) {
-    const payload = withCustomValues(values);
+    const payload = withCustomValues(validateTaxIds(values));
     for (const key of ["addresses", "contacts"]) {
       if (typeof payload[key] === "string") payload[key] = JSON.parse(payload[key]);
     }
@@ -581,7 +583,7 @@ export function PartiesScreen() {
     return payload;
   }
   return <ResourceList screen={screen} config={{
-    endpoint: "/parties", item: "Kontak", paged: true,
+    endpoint: "/parties", item: "Kontak", paged: true, exportEntity: "parties", importKind: "parties",
     detailEndpoint: (row) => idPath("/parties", row),
     columns: [
       ...pairs({ code: "Kode", name: "Nama", npwp: "NPWP" }),
@@ -592,21 +594,13 @@ export function PartiesScreen() {
     details: [
       ...pairs({ code: "Kode", name: "Nama", npwp: "NPWP", nik: "NIK", nitku: "NITKU", taxCategory: "Kategori pajak" }),
       { key: "creditLimit", label: "Limit kredit", render: (r: Row) => str(r, "creditLimit") ? formatDecimal(str(r, "creditLimit")) : "—" },
-      { key: "addresses", label: "Alamat", render: (r: Row) => ((r.addresses ?? []) as { label: string; address: string; city?: string; postalCode?: string }[])
-        .map((item) => <div key={item.label + item.address}>{item.label}: {[item.address, item.city, item.postalCode].filter(Boolean).join(", ")}</div>) },
-      { key: "contacts", label: "Narahubung", render: (r: Row) => ((r.contacts ?? []) as { name: string; roleTitle?: string; phone?: string; email?: string }[])
-        .map((item) => <div key={item.name + (item.phone ?? "")}>{[item.name, item.roleTitle, item.phone, item.email].filter(Boolean).join(" · ")}</div>) },
     ],
+    detailContent: (row, reload) => <PartyDetails key={row.id} party={row} canEdit={canEdit} reload={reload} />,
     filters: [
       q("Cari kode atau nama"),
       { key: "kind", label: "Semua jenis", options: choices(kinds) },
       { key: "active", label: "Semua status", options: choices(activeStatuses) },
     ],
-    headerAction: canExport ? (query) => (
-      <a className="button outline" href={`/api/parties/export${query.size ? `?${query}` : ""}`} download>
-        <Download /> Ekspor CSV
-      </a>
-    ) : undefined,
     create: canEdit ? async () => ({
       title: "Tambah kontak", path: "/parties",
       fields: [
@@ -683,21 +677,6 @@ export function PartiesScreen() {
               ],
             };
           },
-        },
-        {
-          label: "Tambah rekening bank",
-          edit: () => ({
-            title: `Rekening bank pemasok — ${str(row, "name")}`,
-            path: `${idPath("/parties", row)}/bank-accounts`,
-            method: "POST" as const,
-            description: "Perubahan rekening bank pemasok dikirim ke inbox persetujuan dan baru berlaku setelah disetujui (MD-16, APR-08).",
-            fields: [
-              field("bankName", "Nama bank", { required: true }),
-              field("accountNumber", "Nomor rekening", { required: true }),
-              field("accountHolder", "Nama pemilik rekening", { required: true }),
-              field("branchName", "Cabang bank"),
-            ],
-          }),
         },
       ] : []),
     ] : [],

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Building2, Plus, Users } from "lucide-react";
+import { ExportButton } from "@/components/export-button";
 import type { Field } from "@/components/document-form";
 import { Status } from "@/components/table";
 import { api } from "@/lib/api";
@@ -100,6 +101,7 @@ export function EmployeesScreen({ path }: { path: string }) {
 
   return <>
     <Header title={hr.screen.title}>
+      {tab === "employees" && <ExportButton entity="employees" filters={branchId ? new URLSearchParams({ branchId }) : undefined} />}
       {hr.can("create") && <button type="button" className="button primary" onClick={() => hr.setForm(tab === "employees" ? employeeForm() : departmentForm())}>
         <Plus size={15} /> {tab === "employees" ? "Tambah karyawan" : "Tambah departemen"}
       </button>}

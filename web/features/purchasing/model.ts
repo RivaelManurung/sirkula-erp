@@ -1,7 +1,7 @@
 "use client";
 
 import { today } from "@/lib/business-date";
-import { apiAll, has, type SessionUser } from "@/lib/api";
+import { apiAll, has, isSalesRole, type SessionUser } from "@/lib/api";
 import type { Field } from "@/components/document-form";
 import type { Option } from "@/components/filter-bar";
 import { keptFields, parseJson, paymentLines, paymentRows, receiptAllocations } from "@/lib/purchasing";
@@ -21,7 +21,7 @@ export type Opts = {
   vendors: Option[];
   warehouses: (Option & { branchId?: string })[];
   banks: (Option & { branchId: string; accountId: string })[];
-  uoms: Option[];
+  uoms: (Option & { isIntegerOnly?: boolean })[];
   taxCodes: Option[];
   terms: Option[];
   termsTemplates: Option[];
@@ -99,13 +99,14 @@ const list = <T extends { id?: string }>(path: string) => apiAll<T>(path).then((
 
 export async function loadOpts(user: SessionUser): Promise<Opts> {
   const allow = (...permissions: string[]) => has(user, permissions);
+  const allowPurchaseOrders = !isSalesRole(user) && allow("purchase_orders:view");
   const scoped = <T extends { id: string }>(path: string, allowed: boolean) => allowed ? list<T>(path).catch(() => []) : Promise.resolve([]);
   const [branchRes, parties, warehouses, banks, uoms, taxCodes, terms, termsTemplates, withholding, accounts, items, prs, pos, receipts, bills] = await Promise.all([
     Promise.resolve(user.branches),
     list<{ id: string; name: string; isSupplier?: boolean }>("/parties").catch(() => []),
     list<{ id: string; name: string; branchId?: string; active?: boolean; type?: string }>("/warehouses?active=true").catch(() => []),
     scoped<{ id: string; name: string; branchId: string; active?: boolean; accountId: string }>("/bank-accounts", allow("invoices_payments:view", "accounting:view")),
-    list<{ id: string; name: string }>("/uoms").catch(() => []),
+    list<{ id: string; name: string; isIntegerOnly?: boolean }>("/uoms").catch(() => []),
     list<{ id: string; code: string; name: string }>("/tax-codes").catch(() => []),
     list<{ id: string; name: string }>("/payment-terms").catch(() => []),
     scoped<{ id: string; code: string; name: string; active?: boolean }>("/terms-templates", allow("documents:view")),
@@ -113,9 +114,9 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     scoped<{ id: string; code: string; name: string; frozen?: boolean; accountType?: string }>("/accounts?active=true&isGroup=false", allow("accounting:view", "financial_reports:view", "tax:view", "invoices_payments:view", "inventory:view", "admin_settings:view")),
     list<{ id: string; sku: string; name: string; itemType: string; baseUomId: string; hasBatch: boolean; hasSerial: boolean }>("/items").catch(() => []),
     list<{ id: string; number?: string }>("/purchase-requests?status=posted").catch(() => []),
-    list<{ id: string; number?: string; vendorName?: string; branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string }>("/purchase-orders?status=posted").catch(() => []),
+    scoped<{ id: string; number?: string; vendorName?: string; branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string }>("/purchase-orders?status=posted", allowPurchaseOrders),
     list<{ id: string; number?: string; vendorName?: string }>("/goods-receipts?status=posted").catch(() => []),
-    scoped<{ id: string; number?: string; vendorBillNo?: string; vendorName?: string; vendorId: string; outstandingAmount: string }>("/vendor-bills?status=posted", allow("invoices_payments:view")),
+    scoped<{ id: string; number?: string; vendorBillNo?: string; vendorName?: string; vendorId: string; outstandingAmount: string }>("/vendor-bills?status=posted", !isSalesRole(user) && allow("invoices_payments:view")),
   ]);
   const branches = branchRes;
   const vendorRows = parties.filter((p) => p.isSupplier !== false);
@@ -125,7 +126,7 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     vendors: vendorRows.map((v) => ({ value: v.id, label: v.name })),
     warehouses: warehouses.filter((w) => w.active !== false && w.type !== "transit").map((w) => ({ value: w.id, label: w.name, branchId: w.branchId })),
     banks: banks.filter((b) => b.active !== false).map((b) => ({ value: b.id, label: b.name, branchId: b.branchId, accountId: b.accountId })),
-    uoms: uoms.map((u) => ({ value: u.id, label: u.name })),
+    uoms: uoms.map((u) => ({ value: u.id, label: u.name, isIntegerOnly: u.isIntegerOnly })),
     taxCodes: taxCodes.map((t) => ({ value: t.id, label: `${t.code} - ${t.name}` })),
     terms: terms.map((t) => ({ value: t.id, label: t.name })),
     termsTemplates: termsTemplates.filter((t) => t.active !== false).map((t) => ({ value: t.id, label: `${t.code} - ${t.name}` })),

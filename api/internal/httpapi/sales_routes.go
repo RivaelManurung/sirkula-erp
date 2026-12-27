@@ -950,6 +950,14 @@ func (s *Server) registerSalesRoutes(prot *gin.RouterGroup) {
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
+	prot.POST("/sales-returns/:id/create-credit-note", func(c *gin.Context) {
+		data, err := sl.CreateCreditNoteFromSalesReturn(c.Request.Context(), currentActor(c), c.Param("id"), auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{"data": data})
+	})
 	prot.GET("/sales-returns/:id/print", func(c *gin.Context) {
 		salesPrintHTML(c, func() (string, error) {
 			return sl.PrintSalesReturn(c.Request.Context(), currentActor(c), c.Param("id"))

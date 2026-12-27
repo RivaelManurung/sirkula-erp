@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { FileFormatInput, TransferColumns } from "@/components/transfer-options";
+import { canImportKind, downloadFile, type FileFormat, type TransferColumn } from "@/lib/data-transfer";
 import { Download, KeyRound, ShieldCheck, Upload } from "lucide-react";
 import { api, has } from "@/lib/api";
 import { settings } from "@/lib/navigation";
@@ -243,7 +246,7 @@ export function AppSettingsScreen() {
     field("timezone", "Zona waktu", { kind: "select", required: true, options: ["Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura"].map((value) => ({ value, label: value })), hint: "Tanggal operasional pada layar memakai WIB." }),
     field("dateFormat", "Format tanggal", { kind: "select", required: true, options: ["DD-MM-YYYY", "DD/MM/YYYY", "YYYY-MM-DD", "DD MMM YYYY"].map((value) => ({ value, label: value })), hint: "Tersimpan sebagai preferensi. Sebagian layar memakai format tanggal Indonesia bawaan." }),
     field("numberFormat", "Format angka", { kind: "select", required: true, options: [{ value: "id-ID", label: "Indonesia" }, { value: "en-US", label: "Amerika Serikat" }], hint: "Tersimpan sebagai preferensi. Isian angka memakai format Indonesia." }),
-    field("sessionTtlMinutes", "Masa sesi (menit)", { kind: "integer", min: 15 }),
+    field("sessionTtlMinutes", "Masa sesi (menit)", { kind: "integer", min: 15, max: 10080 }),
     field("passwordMinLength", "Panjang minimal sandi", { kind: "integer", min: 8 }),
     field("passwordRequireUpper", "Wajib huruf kapital", { kind: "check" }),
     field("passwordRequireDigit", "Wajib angka", { kind: "check" }),
@@ -278,155 +281,195 @@ export function AppSettingsScreen() {
   }} />;
 }
 
-const importKinds = [
-  { value: "accounts", label: "Bagan akun (COA)" },
-  { value: "items", label: "Barang & jasa" },
-  { value: "parties", label: "Kontak" },
-  { value: "stock_opening", label: "Saldo awal stok (draft)" },
-  { value: "finance_opening", label: "Saldo awal keuangan (draft)" },
-];
+type ImportMode = "create" | "update";
+type ImportKind = {
+  kind: string;
+  label: string;
+  naturalKey?: string;
+  modes: ImportMode[];
+  columns: TransferColumn[];
+};
 
-// Mirrors imports.ImportBatch: previewData is the parsed CSV rows, errors lists the failures per line.
 type ImportPreview = {
   id: string;
-  kind: string;
   status: string;
+  mode: ImportMode;
+  fileFormat: FileFormat;
+  columns: string[];
   totalRows: number;
   validRows: number;
   errorRows: number;
   previewData: Record<string, string>[] | null;
   errors?: { row: number; field?: string; message: string }[] | null;
+  committedSummary?: { created: number; updated: number };
 };
 
 const importStatus: Record<string, string> = { preview: "Pratinjau", committed: "Sudah disimpan", failed: "Gagal" };
+const modeLabel = { create: "Tambah baru", update: "Perbarui yang sudah ada" };
 
 export function ImportsScreen() {
   const screen = findSetting("/settings/import");
   const user = useSession();
-  const canImport = has(user, "admin_settings:create");
-  const permissions: Record<string, string> = { accounts: "admin_settings:create", items: "items:create", parties: "contacts:create",
-    stock_opening: "inventory:create", finance_opening: "accounting:post" };
-  const availableKinds = canImport ? importKinds.filter((entry) => has(user, permissions[entry.value])) : [];
-  const [selection, setKind] = useState("items");
-  const kind = availableKinds.some((entry) => entry.value === selection) ? selection : availableKinds[0]?.value ?? "";
-  const [preview, setPreview] = useState<ImportPreview>();
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const requestedKind = useSearchParams().get("kind");
+  const [kinds, setKinds] = useState<ImportKind[]>();
+  const [kindError, setKindError] = useState("");
   const [version, setVersion] = useState(0);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ data: ImportKind[] | null }>("/imports/kinds", { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setKinds(data ?? []); })
+      .catch((err: Error) => { if (!controller.signal.aborted) setKindError(err.message); });
+    return () => controller.abort();
+  }, []);
 
-  async function handlePreview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
-    const file = input?.files?.[0];
-    if (!file) { setError("Pilih file CSV terlebih dahulu."); return; }
-    setBusy(true);
-    setError("");
-    setNotice("");
-    setPreview(undefined);
-    try {
-      const formData = new FormData();
-      formData.append("kind", kind);
-      formData.append("file", file);
-      const response = await fetch("/api/imports/preview", { method: "POST", body: formData });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.error?.message ?? "Pratinjau impor gagal.");
-      setPreview(payload?.data ?? payload);
-      setVersion((value) => value + 1);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCommit() {
-    if (!preview) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      await api(`/imports/${encodeURIComponent(preview.id)}/commit`, { method: "POST", body: JSON.stringify({}) });
-      setNotice("Impor selesai. Semua baris valid telah disimpan.");
-      setPreview(undefined);
-      setVersion((value) => value + 1);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const allowed = (kinds ?? []).filter((entry) => canImportKind(user, entry.kind));
   return <>
-    <PageHeader title={screen.title}>
-      {kind && <a className="button outline" href={`/api/imports/templates/${encodeURIComponent(kind)}`} download>
-        <Download /> Unduh templat CSV
-      </a>}
-    </PageHeader>
+    <PageHeader title={screen.title} />
     {notice && <p className="notice" role="status">{notice}</p>}
-    {error && <p className="form-message" style={{ margin: "12px 16px" }} role="alert">{error}</p>}
-    {kind && <div className="panel" style={{ maxWidth: 880 }}>
-      <form onSubmit={handlePreview} className="form-fields">
-        <label className="form-field">
-          <span>Jenis data</span>
-          <Select value={kind} onChange={(e) => { setKind(e.target.value); setPreview(undefined); }}>
-            {availableKinds.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-          </Select>
-        </label>
-        <label className="form-field">
-          <span>File CSV</span>
-          <input type="file" accept=".csv,text/csv" />
-        </label>
-        {kind === "stock_opening" && <p className="muted wide">Gunakan angka tanpa titik ribuan, misalnya 1000 atau 12.5. Untuk barang terlacak, isi kolom batch atau seri pada templat.</p>}
-        <div className="wide inline-actions" style={{ justifyContent: "flex-end" }}>
-          <button type="submit" className="button primary" disabled={busy}>
-            <Upload /> {busy ? "Memvalidasi…" : "Pratinjau & validasi"}
-          </button>
-        </div>
-      </form>
-      {preview && (
-        <div style={{ padding: "0 16px 16px", borderTop: "1px solid var(--border)" }}>
-          <div className="inline-actions" style={{ justifyContent: "space-between", padding: "12px 0" }}>
-            <span>
-              <strong>{preview.validRows}</strong> valid · <strong>{preview.errorRows}</strong> galat · {preview.totalRows} baris
-            </span>
-            <button type="button" className="button primary" disabled={busy || preview.errorRows > 0 || preview.validRows === 0}
-              onClick={handleCommit}>
-              Simpan hasil impor
-            </button>
-          </div>
-          {!!preview.errors?.length && (
-            <DataTable
-              title="Baris yang galat"
-              rows={preview.errors.map((item, index) => ({ id: String(index), ...item }))}
-              columns={[
-                { key: "row", label: "Baris", numeric: true, render: (r) => r.row },
-                { key: "field", label: "Kolom", render: (r) => r.field || "—" },
-                { key: "message", label: "Keterangan", render: (r) => r.message },
-              ]}
-            />
-          )}
-          {!!preview.previewData?.length && (
-            <DataTable
-              title="Pratinjau isi berkas"
-              rows={preview.previewData.map((item, index) => ({ ...item, id: String(index) }))}
-              columns={Object.keys(preview.previewData[0]).map((key) => ({ key, label: key, render: (r) => (r as Record<string, string>)[key] || "—" }))}
-            />
-          )}
-        </div>
-      )}
-    </div>}
-    <ResourceList key={version} screen={{ ...screen, title: "Riwayat impor", description: "Riwayat unggahan dan commit impor." }} config={{
+    {kindError ? <p className="form-message" role="alert">{kindError}</p> : !kinds ? <p className="muted" role="status">Memuat jenis impor…</p>
+      : allowed.length ? <ImportWizard key={requestedKind} kinds={allowed} requestedKind={requestedKind} onCommit={(message) => {
+        setNotice(message);
+        setVersion((value) => value + 1);
+      }} /> : <p className="notice">Anda belum memiliki izin mengimpor jenis data yang tersedia.</p>}
+    <ResourceList key={version} screen={{ ...screen, title: "Riwayat impor", description: "Riwayat unggahan dan penyimpanan impor." }} config={{
       endpoint: "/imports",
-      item: "Batch impor",
+      item: "Impor",
       columns: [
-        { key: "kind", label: "Jenis", render: (r: Row) => importKinds.find((i) => i.value === r.kind)?.label ?? "—" },
-        ...pairs({ fileName: "Nama file" }),
-        { key: "status", label: "Status", render: (r: Row) => importStatus[String(r.status)] ?? "—" },
-        { key: "validRows", label: "Valid", numeric: true, render: (r: Row) => String(r.validRows ?? 0) },
-        { key: "errorRows", label: "Galat", numeric: true, render: (r: Row) => String(r.errorRows ?? 0) },
+        { key: "kind", label: "Jenis", render: (row: Row) => kinds?.find((entry) => entry.kind === row.kind)?.label ?? "—" },
+        ...pairs({ fileName: "Nama berkas" }),
+        { key: "status", label: "Status", render: (row: Row) => importStatus[String(row.status)] ?? "—" },
+        { key: "validRows", label: "Valid", numeric: true },
+        { key: "errorRows", label: "Galat", numeric: true },
       ],
-      filters: [{ key: "kind", label: "Semua jenis", options: importKinds.map((i) => ({ value: i.value, label: i.label })) }],
+      filters: [{ key: "kind", label: "Semua jenis", options: kinds?.map((entry) => ({ value: entry.kind, label: entry.label })) ?? [] }],
     }} />
   </>;
+}
+
+function ImportWizard({ kinds, requestedKind, onCommit }: {
+  kinds: ImportKind[];
+  requestedKind: string | null;
+  onCommit: (message: string) => void;
+}) {
+  const [kind, setKind] = useState(kinds.find((entry) => entry.kind === requestedKind) ?? kinds[0]);
+  const [mode, setMode] = useState<ImportMode>(kind.modes[0]);
+  const [preview, setPreview] = useState<ImportPreview>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<"preview" | "commit" | "template">();
+  const pending = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [format, setFormat] = useState<FileFormat>("csv");
+  const [selected, setSelected] = useState(() => kind.columns.map((column) => column.key));
+
+  async function run(action: NonNullable<typeof busy>, request: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(action);
+    setError("");
+    try {
+      await request();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(undefined);
+      pending.current = false;
+    }
+  }
+
+  function resetPreview() {
+    setPreview(undefined);
+    setError("");
+  }
+
+  function handlePreview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const file = fileInput.current?.files?.[0];
+    resetPreview();
+    if (!file || !/\.(csv|xlsx)$/i.test(file.name)) { setError("Pilih berkas CSV atau Excel (.xlsx)."); return; }
+    if (file.size > 10 * 1024 * 1024) { setError("Ukuran berkas maksimal 10 MB."); return; }
+    void run("preview", async () => {
+      const body = new FormData();
+      body.set("kind", kind.kind);
+      body.set("mode", mode);
+      body.set("file", file);
+      const { data } = await api<{ data: ImportPreview }>("/imports/preview", { method: "POST", body });
+      setPreview(data);
+    });
+  }
+
+  const canCommit = preview?.status === "preview" && preview.errorRows === 0 && preview.validRows > 0
+    && preview.validRows === preview.totalRows && !preview.errors?.length;
+  const labelFor = (key: string) => kind.columns.find((column) => column.key === key)?.label ?? "Kolom tidak dikenal";
+  const previewColumns = (preview?.columns ?? Object.keys(preview?.previewData?.[0] ?? {})).filter((key) => kind.columns.some((column) => column.key === key));
+
+  return <div className="panel">
+    {error && <p className="form-message" role="alert">{error}</p>}
+    <form onSubmit={handlePreview} className="form-fields">
+      <label className="form-field"><span>Jenis data</span>
+        <Select disabled={!!busy} value={kind.kind} onChange={(event) => {
+          const next = kinds.find((entry) => entry.kind === event.target.value);
+          if (!next) return;
+          setKind(next);
+          setMode(next.modes[0]);
+          setSelected(next.columns.map((column) => column.key));
+          if (fileInput.current) fileInput.current.value = "";
+          resetPreview();
+        }}>
+          {kinds.map((entry) => <option key={entry.kind} value={entry.kind}>{entry.label}</option>)}
+        </Select>
+      </label>
+      <label className="form-field"><span>Mode impor</span>
+        <Select disabled={!!busy} value={mode} onChange={(event) => { setMode(event.target.value as ImportMode); resetPreview(); }}>
+          {kind.modes.map((value) => <option key={value} value={value}>{modeLabel[value]}</option>)}
+        </Select>
+      </label>
+      {mode === "update" && <p className="muted wide">Data dicocokkan dengan {kind.naturalKey ? labelFor(kind.naturalKey) : "kode"}. Hanya kolom dalam berkas yang diperbarui. Sel kosong mempertahankan nilai sebelumnya.</p>}
+      <label className="form-field wide"><span>Berkas CSV atau Excel (.xlsx)</span>
+        <input type="file" ref={fileInput} accept=".csv,.xlsx" required disabled={!!busy} onChange={resetPreview} />
+      </label>
+      {kind.kind === "stock_opening" && <p className="muted wide">Gunakan angka tanpa pemisah ribuan, misalnya 1000 atau 12.5. Isi kolom batch atau seri untuk barang terlacak.</p>}
+      <div className="wide inline-actions">
+        <button type="submit" className="button primary" disabled={!!busy}><Upload /> {busy === "preview" ? "Memvalidasi…" : "Pratinjau & validasi"}</button>
+      </div>
+    </form>
+    <details>
+      <summary className="form-header">Templat impor</summary>
+      <div className="form-fields">
+        <FileFormatInput value={format} onChange={setFormat} />
+        <TransferColumns key={kind.kind} columns={kind.columns} selected={selected} onChange={setSelected} />
+        <div className="wide inline-actions">
+          <button type="button" className="button outline" disabled={!!busy || !selected.length} onClick={() => void run("template", async () => {
+            const columns = kind.columns.filter((column) => selected.includes(column.key)).map((column) => column.key).join(",");
+            await downloadFile(`/imports/templates/${encodeURIComponent(kind.kind)}?${new URLSearchParams({ format, columns })}`, `${kind.kind}.${format}`);
+          })}><Download /> Unduh templat</button>
+        </div>
+      </div>
+    </details>
+    {preview && <div className="import-preview">
+      <div className="inline-actions">
+        <span><strong>{preview.validRows}</strong> valid · <strong>{preview.errorRows}</strong> galat · {preview.totalRows} baris</span>
+        <button type="button" className="button primary" disabled={!!busy || !canCommit} onClick={() => {
+          if (!canCommit) return;
+          void run("commit", async () => {
+            const { data } = await api<{ data: ImportPreview }>(`/imports/${encodeURIComponent(preview.id)}/commit`, { method: "POST" });
+            const summary = data.committedSummary;
+            onCommit(summary ? `Impor selesai. ${summary.created} ditambahkan dan ${summary.updated} diperbarui.` : "Impor selesai.");
+            setPreview(undefined);
+            if (fileInput.current) fileInput.current.value = "";
+          });
+        }}>{busy === "commit" ? "Menyimpan…" : "Simpan hasil impor"}</button>
+      </div>
+      {!!preview.errors?.length && <DataTable title="Baris yang galat"
+        rows={preview.errors.map((item, index) => ({ id: String(index), ...item }))}
+        columns={[
+          { key: "row", label: "Baris", numeric: true, render: (row) => row.row },
+          { key: "field", label: "Kolom", render: (row) => row.field ? labelFor(row.field) : "—" },
+          { key: "message", label: "Keterangan", render: (row) => row.message },
+        ]} />}
+      {!!preview.previewData?.length && !!previewColumns.length && <DataTable<{ id: string; values: Record<string, string> }> title="Pratinjau isi berkas"
+        rows={preview.previewData.map((values, index) => ({ id: String(index), values }))}
+        columns={previewColumns.map((key) => ({ key, label: labelFor(key), render: (row) => row.values[key] || "—" }))} />}
+    </div>}
+  </div>;
 }

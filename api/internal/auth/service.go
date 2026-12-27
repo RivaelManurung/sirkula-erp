@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -303,7 +304,14 @@ func (s *Service) Login(ctx context.Context, email, password string, meta LoginM
 	if err != nil {
 		return nil, shared.Internal("Gagal membuat token sesi.", err)
 	}
-	expiresAt := now.UTC().Add(s.sessionTTL)
+	ttl := s.sessionTTL
+	var ttlRaw string
+	if qerr := tx.QueryRow(ctx, `SELECT COALESCE(value->>'minutes', trim(both '"' from value::text)) FROM system_setting WHERE key = 'session_ttl_minutes'`).Scan(&ttlRaw); qerr == nil {
+		if mins, perr := strconv.Atoi(strings.TrimSpace(ttlRaw)); perr == nil && mins >= 15 && mins <= 10080 {
+			ttl = time.Duration(mins) * time.Minute
+		}
+	}
+	expiresAt := now.UTC().Add(ttl)
 	tokenHash := HashSessionToken(token)
 
 	if _, err := tx.Exec(ctx, `

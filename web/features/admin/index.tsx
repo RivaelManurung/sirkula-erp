@@ -1,5 +1,7 @@
 "use client";
 
+import { validateTaxIds } from "@/lib/tax-id-fields";
+
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Download } from "lucide-react";
@@ -39,7 +41,7 @@ export function CompanyScreen() {
       fiscalYearStartMonth: "Bulan awal tahun buku", logoUrl: "URL logo", letterhead: "Kop surat",
     }), dateColumn("updatedAt", "Terakhir diubah (WIB)", true)] : columns,
     actions: (row) => canEdit ? [{ label: "Ubah profil", edit: () => ({
-      title: "Ubah profil perusahaan", path: "/company", method: "PUT", fields: withValues(companyFields, row),
+      title: "Ubah profil perusahaan", path: "/company", method: "PUT", fields: withValues(companyFields, row), mapValues: validateTaxIds,
     }) }] : [],
   }} />;
 }

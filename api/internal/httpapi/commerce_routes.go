@@ -1225,6 +1225,9 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
 			return
 		}
+		if hdr := strings.TrimSpace(c.GetHeader("Idempotency-Key")); hdr != "" && strings.TrimSpace(in.IdempotencyKey) == "" {
+			in.IdempotencyKey = hdr
+		}
 		data, err := posSvc.CreateSale(c.Request.Context(), actor, in, auditMeta(c))
 		if err != nil {
 			writeErr(c, err)

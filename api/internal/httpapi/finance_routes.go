@@ -230,6 +230,13 @@ func (s *Server) registerFinanceRoutes(prot *gin.RouterGroup) {
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
+	prot.DELETE("/bank-statements/:id", func(c *gin.Context) {
+		if err := ops.DeleteBankStatement(c.Request.Context(), currentActor(c), c.Param("id"), auditMeta(c)); err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"deleted": true, "id": c.Param("id")}})
+	})
 	prot.POST("/bank-statements", func(c *gin.Context) {
 		var in cashbank.BankStatementInput
 		if err := c.ShouldBindJSON(&in); err != nil {

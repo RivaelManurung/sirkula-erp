@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CircleAlert, ShieldAlert } from "lucide-react";
+import { ClosingChecks, closingErrorDetails, type ClosingCheck } from "@/components/closing-checks";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
@@ -17,17 +18,15 @@ const txt = (r: Rec, k: string, fallback = "—") => {
   return v == null || v === "" ? fallback : String(v);
 };
 
-type Checklist = { allPassed?: boolean; items?: { code: string; label: string; passed: boolean; details?: string }[] };
+type Checklist = { allPassed?: boolean; items?: ClosingCheck[]; checks?: ClosingCheck[] };
 
 function ChecklistResult({ title, result }: { title: string; result: Checklist }) {
-  return <div style={{ marginTop: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
-    <strong>{title}</strong> <Status tone={result.allPassed ? "good" : "bad"}>{result.allPassed ? "Siap ditutup" : "Belum siap"}</Status>
-    <ul style={{ margin: "8px 0 0 18px" }}>
-      {(result.items ?? []).map((item) => <li key={item.code}>
-        <Status tone={item.passed ? "good" : "bad"}>{item.passed ? "Lulus" : "Periksa"}</Status> {item.label} {item.details ? `— ${item.details}` : ""}
-      </li>)}
-    </ul>
-  </div>;
+  const checks = result.checks ?? result.items ?? [];
+  const passed = result.allPassed ?? (checks.length > 0 && checks.every((item) => item.passed));
+  return <section className="document-section">
+    <strong>{title}</strong> <Status tone={passed ? "good" : "bad"}>{passed ? "Siap ditutup" : "Belum siap"}</Status>
+    <ClosingChecks checks={checks} />
+  </section>;
 }
 
 function findScreen(path: string) {
@@ -59,7 +58,10 @@ export function ClosingScreen({ path }: { path: string }) {
   async function checkPeriod(id: string) {
     setProblem(""); setNotice("");
     try {
-      const r = await api<{ data: Checklist }>(`/closing/period-checklist?periodId=${encodeURIComponent(id)}`);
+      const r = await api<{ data: Checklist }>(`/periods/${encodeURIComponent(id)}/checklist`).catch((error: unknown) => {
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
+        return api<{ data: Checklist }>(`/closing/period-checklist?periodId=${encodeURIComponent(id)}`);
+      });
       setPeriodChecklist(r.data);
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa checklist periode.");
@@ -69,7 +71,10 @@ export function ClosingScreen({ path }: { path: string }) {
   async function checkYear(id: string) {
     setProblem(""); setNotice("");
     try {
-      const r = await api<{ data: Checklist }>(`/closing/year-checklist?fiscalYearId=${encodeURIComponent(id)}`);
+      const r = await api<{ data: Checklist }>(`/fiscal-years/${encodeURIComponent(id)}/checklist`).catch((error: unknown) => {
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
+        return api<{ data: Checklist }>(`/closing/year-checklist?fiscalYearId=${encodeURIComponent(id)}`);
+      });
       setYearChecklist(r.data);
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa checklist tahun buku.");
@@ -130,6 +135,7 @@ export function ClosingScreen({ path }: { path: string }) {
         ? "Periode akan dikunci. Transaksi baru pada periode ini akan ditolak."
         : "Jurnal penutup akan dibuat untuk setiap cabang dan tahun buku akan ditutup."}
       submitLabel="Konfirmasi penutupan"
+      renderErrorDetails={closingErrorDetails}
       fields={[{ name: "reason", label: "Alasan penutupan", kind: "textarea", required: true }]}
       onClose={() => setClosing(undefined)}
       onSave={async ({ reason }) => {

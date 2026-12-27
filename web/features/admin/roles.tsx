@@ -97,7 +97,7 @@ function PermissionMatrix({ catalog, permissions, editable = false }: {
               </label>
               : <span className="permission-state">
                 {allowed ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}
-                <span className="permission-caption">{allowed ? "Diizinkan" : "Akses ditolak"}</span>
+                <span className="permission-caption">{allowed ? "Diizinkan" : "–"}</span>
               </span>}
             </td>;
           })}

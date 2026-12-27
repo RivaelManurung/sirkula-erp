@@ -224,3 +224,7 @@ export function calculateDocumentTotals(
     total: fromScaledBigInt(dpp + tax, 2),
   };
 }
+
+export function hasFractionalQuantity(value: string) {
+  return /^-?\d+\.\d*[1-9]\d*$/.test(value.trim());
+}

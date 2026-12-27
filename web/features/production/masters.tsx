@@ -86,7 +86,9 @@ export function RoutingsScreen() {
           { name: "workCenterId", label: "Pusat kerja", options: picks(available), required: true },
           { name: "operationName", label: "Nama operasi", required: true },
           { name: "stdHours", label: "Jam standar", kind: "decimal", required: true },
-        ], { minimum: 1, initial: operations.map((operation) => ({
+        ], { minimum: 1, defaults: (rows) => ({
+          sequence: String(rows.reduce((max, entry) => /^[1-9]\d{0,8}$/.test(entry.sequence ?? "") ? Math.max(max, parseInt(entry.sequence, 10)) : max, 0) + 1),
+        }), initial: operations.map((operation) => ({
           sequence: str(operation, "sequence"), workCenterId: str(operation, "workCenterId"),
           operationName: str(operation, "operationName"), stdHours: formatDecimal(str(operation, "stdHours")),
         })) }),
@@ -141,6 +143,7 @@ export function BomsScreen() {
     const showIdentity = !newVersion;
     const routingPicks = picks(routings.filter((routing) => routing.active || routing.id === row?.routingId));
     const lines = row ? childrenOf(row, "lines") : [];
+    const baseUoms = new Map(items.map((item) => [item.id, str(item, "baseUomId")]));
 
     return {
       title: newBom ? "Tambah BOM" : newVersion ? "Buat versi BOM baru" : "Ubah BOM",
@@ -148,8 +151,8 @@ export function BomsScreen() {
       path: row ? rowPath(endpoint, row.id) + (newVersion ? "/new-version" : "") : endpoint,
       fields: [
         ...(newBom ? [pick("branchId", "Cabang", picks(user.branches), user.branches.length === 1 ? user.branches[0].id : "")] : []),
+        field("code", "Kode BOM", { value: newVersion ? "" : row ? str(row, "code") : "", required: true }),
         ...(showIdentity ? [
-          field("code", "Kode BOM", { value: row ? str(row, "code") : "", required: true }),
           pick("itemId", "Barang jadi", picks(items), row ? str(row, "itemId") : ""),
           pick("uomId", "Satuan hasil", picks(uoms), row ? str(row, "uomId") : ""),
         ] : []),
@@ -158,7 +161,9 @@ export function BomsScreen() {
         pick("status", "Status", bomStatuses, newVersion || !row ? "draft" : str(row, "status")),
         ...withValues([field("isDefault", "BOM utama", { kind: "check" }), notes], newVersion && row ? { ...row, isDefault: false } : row),
         repeating("lines", "Bahan", [
-          { name: "itemId", label: "Barang", options: picks(items), required: true },
+          { name: "itemId", label: "Barang", options: picks(items).map((item) => ({
+            ...item, defaults: { uomId: baseUoms.get(item.value) ?? "" },
+          })), required: true },
           { name: "uomId", label: "Satuan", options: picks(uoms), required: true },
           { name: "qty", label: "Kuantitas", kind: "decimal", required: true },
           { name: "scrapPercent", label: "Scrap (%)", kind: "decimal", required: true },

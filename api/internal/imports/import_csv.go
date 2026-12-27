@@ -3,13 +3,10 @@ package imports
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/csv"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -95,7 +92,7 @@ func importRequiredPerm(kind string) string {
 		return "items:create"
 	case KindParties:
 		return "contacts:create"
-	case KindStockOpening:
+	case KindWarehouses, KindStockOpening:
 		return "inventory:create"
 	case KindFinanceOpening:
 		return "accounting:post"
@@ -422,101 +419,7 @@ func ValidateImportCSV(kind string, content []byte) (*ValidationResult, error) {
 
 // PreviewCSVImport validates a CSV upload, checks duplicate committed SHA-256 (AC-16), and saves a preview batch (ADM-11).
 func (s *Service) PreviewCSVImport(ctx context.Context, actor *auth.Actor, kind, fileName string, content []byte, meta system.AuditMeta) (*ImportBatch, error) {
-	if err := auth.Authorize(actor, "admin_settings:create", ""); err != nil {
-		return nil, err
-	}
-	if reqPerm := importRequiredPerm(kind); reqPerm != "admin_settings:create" {
-		if err := auth.Authorize(actor, reqPerm, ""); err != nil {
-			return nil, err
-		}
-	}
-	kind = strings.TrimSpace(kind)
-	if _, ok := templates[kind]; !ok {
-		return nil, shared.BadRequest(fmt.Sprintf("Jenis impor tidak dikenal: %s", kind))
-	}
-	if len(content) == 0 {
-		return nil, shared.BadRequest("Isi berkas CSV tidak boleh kosong.")
-	}
-
-	sum := sha256.Sum256(content)
-	fileHash := hex.EncodeToString(sum[:])
-
-	var existingID string
-	err := s.pool.QueryRow(ctx, `
-		SELECT id FROM import_batch
-		WHERE kind = $1 AND file_sha256 = $2 AND status = 'committed'
-		LIMIT 1
-	`, kind, fileHash).Scan(&existingID)
-	if err == nil {
-		return nil, shared.Conflict(fmt.Sprintf("Berkas impor yang sama sudah pernah dikomit pada batch %s (AC-16).", existingID))
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, shared.Internal("Gagal memeriksa duplikasi berkas impor.", err)
-	}
-
-	valRes, err := ValidateImportCSV(kind, content)
-	if err != nil {
-		return nil, err
-	}
-
-	previewJSON, err := json.Marshal(valRes.PreviewRows)
-	if err != nil {
-		return nil, shared.Internal("Gagal menyusun data pratinjau impor.", err)
-	}
-	errJSON, err := json.Marshal(valRes.Errors)
-	if err != nil {
-		return nil, shared.Internal("Gagal menyusun data error impor.", err)
-	}
-
-	safeFileName := filepath.Base(strings.TrimSpace(fileName))
-	if safeFileName == "" || safeFileName == "." {
-		safeFileName = kind + ".csv"
-	}
-
-	batch := &ImportBatch{
-		ID:           shared.NewID("imp"),
-		Kind:         kind,
-		FileName:     safeFileName,
-		FileSHA256:   fileHash,
-		Status:       "preview",
-		TotalRows:    valRes.TotalRows,
-		ValidRows:    valRes.ValidRows,
-		ErrorRows:    valRes.ErrorRows,
-		PreviewData:  previewJSON,
-		ErrorData:    errJSON,
-		CommittedIDs: json.RawMessage(`[]`),
-		CreatedBy:    actor.ID,
-		Errors:       valRes.Errors,
-	}
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, shared.Internal("Gagal memulai transaksi pratinjau impor.", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	err = tx.QueryRow(ctx, `
-		INSERT INTO import_batch (id, kind, file_name, file_sha256, status, total_rows, valid_rows, error_rows, preview_data, error_data, committed_ids, created_by)
-		VALUES ($1, $2, $3, $4, 'preview', $5, $6, $7, $8, $9, '[]'::jsonb, $10)
-		RETURNING created_at, updated_at
-	`, batch.ID, batch.Kind, batch.FileName, batch.FileSHA256, batch.TotalRows, batch.ValidRows, batch.ErrorRows, batch.PreviewData, batch.ErrorData, batch.CreatedBy).Scan(&batch.CreatedAt, &batch.UpdatedAt)
-	if err != nil {
-		return nil, shared.Internal("Gagal menyimpan batch pratinjau impor.", err)
-	}
-
-	if err := writeImportAuditTx(ctx, tx, actor, "import.preview", batch.ID, map[string]any{
-		"kind":      batch.Kind,
-		"fileName":  batch.FileName,
-		"totalRows": batch.TotalRows,
-		"validRows": batch.ValidRows,
-		"errorRows": batch.ErrorRows,
-	}, "Pratinjau impor CSV", meta); err != nil {
-		return nil, shared.Internal("Gagal mencatat audit pratinjau impor.", err)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, shared.Internal("Gagal commit pratinjau impor.", err)
-	}
-	return batch, nil
+	return s.PreviewImport(ctx, actor, kind, ModeCreate, fileName, content, meta)
 }
 
 // CommitImportBatch atomically commits all validated rows of a preview batch in a single DB transaction (ADM-11, AC-16, BR-12).
@@ -536,16 +439,17 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var batch ImportBatch
+	var colsRaw json.RawMessage
 	err = tx.QueryRow(ctx, `
-		SELECT id, kind, file_name, file_sha256, status, total_rows, valid_rows, error_rows,
-		       preview_data, error_data, committed_ids, created_by, committed_by, committed_at, created_at, updated_at
+		SELECT id, kind, mode, file_format, columns, file_name, file_sha256, status, total_rows, valid_rows, error_rows,
+		       preview_data, error_data, committed_ids, committed_summary, created_by, committed_by, committed_at, created_at, updated_at
 		FROM import_batch
 		WHERE id = $1
 		FOR UPDATE
 	`, batchID).Scan(
-		&batch.ID, &batch.Kind, &batch.FileName, &batch.FileSHA256, &batch.Status,
+		&batch.ID, &batch.Kind, &batch.Mode, &batch.FileFormat, &colsRaw, &batch.FileName, &batch.FileSHA256, &batch.Status,
 		&batch.TotalRows, &batch.ValidRows, &batch.ErrorRows,
-		&batch.PreviewData, &batch.ErrorData, &batch.CommittedIDs,
+		&batch.PreviewData, &batch.ErrorData, &batch.CommittedIDs, &batch.CommittedSummary,
 		&batch.CreatedBy, &batch.CommittedBy, &batch.CommittedAt, &batch.CreatedAt, &batch.UpdatedAt,
 	)
 	if err != nil {
@@ -554,6 +458,7 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 		}
 		return nil, shared.Internal("Gagal membaca batch impor.", err)
 	}
+	_ = json.Unmarshal(colsRaw, &batch.Columns)
 
 	if batch.Status == "committed" {
 		return nil, shared.Conflict("Batch impor sudah pernah dikomit (AC-16).")
@@ -573,19 +478,39 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 	}
 
 	var committedIDs []string
-	switch batch.Kind {
-	case KindAccounts:
-		committedIDs, err = commitAccountsTx(ctx, tx, rows)
-	case KindItems:
-		committedIDs, err = commitItemsTx(ctx, tx, rows)
-	case KindParties:
-		committedIDs, err = commitPartiesTx(ctx, tx, rows)
-	case KindStockOpening:
-		committedIDs, err = commitStockOpeningTx(ctx, tx, actor, rows)
-	case KindFinanceOpening:
-		committedIDs, err = commitFinanceOpeningTx(ctx, tx, actor, rows)
-	default:
-		err = shared.BadRequest(fmt.Sprintf("Jenis impor tidak dikenal: %s", batch.Kind))
+	summary := CommittedSummary{}
+	if batch.Mode == ModeUpdate {
+		switch batch.Kind {
+		case KindAccounts:
+			committedIDs, err = updateAccountsTx(ctx, tx, rows, batch.Columns)
+		case KindItems:
+			committedIDs, err = updateItemsTx(ctx, tx, rows, batch.Columns)
+		case KindParties:
+			committedIDs, err = updatePartiesTx(ctx, tx, rows, batch.Columns)
+		case KindWarehouses:
+			committedIDs, err = updateWarehousesTx(ctx, tx, rows, batch.Columns)
+		default:
+			err = shared.BadRequest(fmt.Sprintf("Mode perbarui tidak didukung untuk jenis impor: %s", batch.Kind))
+		}
+		summary.Updated = len(committedIDs)
+	} else {
+		switch batch.Kind {
+		case KindAccounts:
+			committedIDs, err = commitAccountsTx(ctx, tx, rows)
+		case KindItems:
+			committedIDs, err = commitItemsTx(ctx, tx, rows)
+		case KindParties:
+			committedIDs, err = commitPartiesTx(ctx, tx, rows)
+		case KindWarehouses:
+			committedIDs, err = commitWarehousesTx(ctx, tx, rows)
+		case KindStockOpening:
+			committedIDs, err = commitStockOpeningTx(ctx, tx, actor, rows)
+		case KindFinanceOpening:
+			committedIDs, err = commitFinanceOpeningTx(ctx, tx, actor, rows)
+		default:
+			err = shared.BadRequest(fmt.Sprintf("Jenis impor tidak dikenal: %s", batch.Kind))
+		}
+		summary.Created = len(committedIDs)
 	}
 	if err != nil {
 		return nil, err
@@ -595,17 +520,19 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 	if err != nil {
 		return nil, shared.Internal("Gagal memformat daftar ID hasil impor.", err)
 	}
+	summaryJSON, _ := json.Marshal(summary)
 
 	err = tx.QueryRow(ctx, `
 		UPDATE import_batch
 		SET status = 'committed',
 		    committed_ids = $2,
-		    committed_by = $3,
+		    committed_summary = $3,
+		    committed_by = $4,
 		    committed_at = now(),
 		    updated_at = now()
 		WHERE id = $1
-		RETURNING status, committed_ids, committed_by, committed_at, updated_at
-	`, batch.ID, idsJSON, actor.ID).Scan(&batch.Status, &batch.CommittedIDs, &batch.CommittedBy, &batch.CommittedAt, &batch.UpdatedAt)
+		RETURNING status, committed_ids, committed_summary, committed_by, committed_at, updated_at
+	`, batch.ID, idsJSON, summaryJSON, actor.ID).Scan(&batch.Status, &batch.CommittedIDs, &batch.CommittedSummary, &batch.CommittedBy, &batch.CommittedAt, &batch.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return nil, shared.Conflict("Berkas impor yang sama sudah pernah dikomit (AC-16).")
@@ -615,9 +542,12 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 
 	if err := writeImportAuditTx(ctx, tx, actor, "import.committed", batch.ID, map[string]any{
 		"kind":          batch.Kind,
+		"mode":          batch.Mode,
 		"fileName":      batch.FileName,
 		"committedRows": len(committedIDs),
-	}, "Komit impor CSV atomik", meta); err != nil {
+		"created":       summary.Created,
+		"updated":       summary.Updated,
+	}, "Komit impor data atomik", meta); err != nil {
 		return nil, shared.Internal("Gagal mencatat audit komit impor.", err)
 	}
 

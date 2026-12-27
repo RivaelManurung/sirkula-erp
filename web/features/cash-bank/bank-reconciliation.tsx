@@ -42,6 +42,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
   const [banks, setBanks] = useState<Option[]>([]);
   const [branches, setBranches] = useState<Option[]>([]);
   const [importing, setImporting] = useState(false);
+  const [deleting, setDeleting] = useState<Rec | null>(null);
   const [finalizeOpen, setFinalizeOpen] = useState(false);
   const [unmatchTarget, setUnmatchTarget] = useState<{ statementLineId: string; journalLineId: string } | null>(null);
   const [problem, setProblem] = useState("");
@@ -175,6 +176,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const canCreate = has(user, "invoices_payments:create");
   const canPost = has(user, "invoices_payments:post");
+  const canDelete = has(user, ["accounting:delete", "accounting:post"]);
   const lines: Rec[] = Array.isArray(selected?.lines) ? (selected.lines as Rec[]).map((l, i) => ({ ...l, id: String(l.id ?? i) })) : [];
 
   return <>
@@ -237,8 +239,8 @@ export function BankReconciliationScreen({ path }: { path: string }) {
         : <DataTable rows={statements} title="Daftar rekening koran" columns={[
           { key: "fileName", label: "File", render: (r) => txt(r, "fileName", txt(r, "bankAccountName", "Rekening koran")) },
           { key: "bankAccountName", label: "Rekening", render: (r) => txt(r, "bankAccountName") },
-          { key: "periodStart", label: "Mulai", render: (r) => txt(r, "periodStart") },
-          { key: "periodEnd", label: "Sampai", render: (r) => txt(r, "periodEnd") },
+          { key: "periodStart", label: "Mulai", render: (r) => showDate(txt(r, "periodStart", "")) },
+          { key: "periodEnd", label: "Sampai", render: (r) => showDate(txt(r, "periodEnd", "")) },
           { key: "openingBalance", label: "Saldo awal", numeric: true, render: (r) => formatDecimal(String(r.openingBalance ?? "0")) },
           { key: "closingBalance", label: "Saldo akhir", numeric: true, render: (r) => formatDecimal(String(r.closingBalance ?? "0")) },
           { key: "status", label: "Status", render: (r) => <Status tone={r.status === "finalized" ? "good" : "warn"}>{statusLabels[String(r.status)] ?? "—"}</Status> },
@@ -254,6 +256,8 @@ export function BankReconciliationScreen({ path }: { path: string }) {
           <h2>Rincian rekonsiliasi: {txt(selected, "fileName", txt(selected, "bankAccountName", ""))}</h2>
           <span className="inline-actions">
             <a className="button" href={`/api/bank-statements/${encodeURIComponent(selected.id)}/print`} target="_blank" rel="noreferrer"><Printer /> Laporan cetak</a>
+            {canDelete && selected.status !== "finalized" && !lines.some((line) => line.matchStatus === "matched") &&
+              <button type="button" className="button outline" onClick={() => setDeleting(selected)}>Hapus rekening koran</button>}
             {selected.status !== "finalized" && canPost && (
               <button type="button" className="button primary" onClick={() => setFinalizeOpen(true)}>Finalisasi</button>
             )}
@@ -291,7 +295,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
 
         {selectedLine && (
           <div style={{ marginTop: 16, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-            <h3>Kandidat jurnal untuk mutasi {txt(selectedLine, "txDate")} ({formatDecimal(abs(selectedLine.signedAmount))})</h3>
+            <h3>Kandidat jurnal untuk mutasi {showDate(txt(selectedLine, "txDate", ""))} ({formatDecimal(abs(selectedLine.signedAmount))})</h3>
             {candidates.length === 0 ? <p className="muted">Tidak ada kandidat baris jurnal belum direkonsiliasi.</p> : <>
               <DataTable rows={candidates} title="Kandidat baris jurnal" columns={[
                 { key: "select", label: "Pilih", render: (r) => (
@@ -322,6 +326,20 @@ export function BankReconciliationScreen({ path }: { path: string }) {
       </section>
     )}
 
+    {deleting && <DocumentForm title="Hapus rekening koran" submitLabel="Hapus rekening koran"
+      description={`Hapus ${txt(deleting, "fileName", "rekening koran ini")} beserta seluruh baris mutasinya?`}
+      fields={[]} onClose={() => setDeleting(null)}
+      onSave={async () => {
+        await api(`/bank-statements/${encodeURIComponent(deleting.id)}`, { method: "DELETE" });
+        setDeleting(null);
+        setSelected(null);
+        setSelectedLine(null);
+        setCandidates([]);
+        setCheckedJurnal({});
+        setReport(null);
+        setNotice("Rekening koran dihapus.");
+        setRevision((value) => value + 1);
+      }} />}
     {finalizeOpen && selected && (
       <DocumentForm
         title="Finalisasi rekonsiliasi bank"

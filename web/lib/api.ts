@@ -10,8 +10,13 @@ export type SessionUser = {
 };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  readonly status: number;
+  readonly details?: unknown;
+
+  constructor(status: number, message: string, details?: unknown) {
     super(message);
+    this.status = status;
+    this.details = details;
   }
 }
 
@@ -19,7 +24,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   let response: Response;
   try {
     const headers = new Headers(options.headers);
-    if (options.body) headers.set("Content-Type", "application/json");
+    if (typeof options.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     response = await fetch(`/api${path}`, { ...options, headers, cache: "no-store" });
   } catch (error) {
     if (options.signal?.aborted) throw error;
@@ -31,7 +36,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       window.location.replace("/login");
     }
     throw new ApiError(response.status, result?.error?.message ??
-      (response.status >= 500 ? "Layanan API sedang tidak tersedia." : "Respons API tidak dapat dibaca."));
+      (response.status >= 500 ? "Layanan API sedang tidak tersedia." : "Respons API tidak dapat dibaca."), result?.error?.details);
   }
   return result as T;
 }
@@ -39,6 +44,10 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 export function has(user: SessionUser, permission: string | string[]) {
   const permissions = Array.isArray(permission) ? permission : [permission];
   return permissions.some((item) => user.permissions.includes(item));
+}
+
+export function isSalesRole(user: SessionUser) {
+  return user.roles?.some((role) => role.code === "sales") === true;
 }
 
 /**

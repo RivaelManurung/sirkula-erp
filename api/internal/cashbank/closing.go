@@ -16,12 +16,22 @@ import (
 	"sirkula/api/internal/system"
 )
 
+// PendingDocSummary identifies an unposted/pending document blocking period close (C-11).
+type PendingDocSummary struct {
+	DocType   string `json:"docType"`
+	DocNumber string `json:"docNumber"`
+	DocDate   string `json:"docDate"`
+	Status    string `json:"status"`
+}
+
 // ChecklistItem represents a single pre-close validation check (FIN-13).
 type ChecklistItem struct {
-	Code    string `json:"code"`
-	Label   string `json:"label"`
-	Passed  bool   `json:"passed"`
-	Details string `json:"details"`
+	Code         string              `json:"code"`
+	Label        string              `json:"label"`
+	Passed       bool                `json:"passed"`
+	Details      string              `json:"details"`
+	PendingCount int                 `json:"pendingCount,omitempty"`
+	PendingDocs  []PendingDocSummary `json:"pendingDocs,omitempty"`
 }
 
 // PeriodChecklist holds all readiness checks before closing an accounting period.
@@ -83,7 +93,7 @@ func (s *Service) GetPeriodChecklist(ctx context.Context, actor *auth.Actor, per
 
 	items := []ChecklistItem{}
 
-	// 1. Draft/pending documents in period
+	// 1. Draft/pending documents in period (C-11: sertakan hingga 20 dokumen tertunda)
 	var pendingDocs int
 	_ = s.pool.QueryRow(ctx, `
 		SELECT (
@@ -94,13 +104,43 @@ func (s *Service) GetPeriodChecklist(ctx context.Context, actor *auth.Actor, per
 			SELECT count(*) FROM sales_invoice WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
 		) + (
 			SELECT count(*) FROM payment WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
+		) + (
+			SELECT count(*) FROM pos_sale WHERE posting_date BETWEEN $1::date AND $2::date AND status = 'draft'
 		)
 	`, startDate, endDate).Scan(&pendingDocs)
+	var pendingList []PendingDocSummary
+	if pendingDocs > 0 {
+		if pdRows, qerr := s.pool.Query(ctx, `
+			SELECT doc_type, doc_number, doc_date, status FROM (
+				SELECT 'expense_claim' AS doc_type, COALESCE(number, id) AS doc_number, posting_date::text AS doc_date, status FROM expense_claim WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
+				UNION ALL
+				SELECT 'vendor_bill', COALESCE(number, id), posting_date::text, status FROM vendor_bill WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
+				UNION ALL
+				SELECT 'sales_invoice', COALESCE(number, id), posting_date::text, status FROM sales_invoice WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
+				UNION ALL
+				SELECT 'payment', COALESCE(number, id), posting_date::text, status FROM payment WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
+				UNION ALL
+				SELECT 'pos_sale', COALESCE(number, id), posting_date::text, status FROM pos_sale WHERE posting_date BETWEEN $1::date AND $2::date AND status = 'draft'
+			) t
+			ORDER BY doc_date, doc_type, doc_number
+			LIMIT 20
+		`, startDate, endDate); qerr == nil {
+			defer pdRows.Close()
+			for pdRows.Next() {
+				var pd PendingDocSummary
+				if err := pdRows.Scan(&pd.DocType, &pd.DocNumber, &pd.DocDate, &pd.Status); err == nil {
+					pendingList = append(pendingList, pd)
+				}
+			}
+		}
+	}
 	items = append(items, ChecklistItem{
-		Code:    "NO_PENDING_DOCS",
-		Label:   "Tidak ada dokumen draft/menunggu di periode",
-		Passed:  pendingDocs == 0,
-		Details: fmt.Sprintf("%d dokumen belum diposting/dibatalkan", pendingDocs),
+		Code:         "NO_PENDING_DOCS",
+		Label:        "Tidak ada dokumen draft/menunggu di periode",
+		Passed:       pendingDocs == 0,
+		Details:      fmt.Sprintf("%d dokumen belum diposting/dibatalkan", pendingDocs),
+		PendingCount: pendingDocs,
+		PendingDocs:  pendingList,
 	})
 
 	// 2. Bank statements finalized

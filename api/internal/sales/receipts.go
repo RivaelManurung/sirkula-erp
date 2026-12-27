@@ -208,6 +208,12 @@ func (s *Service) ListCustomerReceipts(ctx context.Context, actor *auth.Actor, b
 		args = append(args, kind)
 		idx++
 	}
+	// B-18: peran sales hanya melihat penerimaan milik pelanggan sendiri atau tanpa pemilik.
+	if isOwnerScoped(actor) {
+		where += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM party po WHERE po.id = cr.customer_id AND (po.owner_id IS NULL OR po.owner_id = $%d))", idx)
+		args = append(args, actor.ID)
+		idx++
+	}
 
 	var total int
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM customer_receipt cr `+where, args...).Scan(&total); err != nil {
@@ -302,6 +308,13 @@ func (s *Service) GetCustomerReceipt(ctx context.Context, actor *auth.Actor, id 
 	}
 	if err := requireBranch(actor, r.BranchID); err != nil {
 		return nil, err
+	}
+	if isOwnerScoped(actor) {
+		var ownerID *string
+		_ = s.pool.QueryRow(ctx, `SELECT owner_id FROM party WHERE id = $1`, r.CustomerID).Scan(&ownerID)
+		if ownerID != nil && strings.TrimSpace(*ownerID) != "" && strings.TrimSpace(*ownerID) != actor.ID {
+			return nil, shared.Forbidden("Anda tidak memiliki akses ke penerimaan pelanggan milik pengguna lain.")
+		}
 	}
 
 	drows, err := s.pool.Query(ctx, `

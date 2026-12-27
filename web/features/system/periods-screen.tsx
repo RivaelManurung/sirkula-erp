@@ -1,5 +1,6 @@
 "use client";
 
+import { closingErrorDetails } from "@/components/closing-checks";
 import { ResourceList } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { has } from "@/lib/api";
@@ -43,7 +44,7 @@ export function PeriodsScreen() {
       label: "Kunci periode", edit: () => ({
         title: "Kunci periode", label: "Kunci", path: `${idPath("/periods", row)}/lock`,
         description: "Posting dan pembatalan bertanggal pada periode ini akan ditolak.",
-        fields: [reason()],
+        fields: [reason(true)], renderErrorDetails: closingErrorDetails, successMessage: "Periode dikunci.",
       }),
     }] : row.status === "locked" && has(user, "accounting:cancel") ? [{
       label: "Buka kembali", edit: () => ({

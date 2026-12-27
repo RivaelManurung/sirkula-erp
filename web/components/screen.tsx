@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
-import { has } from "@/lib/api";
-import { screens } from "@/lib/navigation";
+import { canAccessScreen, screens } from "@/lib/navigation";
 import { AuditScreen, BranchesScreen, CompanyScreen, NumberingScreen, UsersScreen } from "@/features/admin";
 import { AppSettingsScreen, EffectiveAccessScreen, ImportsScreen, UserDefaultsScreen } from "@/features/admin/access-import";
 import { DocumentsScreen } from "@/features/documents";
@@ -296,7 +295,7 @@ export function WorkScreen({ path }: { path: keyof typeof content }) {
   const screen = screens.find((item) => item.path === path);
   const Content = content[path];
   if (!screen || !Content) return null;
-  if (screen.permissions && !has(user, screen.permissions)) return <>
+  if (!canAccessScreen(user, screen)) return <>
     <PageHeader title={screen.title} />
     <EmptyState icon={ShieldAlert} title="Akses ditolak" description="Akun Anda tidak memiliki hak untuk membuka halaman ini."
       action={<Link href="/" className="button">Kembali ke beranda</Link>} />

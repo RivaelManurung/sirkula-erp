@@ -63,7 +63,7 @@ export async function stockEditor(kind: Kind, path: string, user: SessionUser, r
       const payload = entry.lines.map((line, index) => {
         const label = `Baris ${index + 1}`;
         const item = items.data.find((candidate) => candidate.id === line.itemId);
-        if (!item || (kind !== "transfer" && !line.warehouseId)) throw new Error(`${label}: pilih barang dan gudang.`);
+        if (!item || item.active === false || (kind !== "transfer" && !line.warehouseId)) throw new Error(`${label}: pilih barang aktif dan gudang.`);
         const signed = line.amount.trim().startsWith("-");
         const magnitude = kind === "value" ? "" : parseQtyInput(line.amount.trim().replace(/^-/, ""), label);
         const amount = kind === "value" ? parseSignedIdrAmount(line.amount) : signed ? `-${magnitude}` : magnitude;
@@ -81,6 +81,9 @@ export async function stockEditor(kind: Kind, path: string, user: SessionUser, r
         const allocations = line.allocations.map((allocation) => {
           if (item.hasBatch && !allocation.batchNo?.trim() && !allocation.batchId) throw new Error(`${label}: isi nomor batch.`);
           if (item.hasSerial && !allocation.serialNo?.trim() && !allocation.serialId) throw new Error(`${label}: isi nomor seri.`);
+          if (kind === "adjustment" && signed && allocation.expiryDate && allocation.expiryDate < String(values.postingDate)) {
+            throw new Error(`${label}: pilih retur ke pemasok atau pemusnahan untuk mengeluarkan batch kedaluwarsa.`);
+          }
           const baseQty = item.hasSerial ? "1" : parseQtyInput(allocation.baseQty || "", `${label}, qty batch`);
           if (compareDecimal(baseQty, "0") <= 0) throw new Error(`${label}: qty batch harus lebih dari nol.`);
           return {

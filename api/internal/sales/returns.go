@@ -822,11 +822,12 @@ func reverseReturnStockTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, id,
 // =========================================================================
 
 type CreditNoteLineInput struct {
-	ItemID      string `json:"itemId,omitempty"`
-	Description string `json:"description"`
-	Qty         string `json:"qty"`
-	UnitPrice   string `json:"unitPrice"`
-	TaxCodeID   string `json:"taxCodeId,omitempty"`
+	ItemID            string `json:"itemId,omitempty"`
+	SalesReturnLineID string `json:"salesReturnLineId,omitempty"`
+	Description       string `json:"description"`
+	Qty               string `json:"qty"`
+	UnitPrice         string `json:"unitPrice"`
+	TaxCodeID         string `json:"taxCodeId,omitempty"`
 }
 
 type CreditNoteInput struct {
@@ -1110,11 +1111,11 @@ func (s *Service) CreateCreditNote(ctx context.Context, actor *auth.Actor, in Cr
 	for i, cl := range clines {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO credit_note_line (
-				id, credit_note_id, line_no, item_id, description, qty, unit_price, line_subtotal,
+				id, credit_note_id, line_no, item_id, sales_return_line_id, description, qty, unit_price, line_subtotal,
 				tax_code_id, tax_rate_id, tax_rate_percent, tax_dpp_numerator, tax_dpp_denominator,
 				tax_price_inclusive, tax_base, tax_amount, line_total
-			) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8::numeric,$9,$10,$11::numeric,$12,$13,$14,$15::numeric,$16::numeric,$17::numeric)
-		`, shared.NewID("cnl"), id, i+1, strPtr(cl.in.ItemID), cl.in.Description, qtyStr(cl.qty), cl.up.StringFixed(6), moneyStr(cl.sub),
+			) VALUES ($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9::numeric,$10,$11,$12::numeric,$13,$14,$15,$16::numeric,$17::numeric,$18::numeric)
+		`, shared.NewID("cnl"), id, i+1, strPtr(cl.in.ItemID), strPtr(cl.in.SalesReturnLineID), cl.in.Description, qtyStr(cl.qty), cl.up.StringFixed(6), moneyStr(cl.sub),
 			strPtr(cl.tax.TaxCodeID), strPtr(cl.tax.TaxRateID), cl.tax.RatePercent.StringFixed(4), cl.tax.DPPNum, cl.tax.DPPDen,
 			cl.tax.PriceInclusive, moneyStr(cl.tax.TaxBase), moneyStr(cl.tax.TaxAmount), moneyStr(cl.tax.LineTotal)); err != nil {
 			return nil, shared.Internal("Gagal menyimpan baris nota kredit/debit.", err)
@@ -1124,6 +1125,94 @@ func (s *Service) CreateCreditNote(ctx context.Context, actor *auth.Actor, in Cr
 		return nil, shared.Internal("Gagal menyimpan transaksi.", err)
 	}
 	return s.GetCreditNote(ctx, actor, id)
+}
+
+// CreateCreditNoteFromSalesReturn membuat draf nota kredit langsung dari retur penjualan terposting (B-13).
+func (s *Service) CreateCreditNoteFromSalesReturn(ctx context.Context, actor *auth.Actor, salesReturnID string, meta system.AuditMeta) (*CreditNote, error) {
+	if err := requirePerm(actor, "invoices_payments", "create"); err != nil {
+		return nil, err
+	}
+	var branchID, customerID, status, reason string
+	var invID *string
+	err := s.pool.QueryRow(ctx, `
+		SELECT branch_id, customer_id, sales_invoice_id, status, reason
+		FROM sales_return WHERE id = $1
+	`, salesReturnID).Scan(&branchID, &customerID, &invID, &status, &reason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Retur penjualan tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca retur penjualan.", err)
+	}
+	if err := requireBranch(actor, branchID); err != nil {
+		return nil, err
+	}
+	if status != "posted" {
+		return nil, shared.Conflict("Nota kredit hanya dapat dibuat dari retur penjualan berstatus terposting.")
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT srl.id, srl.item_id, COALESCE(i.name, ''), srl.qty::text,
+		       COALESCE((SELECT sil.unit_price FROM sales_invoice_line sil
+		                 WHERE sil.delivery_note_line_id = srl.delivery_note_line_id
+		                 ORDER BY sil.id LIMIT 1),
+		                COALESCE(i.default_sales_price, 0))::text,
+		       COALESCE((SELECT sil.tax_code_id FROM sales_invoice_line sil
+		                 WHERE sil.delivery_note_line_id = srl.delivery_note_line_id
+		                 ORDER BY sil.id LIMIT 1), '')
+		FROM sales_return_line srl
+		JOIN item i ON i.id = srl.item_id
+		WHERE srl.sales_return_id = $1
+		ORDER BY srl.line_no ASC
+	`, salesReturnID)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca baris retur penjualan.", err)
+	}
+	defer rows.Close()
+
+	var lines []CreditNoteLineInput
+	for rows.Next() {
+		var lineID, itemID, itemName, qtyStrVal, priceStr, taxCodeID string
+		if err := rows.Scan(&lineID, &itemID, &itemName, &qtyStrVal, &priceStr, &taxCodeID); err != nil {
+			continue
+		}
+		var usedStr string
+		_ = s.pool.QueryRow(ctx, `
+			SELECT COALESCE(SUM(cnl.qty), 0)::text
+			FROM credit_note_line cnl
+			JOIN credit_note cn ON cn.id = cnl.credit_note_id
+			WHERE cnl.sales_return_line_id = $1 AND cn.status IN ('draft','approved','posted')
+		`, lineID).Scan(&usedStr)
+		rem := mustDec(qtyStrVal).Sub(mustDec(usedStr))
+		if !rem.IsPositive() {
+			continue
+		}
+		lines = append(lines, CreditNoteLineInput{
+			ItemID:            itemID,
+			SalesReturnLineID: lineID,
+			Description:       "Retur: " + itemName,
+			Qty:               qtyStr(rem),
+			UnitPrice:         priceStr,
+			TaxCodeID:         taxCodeID,
+		})
+	}
+	if len(lines) == 0 {
+		return nil, shared.Conflict("Seluruh kuantitas pada retur penjualan ini sudah dibuatkan nota kredit.")
+	}
+	invIDStr := ""
+	if invID != nil {
+		invIDStr = *invID
+	}
+	return s.CreateCreditNote(ctx, actor, CreditNoteInput{
+		BranchID:       branchID,
+		CustomerID:     customerID,
+		Direction:      "credit",
+		Kind:           "return",
+		SalesInvoiceID: invIDStr,
+		SalesReturnID:  salesReturnID,
+		Reason:         reason,
+		Lines:          lines,
+	}, meta)
 }
 
 func (s *Service) UpdateCreditNote(ctx context.Context, actor *auth.Actor, id string, version int, in CreditNoteInput, meta system.AuditMeta) (*CreditNote, error) {
@@ -1260,6 +1349,55 @@ func (s *Service) PostCreditNote(ctx context.Context, actor *auth.Actor, id stri
 	}
 	if _, err := system.RequireOpenPeriodTx(ctx, tx, postingDate); err != nil {
 		return nil, err
+	}
+
+	// B-13: guard atomik agar total qty yang dikreditkan tidak melebihi qty retur penjualan terposting.
+	if direction == "credit" {
+		retRows, qerr := tx.Query(ctx, `
+			SELECT sales_return_line_id, qty::text
+			FROM credit_note_line
+			WHERE credit_note_id = $1 AND sales_return_line_id IS NOT NULL
+		`, id)
+		if qerr != nil {
+			return nil, shared.Internal("Gagal memeriksa relasi retur pada nota kredit.", qerr)
+		}
+		type retRef struct {
+			lineID string
+			qty    decimal.Decimal
+		}
+		var refs []retRef
+		for retRows.Next() {
+			var lid, qStr string
+			if err := retRows.Scan(&lid, &qStr); err == nil {
+				refs = append(refs, retRef{lineID: lid, qty: mustDec(qStr)})
+			}
+		}
+		retRows.Close()
+		for _, r := range refs {
+			var maxQtyStr, usedQtyStr, retStatus string
+			if err := tx.QueryRow(ctx, `
+				SELECT srl.qty::text, sr.status
+				FROM sales_return_line srl
+				JOIN sales_return sr ON sr.id = srl.sales_return_id
+				WHERE srl.id = $1 FOR UPDATE OF srl
+			`, r.lineID).Scan(&maxQtyStr, &retStatus); err != nil {
+				return nil, shared.NotFound("Baris retur penjualan yang dirujuk tidak ditemukan.")
+			}
+			if retStatus != "posted" {
+				return nil, shared.Conflict("Retur penjualan yang dirujuk belum berstatus terposting.")
+			}
+			_ = tx.QueryRow(ctx, `
+				SELECT COALESCE(SUM(cnl.qty), 0)::text
+				FROM credit_note_line cnl
+				JOIN credit_note cn ON cn.id = cnl.credit_note_id
+				WHERE cnl.sales_return_line_id = $1
+				  AND cn.status = 'posted'
+				  AND cn.id <> $2
+			`, r.lineID, id).Scan(&usedQtyStr)
+			if mustDec(usedQtyStr).Add(r.qty).GreaterThan(mustDec(maxQtyStr)) {
+				return nil, shared.Conflict("Total kuantitas nota kredit melebihi sisa kuantitas retur penjualan yang dapat dikreditkan (B-13).")
+			}
+		}
 	}
 
 	arAccID, err := resolveAccountTx(ctx, tx, "sales", "receivable_account", "receivable")

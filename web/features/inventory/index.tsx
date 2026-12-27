@@ -7,7 +7,7 @@ import { salesChainTypeToHref } from "@/lib/sales";
 import { useSearchParams } from "next/navigation";
 import { Download, Printer } from "lucide-react";
 import { api, apiAll, has } from "@/lib/api";
-import { compareDecimal, formatDecimal } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, mulDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { choices, dateColumn, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
 import { ResourceList, str, type Action, type Row } from "@/components/resource-list";
@@ -45,27 +45,22 @@ const qualityStatuses = {
 export function StockBalancesScreen() {
   const user = useSession();
   const canCost = has(user, "costing:view");
-  const canExport = has(user, "inventory:export");
   const screen = findScreen("/inventory/stock");
   return <ResourceList screen={screen} config={{
     endpoint: "/inventory/balances",
+    exportEntity: "stock_balances",
     item: "Saldo stok",
     columns: [
       ...pairs({ itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang" }),
       { key: "qty", label: "Qty", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
       ...(canCost ? [
-        { key: "avgCost", label: "HPP rata-rata", numeric: true, render: (r: Row) => r.avgCost !== undefined ? formatDecimal(str(r, "avgCost")) : "—" },
+        { key: "avgCost", label: "HPP rata-rata", numeric: true, render: (r: Row) => r.avgCost !== undefined ? formatDecimal(mulDecimal(str(r, "avgCost"), "1", 2)) : "—" },
         { key: "value", label: "Nilai stok", numeric: true, render: (r: Row) => r.value !== undefined ? formatDecimal(str(r, "value")) : "—" },
       ] : []),
     ],
     filters: [
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
     ],
-    headerAction: canExport ? (query) => (
-      <a className="button outline" href={`/api/inventory/balances/export${query.size ? `?${query}` : ""}`} download>
-        <Download /> Ekspor CSV
-      </a>
-    ) : undefined,
   }} />;
 }
 
@@ -158,6 +153,7 @@ function stockDocActions(basePath: string, row: Row, canPost: boolean, canCancel
         title: `Posting ${str(row, "number") || "draf stok"}`,
         description: "Saldo stok dan jurnal terkait akan diperbarui dalam satu transaksi.",
         label: "Posting",
+        successMessage: "Dokumen stok diposting.",
         path: `${idPath(basePath, row)}/post`,
         idempotent: true,
         versioned: true,
@@ -520,7 +516,7 @@ export function StockValuationReportScreen() {
       ...pairs({ itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang" }),
       { key: "qty", label: "Qty", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
       ...(canCost ? [
-        { key: "avgCost", label: "HPP rata-rata", numeric: true, render: (r: Row) => r.avgCost !== undefined ? formatDecimal(str(r, "avgCost")) : "—" },
+        { key: "avgCost", label: "HPP rata-rata", numeric: true, render: (r: Row) => r.avgCost !== undefined ? formatDecimal(mulDecimal(str(r, "avgCost"), "1", 2)) : "—" },
         { key: "value", label: "Nilai", numeric: true, render: (r: Row) => r.value !== undefined ? formatDecimal(str(r, "value")) : "—" },
       ] : []),
     ],

@@ -224,7 +224,9 @@ type ApprovalFilter struct {
 
 type ApprovalView struct {
 	approvalInfo
-	CanDecide bool `json:"canDecide"`
+	CanDecide     bool   `json:"canDecide"`
+	RequesterName string `json:"requesterName,omitempty"`
+	BranchCode    string `json:"branchCode,omitempty"`
 }
 
 func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f ApprovalFilter) ([]ApprovalView, int, error) {
@@ -240,8 +242,11 @@ func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f Approv
 		status = "menunggu"
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT `+approvalCols+`, count(*) OVER()
-		FROM approval_request r LEFT JOIN role ro ON ro.id = r.required_role_id
+		SELECT `+approvalCols+`, COALESCE(u.name, ''), COALESCE(b.code, ''), count(*) OVER()
+		FROM approval_request r
+		LEFT JOIN role ro ON ro.id = r.required_role_id
+		LEFT JOIN app_user u ON u.id = r.requested_by
+		LEFT JOIN branch b ON b.id = r.branch_id
 		WHERE ($1 = 'semua' OR r.status = $1)
 		  AND ($2 = '' OR r.doc_type = $2)
 		  AND ($3 = '' OR r.branch_id = $3)
@@ -256,16 +261,23 @@ func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f Approv
 	total := 0
 	for rows.Next() {
 		var a approvalInfo
+		var reqName, brCode string
 		var c int
 		if err := rows.Scan(&a.ID, &a.DocType, &a.DocID, &a.DocNumber, &a.BranchID, &a.Amount, &a.RequiredRoleID,
-			&a.RequiredRole, &a.OnApprove, &a.Status, &a.RequestedBy, &a.Reason, &a.DecidedBy, &a.DecidedAt, &a.RequestedAt, &c); err != nil {
+			&a.RequiredRole, &a.OnApprove, &a.Status, &a.RequestedBy, &a.Reason, &a.DecidedBy, &a.DecidedAt, &a.RequestedAt,
+			&reqName, &brCode, &c); err != nil {
 			return nil, 0, shared.Internal("Gagal memindai antrean persetujuan.", err)
 		}
 		total = c
 		if !actor.HasBranch(a.BranchID) {
 			continue
 		}
-		out = append(out, ApprovalView{approvalInfo: a, CanDecide: a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID})
+		out = append(out, ApprovalView{
+			approvalInfo:  a,
+			CanDecide:     a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID,
+			RequesterName: reqName,
+			BranchCode:    brCode,
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, shared.Internal("Gagal membaca antrean persetujuan.", err)

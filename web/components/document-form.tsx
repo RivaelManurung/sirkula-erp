@@ -22,7 +22,7 @@ export type Field = {
   render?: () => ReactNode;
 };
 
-export function DocumentForm({ title, description, fields, submitLabel = "Simpan", fullHref, page = false, onClose, onSave, onReload }: {
+export function DocumentForm({ title, description, fields, submitLabel = "Simpan", fullHref, page = false, onClose, onSave, onReload, renderErrorDetails }: {
   page?: boolean;
   fullHref?: string;
   title: string;
@@ -32,6 +32,7 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
   onClose: () => void;
   onSave: (values: Record<string, unknown>) => Promise<void>;
   onReload?: () => void;
+  renderErrorDetails?: (details: unknown) => ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -39,6 +40,7 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [errorDetails, setErrorDetails] = useState<unknown>();
   const [conflict, setConflict] = useState(false);
 
   function close() {
@@ -85,7 +87,8 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
       try {
         await onSave(readFormValues(event.currentTarget, fields));
       } catch (failure) {
-        const problem = failure as Error & { status?: number };
+        const problem = failure as Error & { status?: number; details?: unknown };
+        setErrorDetails(problem.details);
         setError(problem.message);
         setConflict(problem.status === 409 && !!onReload);
         setBusy(false);
@@ -100,6 +103,7 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
         {error && <div className="form-message" role="alert">{error}
           {conflict && <div><button type="button" className="button" onClick={onReload}>Muat ulang data</button></div>}
         </div>}
+        {error && renderErrorDetails?.(errorDetails)}
         <FormFields fields={fields} onChange={() => setDirty(true)} />
       </div>
       <footer className="form-footer">

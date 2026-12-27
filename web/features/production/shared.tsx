@@ -12,7 +12,7 @@ import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
 import { DataTable } from "@/components/table";
 import { api, apiAll } from "@/lib/api";
-import { formatDecimal, parseIdrQty } from "@/lib/decimal";
+import { formatDecimal, groupTyping, parseIdrQty } from "@/lib/decimal";
 import { productionScreens } from "@/lib/navigation";
 import { field, statusColumn } from "@/lib/screen-fields";
 
@@ -74,7 +74,7 @@ export function decimal(raw: unknown, label: string, scale = 6, optional = false
 
 export function amountField(name: string, label: string, value = "", required = true): Field {
   return field(name, label, { required, render: () => <label className="form-field"><span>{label}{required && " *"}</span>
-    <input name={name} inputMode="decimal" required={required} defaultValue={formatDecimal(value)} />
+    <input name={name} inputMode="decimal" required={required} defaultValue={formatDecimal(value)} onChange={(event) => groupTyping(event.currentTarget, event.nativeEvent)} />
   </label> });
 }
 
@@ -94,14 +94,17 @@ type EntryColumn = {
   label: string;
   required?: boolean;
   kind?: "decimal" | "date" | "month";
-  options?: Option[];
+  options?: (Option & { defaults?: InputRow })[];
 };
 
+type RowDefaults = InputRow | ((rows: InputRow[]) => InputRow);
+
 function RepeatFields({ name, label, columns, initial, minimum, maximum, defaults }: {
-  name: string; label: string; columns: EntryColumn[]; initial: InputRow[]; minimum: number; maximum?: number; defaults: InputRow;
+  name: string; label: string; columns: EntryColumn[]; initial: InputRow[]; minimum: number; maximum?: number; defaults: RowDefaults;
 }) {
   const [rows, setRows] = useState(() => {
-    const values = initial.length ? initial : Array.from({ length: minimum }, () => defaults);
+    const values = [...initial];
+    while (values.length < minimum) values.push(typeof defaults === "function" ? defaults(values) : defaults);
     return values.map((value, index) => ({ key: index, value }));
   });
   const [nextKey, setNextKey] = useState(rows.length);
@@ -114,8 +117,10 @@ function RepeatFields({ name, label, columns, initial, minimum, maximum, default
           const { name, label, required, kind, options } = column;
           const current = value[name] ?? "";
           const onChange = (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+            if (kind === "decimal" && event.currentTarget instanceof HTMLInputElement) groupTyping(event.currentTarget, event.nativeEvent);
             const next = event.target.value;
-            setRows((old) => old.map((row) => row.key === key ? { key, value: { ...row.value, [name]: next } } : row));
+            const changes = options?.find((option) => option.value === next)?.defaults;
+            setRows((old) => old.map((row) => row.key === key ? { key, value: { ...row.value, ...changes, [name]: next } } : row));
           };
           return <label className="form-field" key={name}>
             <span>{label}{required && " *"}</span>
@@ -134,14 +139,14 @@ function RepeatFields({ name, label, columns, initial, minimum, maximum, default
       </div>
     </div>)}
     <div><button type="button" className="button" disabled={maximum !== undefined && rows.length >= maximum} onClick={() => {
-      setRows((old) => [...old, { key: nextKey, value: defaults }]);
+      setRows((old) => [...old, { key: nextKey, value: typeof defaults === "function" ? defaults(old.map((row) => row.value)) : defaults }]);
       setNextKey(nextKey + 1);
     }}><Plus /> Tambah baris {label.toLowerCase()}</button></div>
   </fieldset>;
 }
 
 export function repeating(name: string, label: string, columns: EntryColumn[], config: {
-  initial?: InputRow[]; minimum?: number; maximum?: number; defaults?: InputRow;
+  initial?: InputRow[]; minimum?: number; maximum?: number; defaults?: RowDefaults;
 } = {}): Field {
   return field(name, label, { render: () => <RepeatFields name={name} label={label} columns={columns}
     initial={config.initial ?? []} minimum={config.minimum ?? 0} maximum={config.maximum} defaults={config.defaults ?? {}} /> });

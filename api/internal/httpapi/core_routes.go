@@ -229,10 +229,12 @@ func (s *Server) registerCoreRoutes(prot *gin.RouterGroup) {
 
 	// 17. Imports & Exports (ADM-11, ADM-12, AC-16)
 	prot.GET("/imports", s.handleListImports)
+	prot.GET("/imports/kinds", s.handleListImportKinds)
 	prot.GET("/imports/templates/:kind", s.handleGetImportTemplate)
 	prot.POST("/imports/preview", s.handlePreviewImport)
 	prot.POST("/imports/:batchId/commit", s.handleCommitImport)
 	prot.GET("/imports/:batchId", s.handleGetImportBatch)
+	prot.GET("/exports/:entity/columns", s.handleGetExportColumns)
 	prot.GET("/exports/:entity", s.handleExportEntityCSV)
 }
 
@@ -2005,17 +2007,30 @@ func (s *Server) handleGetImportBatch(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"data": data})
 }
+func (s *Server) handleListImportKinds(c *gin.Context) {
+	if err := auth.Authorize(currentActor(c), "admin_settings:view", ""); err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": imports.ListImportKinds()})
+}
 func (s *Server) handleGetImportTemplate(c *gin.Context) {
-	fname, data, err := imports.GetTemplateCSV(c.Param("kind"))
+	format := c.Query("format")
+	var cols []string
+	if raw := strings.TrimSpace(c.Query("columns")); raw != "" {
+		cols = strings.Split(raw, ",")
+	}
+	fname, contentType, data, err := imports.GetTemplate(c.Param("kind"), format, cols)
 	if err != nil {
 		writeErr(c, err)
 		return
 	}
 	c.Header("Content-Disposition", `attachment; filename="`+fname+`"`)
-	c.Data(http.StatusOK, "text/csv; charset=utf-8", data)
+	c.Data(http.StatusOK, contentType, data)
 }
 func (s *Server) handlePreviewImport(c *gin.Context) {
 	kind := c.PostForm("kind")
+	mode := c.PostForm("mode")
 	fileName := ""
 	var content []byte
 
@@ -2030,18 +2045,20 @@ func (s *Server) handlePreviewImport(c *gin.Context) {
 	} else {
 		var body struct {
 			Kind     string `json:"kind"`
+			Mode     string `json:"mode"`
 			FileName string `json:"fileName"`
 			CSV      string `json:"csv"`
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
-			writeErr(c, shared.BadRequest("Unggah file CSV atau kirim JSON {kind, fileName, csv}."))
+			writeErr(c, shared.BadRequest("Unggah file CSV/XLSX atau kirim JSON {kind, fileName, csv, mode}."))
 			return
 		}
 		kind = body.Kind
+		mode = body.Mode
 		fileName = body.FileName
 		content = []byte(body.CSV)
 	}
-	data, err := s.imp.PreviewCSVImport(c.Request.Context(), currentActor(c), kind, fileName, content, auditMeta(c))
+	data, err := s.imp.PreviewImport(c.Request.Context(), currentActor(c), kind, mode, fileName, content, auditMeta(c))
 	if err != nil {
 		writeErr(c, err)
 		return
@@ -2056,6 +2073,15 @@ func (s *Server) handleCommitImport(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"data": data})
 }
+func (s *Server) handleGetExportColumns(c *gin.Context) {
+	actor := currentActor(c)
+	meta, err := imports.GetExportColumns(actor, c.Param("entity"), platform.HasCostingAccess(actor))
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": meta})
+}
 func (s *Server) handleExportEntityCSV(c *gin.Context) {
 	actor := currentActor(c)
 	params := map[string]string{}
@@ -2064,11 +2090,11 @@ func (s *Server) handleExportEntityCSV(c *gin.Context) {
 			params[k] = vals[0]
 		}
 	}
-	fname, data, err := s.imp.ExportEntityCSV(c.Request.Context(), actor, c.Param("entity"), params, platform.HasCostingAccess(actor))
+	fname, contentType, data, err := s.imp.ExportEntity(c.Request.Context(), actor, c.Param("entity"), params, platform.HasCostingAccess(actor))
 	if err != nil {
 		writeErr(c, err)
 		return
 	}
 	c.Header("Content-Disposition", `attachment; filename="`+fname+`"`)
-	c.Data(http.StatusOK, "text/csv; charset=utf-8", data)
+	c.Data(http.StatusOK, contentType, data)
 }

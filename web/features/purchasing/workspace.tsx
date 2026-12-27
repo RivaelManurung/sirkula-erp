@@ -1,6 +1,6 @@
 "use client";
 
-import { today } from "@/lib/business-date";
+import { showDate, today } from "@/lib/business-date";
 import { actionLabel } from "@/lib/action-label";
 import { CustomFields, CustomFieldsView, useCustomFields } from "@/components/custom-fields";
 import { DateInput } from "@/components/date-input";
@@ -13,8 +13,8 @@ import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
-import { api, apiAll, ApiError, has } from "@/lib/api";
-import { formatDecimal, groupTyping, parseIdrAmount, parseIdrQty, sumDecimals } from "@/lib/decimal";
+import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
+import { formatDecimal, groupTyping, hasFractionalQuantity, parseIdrAmount, parseIdrQty, sumDecimals } from "@/lib/decimal";
 import { billRow, billRows, chainTypeToHref, docSlugToChainType, isZeroDecimalString, lineQty, receiveRows, keptFields, parseJson, remainingQtyString } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
@@ -64,7 +64,7 @@ export function PurchaseDocPage({ slug, id }: { slug: string; id?: string }) {
   const apiSlug = routeToSlug[slug] ?? slug;
   const cfg = docConfigs[apiSlug];
   const perms = cfg ? docPerms[cfg.slug] : undefined;
-  const canView = !!perms && has(user, perms.view);
+  const canView = !!perms && has(user, perms.view) && !(isSalesRole(user) && ["purchase-orders", "vendor-bills", "supplier-payments"].includes(apiSlug));
   if (!cfg || !perms || !canView) return <>
     <PageHeader title="Pembelian" />
     <EmptyState icon={ShieldAlert} title="Akses ditolak" description="Akun Anda tidak memiliki hak untuk membuka halaman ini." action={<Link className="button" href="/">Kembali ke beranda</Link>} />
@@ -119,9 +119,9 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     let live = true;
     const isBill = cfg.slug === "vendor-bills";
     const loadReceipts = async () => {
-      const { data } = await apiAll<Row & { id?: string }>(`/goods-receipts?status=posted`);
-      const matched = data.filter((gr) => String(gr.poId ?? "") === poId);
-      return Promise.all(matched.map((gr) => api<{ data: Row }>(`/goods-receipts/${encodeURIComponent(String(gr.id))}`).then((r) => r.data)));
+      const query = new URLSearchParams({ status: "posted", poId });
+      const { data } = await apiAll<Row & { id?: string }>(`/goods-receipts?${query}`);
+      return Promise.all(data.map((gr) => api<{ data: Row }>(`/goods-receipts/${encodeURIComponent(String(gr.id))}`).then((r) => r.data)));
     };
     Promise.all([api<{ data: Row }>(`/purchase-orders/${encodeURIComponent(poId)}`), isBill ? loadReceipts().catch(() => {
       if (live) setProblem("Gagal memuat penerimaan barang; baris barang tidak terisi otomatis.");
@@ -273,7 +273,18 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   function buildPayload(): Record<string, unknown> {
     if (!opts) return {};
     if (cfg.buildBody) return { ...cfg.buildBody(header, opts), ...cfg.extraBody?.(header, rows, charges) };
-    const lines = rows.filter((r) => Object.values(r).some((v) => v !== "")).map((r) => (cfg.lineToApi ? cfg.lineToApi(r, opts, header, ctx) : r));
+    const lines = rows.filter((row) => Object.values(row).some(Boolean)).map((row, index) => {
+      const line = cfg.lineToApi ? cfg.lineToApi(row, opts, header, ctx) : row;
+      if (["purchase-requests", "purchase-orders", "goods-receipts", "vendor-bills", "purchase-returns"].includes(cfg.slug)) {
+        const source = ctx.poLines.find((entry) => entry.id === row.poLineId);
+        const item = opts.itemById[row.itemId || source?.itemId || ""];
+        const unit = opts.uoms.find((candidate) => candidate.value === (row.uomId || source?.uomId || item?.baseUomId));
+        if (unit?.isIntegerOnly && [row.qty, row.qtyReceived, row.qtyRejected].some((qty) => hasFractionalQuantity(qty ?? ""))) {
+          throw new Error(`Baris ${index + 1}: satuan ${unit.label} hanya menerima kuantitas bulat.`);
+        }
+      }
+      return line;
+    });
     const body: Record<string, unknown> = {};
     for (const f of fields) {
       if (f.kind === "check") body[f.name] = header[f.name] === "true";
@@ -433,7 +444,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   function cellDisplay(c: DocConfig["columns"][number], l: Row) {
     if (cfg.slug === "goods-receipts" && (c.key === "batchNo" || c.key === "serialNo" || c.key === "expiryDate")) {
       const allocations = (l.allocations as Row[] | undefined) ?? [];
-      return [...new Set(allocations.map((a) => String(a[c.key] ?? "")).filter(Boolean))].join(", ") || "—";
+      return [...new Set(allocations.map((a) => String(a[c.key] ?? "")).filter(Boolean))]
+        .map((value) => c.kind === "date" ? showDate(value) : value).join(", ") || "—";
     }
     const raw = l[c.key];
     if (c.key === "itemId") return String(l.itemName ?? l.itemSku ?? opts!.itemById[String(raw)]?.name ?? "—");
@@ -444,6 +456,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       return "—";
     }
     if (c.kind === "uom") return opts!.uoms.find((u) => u.value === String(raw))?.label ?? "—";
+    if (c.kind === "date") return showDate(String(raw ?? ""));
     if (c.kind === "qty" || c.kind === "price") return raw === null || raw === undefined || raw === "" ? "—" : formatDecimal(String(raw));
     return raw === null || raw === undefined || raw === "" ? "—" : String(raw);
   }
@@ -462,7 +475,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         {!creating && doc && !editing && status === "draft" && canCreate && <button className="button" onClick={startEdit}>Ubah</button>}
         {!creating && doc && !editing && (status === "draft") && canCreate && <button className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>}
         {!creating && doc && !editing && (status === "draft" || status === "approved") && canPost && <button className="button primary" onClick={() => setAction({ key: "post", label: "Posting", idempotent: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/post` })}>Posting</button>}
-        {!creating && doc && !editing && status !== "cancelled" && status !== "draft" && canCancel && <button className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>}
+        {!creating && doc && !editing && status !== "cancelled" && (status !== "draft" || ["purchase-orders", "purchase-requests"].includes(cfg.slug)) && canCancel && <button className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>}
         {!creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && (canCreate || canPost) && <button className="button" onClick={() => setReviseOpen(true)}>Revisi baris</button>}
         {!creating && doc && !editing && cfg.slug === "goods-receipts" && status === "posted" && canPost && docLines.some((l) => l.inspectionStatus === "menunggu") && <button className="button primary" onClick={() => setInspectOpen(true)}>Inspeksi</button>}
         {!creating && doc && !editing && extraActions.map((a) => <button key={a.key} className="button" onClick={() => setAction(a)}>{a.label}</button>)}
@@ -534,7 +547,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         </> : doc && <>
           <CustomFieldsView state={custom} />
           <dl className="detail-grid document-fields">
-            {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? linkedName(f.name, doc)) : f.kind === "decimal" ? formatDecimal(h[f.name]) : h[f.name]}</dd></div>)}
+            {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? linkedName(f.name, doc)) : f.kind === "decimal" ? formatDecimal(h[f.name]) : f.kind === "date" ? showDate(h[f.name]) : h[f.name]}</dd></div>)}
             {!fields.some((f) => f.name === "branchId" && h[f.name]) && <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? "—"}</dd></div>}
             {doc.vendorName !== undefined && doc.vendorName !== "" && !fields.some((f) => f.label === "Pemasok" && h[f.name]) && <div><dt>Pemasok</dt><dd>{String(doc.vendorName)}</dd></div>}
             {doc.receiveStatus !== undefined && <div><dt>Status diterima</dt><dd>{statusLabel[String(doc.receiveStatus)] ?? String(doc.receiveStatus)}</dd></div>}

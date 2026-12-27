@@ -21,6 +21,15 @@ function findScreen(path: string) {
   return screens.find((item) => item.path === path);
 }
 
+const vatSourceLabels: Record<string, string> = {
+  salesInvoice: "Faktur penjualan",
+  posSale: "Penjualan POS",
+  posReturn: "Retur POS",
+  creditNote: "Nota kredit penjualan",
+  vendorBill: "Tagihan pemasok",
+  debitNote: "Nota debit pembelian",
+};
+
 export function PPNSummaryScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const user = useSession();
@@ -155,6 +164,15 @@ export function PPNSummaryScreen({ path }: { path: string }) {
         <div><span className="muted">Kurang / (Lebih) bayar</span><div><strong className="num">{formatDecimal(String(summary.netVat ?? "0"))}</strong></div></div>
       </div>
     )}
+
+    {summary?.sources && typeof summary.sources === "object" && <DataTable<{ id: string; source: string; vat: string }>
+      title="Rincian PPN per sumber"
+      rows={Object.entries(summary.sources).flatMap(([source, vat]) =>
+        vatSourceLabels[source] && typeof vat === "string" ? [{ id: source, source, vat }] : [])}
+      columns={[
+        { key: "source", label: "Sumber", render: (row) => vatSourceLabels[row.source] },
+        { key: "vat", label: "PPN", numeric: true, render: (row) => formatDecimal(row.vat) },
+      ]} />}
 
     <section>
       <h2>Pencocokan PPN masukan</h2>

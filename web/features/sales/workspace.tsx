@@ -1,6 +1,6 @@
 "use client";
 
-import { today } from "@/lib/business-date";
+import { showDate, today } from "@/lib/business-date";
 import { actionLabel } from "@/lib/action-label";
 import { CustomFields, useCustomFields } from "@/components/custom-fields";
 import { DateInput } from "@/components/date-input";
@@ -13,8 +13,8 @@ import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
-import { api, ApiError, has } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, hasFractionalQuantity } from "@/lib/decimal";
+import { isSalesRole, api, ApiError, has } from "@/lib/api";
 import {
   isZeroDecimal,
   salesChainTypeToHref,
@@ -33,6 +33,7 @@ import {
   type SalesDocAction,
   type SalesDocConfig,
   type SalesOpts,
+  type SalesReference,
 } from "./model";
 import {
   dropDerivedDiscounts,
@@ -96,12 +97,20 @@ export function SalesDocPage({ slug, id }: { slug: string; id?: string }) {
   return <SalesWorkspace key={(id ?? "new") + cfg.slug} cfg={cfg} id={id} />;
 }
 
+function scopedReferences(entries: SalesReference[], header: Dict, selected: string) {
+  return entries.filter((entry) => entry.value === selected ||
+    ((!header.branchId || !entry.branchId || entry.branchId === header.branchId) &&
+     (!header.customerId || !entry.customerId || entry.customerId === header.customerId)));
+}
+
 function rowFromDocLine(line: Row): Dict {
   const allocs = Array.isArray(line.allocations) ? (line.allocations as Row[]) : [];
   const firstAlloc = allocs[0] ?? {};
   const out: Dict = dropDerivedDiscounts(scalarFields(line), "discountPercent", "discountAmount");
   if (!out.batchNo && firstAlloc.batchNo) out.batchNo = String(firstAlloc.batchNo);
   if (!out.serialNo && firstAlloc.serialNo) out.serialNo = String(firstAlloc.serialNo);
+  if (!out.mfgDate && firstAlloc.mfgDate) out.mfgDate = String(firstAlloc.mfgDate);
+  if (!out.expiryDate && firstAlloc.expiryDate) out.expiryDate = String(firstAlloc.expiryDate);
   if (!out.overrideReason && firstAlloc.overrideReason) out.overrideReason = String(firstAlloc.overrideReason);
   return out;
 }
@@ -217,7 +226,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   }, [ready]);
 
   useEffect(() => {
-    loadSalesOpts(user.branches, user.permissions)
+    loadSalesOpts(user.branches, user.permissions, isSalesRole(user))
       .then(setOpts)
       .catch((e: unknown) => setProblem(e instanceof Error ? e.message : "Gagal memuat data master."));
   }, [user.branches, user.permissions]);
@@ -337,12 +346,14 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           ...current, branchId: String(data.branchId ?? ""), customerId: String(data.customerId ?? ""),
         }));
         const lines = Array.isArray(data.lines) ? data.lines as Row[] : [];
-        setDeliveryLines(lines.map((line) => {
+        setDeliveryLines(lines.flatMap((line) => {
           const remaining = remainingQty(line, "qtyReturnedBase");
-          return {
+          if (compareDecimal(remaining, "0") <= 0) return [];
+          return [{
             id: String(line.id ?? ""), itemId: String(line.itemId ?? ""), uomId: String(line.uomId ?? ""),
+            conversionFactor: String(line.conversionFactor ?? "1"),
             remaining, label: `${String(line.itemName ?? "Barang")} (sisa ${formatDecimal(remaining)})`,
-          };
+          }];
         }));
       })
       .catch(() => { if (live) setDeliveryLines([]); });
@@ -372,7 +383,22 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
       if (cfg.columns.length && cfg.lineToApi) {
         body.lines = rows
           .filter((r) => Object.values(r).some((v) => String(v ?? "").trim() !== ""))
-          .map((r) => cfg.lineToApi!(r, opts, header, ctx));
+          .map((row, index) => {
+            if (["quotations", "sales-orders", "delivery-notes", "sales-invoices", "sales-returns", "stock-disposals"].includes(cfg.slug)) {
+              const item = opts.itemById[row.itemId];
+              const unit = opts.uoms.find((candidate) => candidate.value === (row.uomId || item?.baseUomId));
+              if (unit?.isIntegerOnly && hasFractionalQuantity(row.qty ?? "")) {
+                throw new Error(`Baris ${index + 1}: satuan ${unit.label} hanya menerima kuantitas bulat.`);
+              }
+              if (cfg.slug === "sales-returns" && item?.hasBatch && !row.batchNo?.trim() && !row.deliveryNoteLineId) {
+                throw new Error(`Baris ${index + 1}: isi nomor batch atau pilih baris surat jalan.`);
+              }
+              if (cfg.slug === "sales-returns" && item?.hasSerial && !row.serialNo?.trim()) {
+                throw new Error(`Baris ${index + 1}: isi nomor seri.`);
+              }
+            }
+            return cfg.lineToApi!(row, opts, header, ctx);
+          });
       }
       if (cfg.slug === "sales-invoices" && header.updateStock !== "true") {
         const ids = [header.deliveryNoteId, ...rows.map((r) => r.deliveryNoteId)].filter(Boolean);
@@ -502,6 +528,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const docLines: Row[] = Array.isArray(doc?.lines) ? (doc.lines as Row[]).map(scalarFields) : [];
   const docNumber = String(doc?.docNumber || (creating ? `${cfg.title} baru` : "Belum bernomor"));
   const canCreate = has(user, [perms.create]);
+  const linkedCreditNote = cfg.slug === "credit-notes" && Boolean(doc?.salesReturnId);
   const canPost = has(user, [perms.post]);
   const canCancel = has(user, [perms.cancel]);
   const extraActions = (doc && cfg.actions ? cfg.actions(doc, opts) : [])
@@ -564,7 +591,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               Proforma
             </a>
           )}
-          {!creating && !editing && status === "draft" && canCreate && (
+          {!creating && !editing && status === "draft" && canCreate && !linkedCreditNote && (
             <button type="button" className="button" onClick={() => {
               appliedOrder.current = header.salesOrderId ?? "";
               setEditing(true);
@@ -599,6 +626,20 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             <button type="button" className="button" disabled={saving} onClick={() => setReasonAction("cancel")}>
               Batalkan
             </button>
+          )}
+          {!creating && !editing && id && cfg.slug === "sales-returns" && status === "posted" && has(user, ["sales:create", "invoices_payments:create"]) && (
+            <button type="button" className="button primary" disabled={saving} onClick={async () => {
+              setSaving(true);
+              setProblem("");
+              try {
+                const { data } = await api<{ data: Row }>(`/sales-returns/${encodeURIComponent(id)}/create-credit-note`, { method: "POST" });
+                router.push(`/sales/credit-notes/${encodeURIComponent(String(data.id))}`);
+              } catch (error) {
+                setProblem((error as Error).message);
+              } finally {
+                setSaving(false);
+              }
+            }}>Buat nota kredit</button>
           )}
           {!creating && id && cfg.slug === "delivery-notes" && status === "posted" && has(user, ["invoices_payments:create"]) && (
             <Link className="button primary" href={`/sales/invoices/new?deliveryNoteId=${encodeURIComponent(id)}`}>
@@ -674,7 +715,14 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
 
         <DocTabs
           readOnly={!editing}
-          fields={cfg.header({ ...opts, warehouses: opts.warehouses.filter((warehouse) => warehouse.branchId === header.branchId) }, ctx)}
+          fields={cfg.header({
+            ...opts,
+            warehouses: opts.warehouses.filter((warehouse) => warehouse.branchId === header.branchId),
+            customers: opts.customers.filter((entry) => entry.value === header.customerId || !header.branchId || !entry.branchId || entry.branchId === header.branchId),
+            orders: scopedReferences(opts.orders, header, header.salesOrderId),
+            deliveries: scopedReferences(opts.deliveries, header, header.deliveryNoteId),
+            invoices: scopedReferences(opts.invoices, header, header.salesInvoiceId),
+          }, ctx)}
           values={header}
           onChange={editing ? (next) => {
             if (next.branchId !== header.branchId) {
@@ -757,7 +805,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                             const source = c.key === "salesOrderLineId" ? orderLines.find((l) => l.id === v) : undefined;
                             if (source) return pickOrderLine(row, source);
                             const returned = c.key === "deliveryNoteLineId" ? deliveryLines.find((line) => line.id === v) : undefined;
-                            if (returned) return { ...row, deliveryNoteLineId: returned.id, itemId: returned.itemId, uomId: returned.uomId, qty: returned.remaining };
+                            if (returned) return { ...row, deliveryNoteLineId: returned.id, itemId: returned.itemId, uomId: returned.uomId, qty: returned.remaining,
+                              batchNo: "", serialNo: "", mfgDate: "", expiryDate: "" };
 
                             // Persen diubah: nominal lama tidak lagi berlaku.
                             return { ...row, [c.key]: v, ...(c.key === "unitPrice" ? { manualPrice: "true" } : {}), ...(c.key === "discountPercent" && v !== (row.discountPercent ?? "") ? { discountAmount: "" } : {}) };
@@ -833,9 +882,10 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                         }
                         return (
                           <td key={c.key}>
-                            {c.kind === "date"
-                              ? <DateInput aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)} />
-                              : <input aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)} />}
+                            {!editing ? c.kind === "date" ? showDate(val) : val || "—"
+                              : c.kind === "date"
+                                ? <DateInput aria-label={c.label} value={val} onChange={(e) => update(e.target.value)} />
+                                : <input aria-label={c.label} value={val} onChange={(e) => update(e.target.value)} />}
                           </td>
                         );
                       })}

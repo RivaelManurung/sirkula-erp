@@ -205,7 +205,7 @@ export function QualityScreen() {
       { key: "sourceType", label: "Sumber", options: choices(sourceTypes) },
       { key: "status", label: "Status", options: choices({ draft: "Draft", passed: "Lulus", failed: "Gagal", returned: "Diretur" }) },
     ],
-    details: [...columns, ...pairs({ branchName: "Cabang", warehouseCode: "Gudang pemeriksaan", inspectorName: "Pemeriksa", notes: "Catatan" }),
+    details: [...columns, ...pairs({ branchName: "Cabang", warehouseCode: "Gudang pemeriksaan", inspectorName: "Pemeriksa", decisionReason: "Alasan keputusan", notes: "Catatan" }),
       dateColumn("inspectionDate", "Tanggal inspeksi"),
       arrayTable("Parameter uji", "parameters", [...pairs({ name: "Parameter", expected: "Standar", actual: "Hasil" }),
         { key: "passed", label: "Status", render: (row) => row.passed ? "Lulus" : "Gagal" }])],

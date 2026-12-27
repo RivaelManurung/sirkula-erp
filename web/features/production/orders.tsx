@@ -6,8 +6,9 @@ import type { Field } from "@/components/document-form";
 import { str, type Action, type Edit, type Row } from "@/components/resource-list";
 import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
+import { showDate } from "@/lib/business-date";
 import { has } from "@/lib/api";
-import { compareDecimal, formatDecimal, sumDecimals } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, subDecimal, sumDecimals } from "@/lib/decimal";
 import { choices, dateColumn, field, pairs, q, reason, withValues } from "@/lib/screen-fields";
 import {
   amountField, arrayTable, byBranch, childrenOf, decimal, docLabel, entries, get, itemLabel, list, mfg, money, notes,
@@ -188,7 +189,10 @@ function issue(order: Row): Edit {
       repeating("lines", "Bahan terpakai", [
         { name: "itemId", label: "Bahan", options: picks(materials.map((row) => ({ ...row, id: str(row, "itemId") })), itemLabel), required: true },
         { name: "qty", label: "Kuantitas", kind: "decimal", required: true },
-      ], { minimum: 1 }),
+      ], { minimum: 1, initial: materials.flatMap((material) => {
+        const remaining = subDecimal(str(material, "requiredQty") || "0", str(material, "issuedQty") || "0", 6);
+        return compareDecimal(remaining, "0") > 0 ? [{ itemId: str(material, "itemId"), qty: formatDecimal(remaining) }] : [];
+      }) }),
       batchFields("allocations", "Alokasi bahan", materials),
     ],
     mapValues: ({ lines, allocations: rawAllocations, ...values }) => {
@@ -226,7 +230,7 @@ function output(order: Row): Edit {
 }
 
 function transactionLabel(row: Row) {
-  const date = str(row, "postingDate");
+  const date = showDate(str(row, "postingDate"));
   const amount = str(row, "qty");
   const batch = str(row, "batchNo");
   return [str(row, "docNo"), date, amount && formatDecimal(amount), batch].filter(Boolean).join(" · ");
@@ -235,7 +239,7 @@ function transactionLabel(row: Row) {
 function transactionAction(order: Row, resource: "issues" | "outputs", label: string): Action[] {
   const rows = childrenOf(order, resource).filter((row) => row.status === "posted" && row.isBackflush !== true);
   return rows.map((row, index) => ({
-    label: `Batalkan ${label} ${index + 1}`,
+    label: `Batalkan ${label} ${str(row, "docNo") || index + 1}`,
     edit: () => cancel(`Batalkan ${label}`, rowPath(rowPath(orders, order.id) + `/${resource}`, row.id) + "/cancel",
       [transactionLabel(row), resource === "issues" ? "Stok bahan dikembalikan dan jurnal dibalik."
         : "Stok hasil dikurangi dan jurnal terkait dibalik, termasuk pemakaian backflush bila ada."].filter(Boolean).join(". "), true, order.version),
@@ -249,7 +253,7 @@ export function WorkOrdersScreen() {
   const canPost = has(user, "production:post");
   const canCancel = has(user, "production:cancel");
   const columns = [
-    { key: "docNo", label: "Nomor perintah", render: (row: Row) => docLabel(row) },
+    { key: "docNo", label: "Nomor perintah", render: (row: Row) => str(row, "docNo") || "Belum bernomor" },
     ...pairs({ itemSku: "SKU", itemName: "Barang jadi", bomVersion: "Versi BOM" }),
     qty("plannedQty", "Rencana"), qty("producedQty", "Hasil"), status,
   ];
@@ -290,6 +294,9 @@ export function WorkOrdersScreen() {
         if (!byBranch(boms, branch).some((bom) => bom.id === values.bomId)) throw new Error("Pilih BOM dari cabang yang sama.");
         if (![values.sourceWarehouseId, values.targetWarehouseId].every((id) => byBranch(warehouses, branch).some((warehouse) => warehouse.id === id))) {
           throw new Error("Pilih gudang dari cabang yang sama.");
+        }
+        if (values.plannedStartDate && values.plannedEndDate && String(values.plannedEndDate) < String(values.plannedStartDate)) {
+          throw new Error("Rencana selesai harus sama dengan atau setelah rencana mulai.");
         }
         return { ...values, plannedStartDate: values.plannedStartDate || null, plannedEndDate: values.plannedEndDate || null, plannedQty: decimal(values.plannedQty, "Kuantitas rencana") };
       },

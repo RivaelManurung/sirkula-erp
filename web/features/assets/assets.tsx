@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeftRight, Calculator, CircleAlert, History, Landmark, Plus, ShieldAlert, Trash2, X } from "lucide-react";
 import { DocumentForm, type Field } from "@/components/document-form";
+import { ExportButton } from "@/components/export-button";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -237,6 +238,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
 
   return <>
     <PageHeader title={screen.title}>
+      <ExportButton entity="fixed_assets" />
       {canPost && <button type="button" className="button" onClick={() => setOpen({ kind: "run" })}><Calculator size={15} /> Jalankan Penyusutan</button>}
       {canCreate && <button type="button" className="button primary" onClick={() => setOpen({ kind: "edit" })}><Plus size={15} /> Tambah Aset</button>}
     </PageHeader>

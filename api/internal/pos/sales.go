@@ -146,15 +146,16 @@ type PaymentInput struct {
 
 // CreateSaleInput describes creating a draft POS sale (POS-02, POS-03).
 type CreateSaleInput struct {
-	SessionID   string          `json:"sessionId"`
-	BranchID    string          `json:"branchId"`
-	WarehouseID string          `json:"warehouseId"`
-	CustomerID  string          `json:"customerId"`
-	DocDate     string          `json:"docDate"`
-	PostingDate string          `json:"postingDate"`
-	Notes       string          `json:"notes"`
-	Lines       []SaleLineInput `json:"lines"`
-	Payments    []PaymentInput  `json:"payments"`
+	SessionID      string          `json:"sessionId"`
+	BranchID       string          `json:"branchId"`
+	WarehouseID    string          `json:"warehouseId"`
+	CustomerID     string          `json:"customerId"`
+	DocDate        string          `json:"docDate"`
+	PostingDate    string          `json:"postingDate"`
+	Notes          string          `json:"notes"`
+	IdempotencyKey string          `json:"idempotencyKey"`
+	Lines          []SaleLineInput `json:"lines"`
+	Payments       []PaymentInput  `json:"payments"`
 }
 
 // generalPriceSQL memilih harga dari daftar harga umum (tanpa pelanggan/grup) yang berlaku.
@@ -454,6 +455,15 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 	if postingDate == "" {
 		postingDate = docDate
 	}
+	idemKey := strings.TrimSpace(in.IdempotencyKey)
+	if idemKey != "" {
+		var existingID string
+		if err := s.pool.QueryRow(ctx, `
+			SELECT id FROM pos_sale WHERE session_id = $1 AND idempotency_key = $2 LIMIT 1
+		`, in.SessionID, idemKey).Scan(&existingID); err == nil {
+			return s.GetSale(ctx, actor, existingID)
+		}
+	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -534,18 +544,32 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 				return nil, shared.NotFound(fmt.Sprintf("Barang baris %d tidak ditemukan.", i+1))
 			}
 		}
+		var isIntOnly bool
+		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil {
+			if isIntOnly && !qty.Equal(qty.Truncate(0)) {
+				return nil, shared.BadRequest(fmt.Sprintf("Kuantitas baris %d harus bilangan bulat untuk satuan ini.", i+1))
+			}
+		}
+		var defPriceStr string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((`+generalPriceSQL("i.id", "$2", "$3::numeric", "$4::date")+`), i.default_sales_price)::text FROM item i WHERE i.id = $1`,
+			itemID, uomID, qty.StringFixed(6), docDate).Scan(&defPriceStr); err != nil {
+			return nil, shared.NotFound(fmt.Sprintf("Barang baris %d tidak ditemukan.", i+1))
+		}
+		listPrice, _ := decimal.NewFromString(defPriceStr)
 		var price decimal.Decimal
 		if strings.TrimSpace(l.UnitPrice) == "" {
-			var defPriceStr string
-			if err := tx.QueryRow(ctx, `SELECT COALESCE((`+generalPriceSQL("i.id", "$2", "$3::numeric", "current_date")+`), i.default_sales_price)::text FROM item i WHERE i.id = $1`,
-				itemID, uomID, qty.StringFixed(6)).Scan(&defPriceStr); err != nil {
-				return nil, shared.NotFound(fmt.Sprintf("Barang baris %d tidak ditemukan.", i+1))
-			}
-			price, _ = decimal.NewFromString(defPriceStr)
+			price = listPrice
 		} else {
 			price, err = shared.ParseQty(l.UnitPrice)
 			if err != nil {
 				return nil, err
+			}
+			// C-09: tolak perubahan harga dari daftar harga bila aktor tidak memiliki izin override harga.
+			if listPrice.IsPositive() && !price.Equal(listPrice) {
+				canOverride := actor.HasAnyPermission("pos:override_price", "sales:override_price", "admin_settings:create")
+				if !canOverride {
+					return nil, shared.Forbidden(fmt.Sprintf("Harga satuan baris %d berbeda dari harga daftar (%s) dan Anda tidak memiliki izin override harga.", i+1, shared.FormatMoney(listPrice)))
+				}
 			}
 		}
 		if price.IsNegative() {
@@ -679,20 +703,30 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 			id, session_id, branch_id, warehouse_id, customer_id, kind,
 			doc_date, posting_date,
 			subtotal, discount_total, tax_total, grand_total, mdr_total,
-			status, version, notes, created_by
+			status, version, notes, idempotency_key, created_by
 		) VALUES (
 			$1, $2, $3, $4, $5, 'sale',
 			$6::date, $7::date,
 			$8::numeric, $9::numeric, $10::numeric, $11::numeric, $12::numeric,
-			'draft', 1, $13, $14
+			'draft', 1, $13, $14, $15
 		)
 	`, saleID, in.SessionID, in.BranchID, in.WarehouseID, nullIfEmpty(in.CustomerID),
 		docDate, postingDate,
 		shared.FormatMoney(subtotal), shared.FormatMoney(discountTotal), shared.FormatMoney(taxTotal),
 		shared.FormatMoney(grandTotal), shared.FormatMoney(mdrTotal),
-		nullIfEmpty(in.Notes), actor.ID,
+		nullIfEmpty(in.Notes), nullIfEmpty(idemKey), actor.ID,
 	)
 	if err != nil {
+		if idemKey != "" {
+			var pgErr interface{ SQLState() string }
+			if errors.As(err, &pgErr) && pgErr.SQLState() == "23505" {
+				_ = tx.Rollback(ctx)
+				var existingID string
+				if qerr := s.pool.QueryRow(ctx, `SELECT id FROM pos_sale WHERE session_id = $1 AND idempotency_key = $2 LIMIT 1`, in.SessionID, idemKey).Scan(&existingID); qerr == nil {
+					return s.GetSale(ctx, actor, existingID)
+				}
+			}
+		}
 		return nil, shared.Internal("Gagal membuat transaksi POS.", err)
 	}
 

@@ -131,6 +131,8 @@ export function PayrollSetupScreen({ path }: { path: string }) {
         { key: "branchName", label: "Cabang", render: (r) => r.branchName },
         { key: "ptkpStatus", label: "PTKP", render: (r) => r.ptkpStatus || "—" },
         { key: "taxMethod", label: "PPh 21", render: (r) => methods[r.taxMethod] ?? r.taxMethod },
+        { key: "bpjsHealth", label: "BPJS", render: (r) => [r.bpjsHealth, r.bpjsJht, r.bpjsJp, r.bpjsJkk, r.bpjsJkm].some(Boolean)
+          ? <Status tone="good">Aktif</Status> : <Status tone="warn">Periksa pengaturan BPJS</Status> },
         { key: "fixedSalary", label: "Penghasilan tetap", numeric: true, render: (r) => money(r.fixedSalary) },
         { key: "actions", label: "Aksi", render: (r) => <span className="inline-actions">
           {hr.can("create") && <>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Banknote, CalendarDays, Plus } from "lucide-react";
 import { Status } from "@/components/table";
+import { compareDecimal, subDecimal, sumDecimals } from "@/lib/decimal";
 import { has } from "@/lib/api";
 import { BranchFilter, Denied, Header, Table, Tabs, post, religionOptions, showDate, todayIso, useHr, useList, type FormState } from "@/features/hr/shared";
 import { enc, money, runTypeLabels, showPeriod } from "./shared";
@@ -22,6 +23,8 @@ type Holiday = { id: string; name: string; holidayDate: string; religions: strin
 type Reminder = { id: string; name: string; holidayDate: string; dueDate: string; branchName: string; status: string; late: boolean };
 type Exit = { id: string; employeeNumber: string; employeeName: string; branchId: string; exitDate: string };
 type Component = { id: string; name: string; active: boolean };
+type PayrollProfile = { id: string; bpjsHealth: boolean; bpjsJht: boolean; bpjsJp: boolean; bpjsJkk: boolean; bpjsJkm: boolean };
+type Loan = { id: string; employeeId: string; outstanding: string };
 type BankAccount = { id: string; branchId: string; name: string; active?: boolean };
 
 const statuses: Record<string, [string, ("good" | "bad" | "warn")?]> = {
@@ -44,7 +47,18 @@ export function PayrollRunsScreen({ path }: { path: string }) {
   const detail = useList<Detail>(selected ? `/payroll/runs/${enc(selected)}` : null, hr.revision).rows as unknown as Detail | undefined;
   const current = detail && !Array.isArray(detail) && detail.id === selected ? detail : undefined;
 
+  const profiles = useList<PayrollProfile>(hr.allowed && current?.lines?.length ? `/payroll/employees?branchId=${enc(current.branchId)}` : null, hr.revision);
+  const loans = useList<Loan>(hr.allowed && current?.runType === "final" ? `/payroll/loans?branchId=${enc(current.branchId)}` : null, hr.revision);
   if (!hr.screen || !viewer) return <Denied />;
+  const withoutBpjs = (current?.lines ?? []).filter((line) => {
+    const profile = profiles.rows?.find((entry) => entry.id === line.employeeId);
+    return profile && ![profile.bpjsHealth, profile.bpjsJht, profile.bpjsJp, profile.bpjsJkk, profile.bpjsJkm].some(Boolean);
+  });
+  const finalLoanBalances = current?.runType === "final" ? (current.lines ?? []).flatMap((line) => {
+    const balance = sumDecimals((loans.rows ?? []).filter((loan) => loan.employeeId === line.employeeId).map((loan) => loan.outstanding));
+    const remaining = ["calculated", "approved", "locked"].includes(current.status) ? subDecimal(balance, line.loanDeduction) : balance;
+    return compareDecimal(remaining, "0") > 0 ? [`${line.employeeName}: Rp${money(remaining)}`] : [];
+  }) : [];
   const branchOptions = hr.user.branches.map((b) => ({ value: b.id, label: b.name }));
 
   const runForm = (): FormState => ({
@@ -54,8 +68,8 @@ export function PayrollRunsScreen({ path }: { path: string }) {
       { name: "branchId", label: "Cabang", kind: "select", required: true, options: branchOptions },
       { name: "period", label: "Masa payroll", kind: "month", required: true, value: todayIso().slice(0, 7) },
       { name: "postingDate", label: "Tanggal jurnal", kind: "date", hint: "Kosongkan untuk akhir bulan." },
-      { name: "thrHolidayId", label: "Hari raya (khusus THR)", kind: "select", options: (holidays.rows ?? []).map((h) => ({ value: h.id, label: `${h.name} · ${showDate(h.holidayDate)}` })) },
-      { name: "exitId", label: "Karyawan keluar (khusus penyelesaian akhir)", kind: "select", options: (exits.rows ?? []).map((x) => ({ value: x.id, label: `${x.employeeNumber} · ${x.employeeName}` })) },
+      { name: "thrHolidayId", label: "Hari raya THR", kind: "select", options: (holidays.rows ?? []).map((h) => ({ value: h.id, label: `${h.name} · ${showDate(h.holidayDate)}` })) },
+      { name: "exitId", label: "Karyawan keluar", hint: "Khusus penyelesaian akhir.", kind: "select", options: (exits.rows ?? []).map((x) => ({ value: x.id, label: `${x.employeeNumber} · ${x.employeeName}` })) },
     ],
     save: async (v) => { const made = await post<{ id: string }>("/payroll/runs", v); setSelected(made.id); return "Payroll dibuat."; },
   });
@@ -158,6 +172,9 @@ export function PayrollRunsScreen({ path }: { path: string }) {
             <button type="button" className="button" onClick={() => setSelected("")}>Tutup</button>
           </span>
         </div>
+        {!!withoutBpjs.length && <p className="notice">Periksa pengaturan BPJS untuk {withoutBpjs.map((line) => line.employeeName).join(", ")}.</p>}
+        {!!finalLoanBalances.length && <p className="notice">Sisa kasbon setelah penyelesaian: {finalLoanBalances.join(" · ")}.</p>}
+        {current.runType === "final" && loans.problem && <p className="form-message" role="alert">{loans.problem}</p>}
         {current.latePenalty !== "0.00" && <div className="form-message" role="alert"><p>THR melewati batas bayar. Denda Rp{money(current.latePenalty)} belum dijurnal.</p></div>}
         {current.missing.length > 0 && <p className="notice">Ada di payroll bulan lalu tetapi tidak di sini: {current.missing.join("; ")}</p>}
         {hr.allowed ? <Table list={{ rows: current.lines, problem: "" }} title="Rincian karyawan" hint="Tekan Hitung." columns={[

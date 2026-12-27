@@ -1,3 +1,4 @@
+import { has, isSalesRole, type SessionUser } from "./api";
 import {
   ArrowLeftRight, BookOpen, Boxes, Building2, CalendarRange, ClipboardCheck,
   ClipboardList, FileSpreadsheet, FileStack, FolderTree, GitBranch, Hash, House,
@@ -13,7 +14,12 @@ export type Screen = {
   feature: string;
   icon: LucideIcon;
   permissions?: string[];
+  restrictSalesRole?: boolean;
 };
+
+export function canAccessScreen(user: SessionUser, screen: Screen) {
+  return !(screen.restrictSalesRole && isSalesRole(user)) && (!screen.permissions || has(user, screen.permissions));
+}
 
 export const home: Screen = {
   path: "/", title: "Beranda", description: "Ruang kerja Sirkula ERP",
@@ -92,10 +98,10 @@ export const salesScreens: Screen[] = [
 
 export const purchasingScreens: Screen[] = [
   { path: "/purchasing/requests", title: "Permintaan Pembelian", description: "Permintaan pembelian per cabang dan status dipesan.", feature: "PUR-01", icon: ClipboardList, permissions: ["purchase_orders:view"] },
-  { path: "/purchasing/orders", title: "Pesanan Pembelian", description: "Pesanan pembelian, revisi baris, tutup sisa, dan salin draft.", feature: "PUR-02, 14, 17", icon: Package, permissions: ["purchase_orders:view"] },
+  { path: "/purchasing/orders", title: "Pesanan Pembelian", description: "Pesanan pembelian, revisi baris, tutup sisa, dan salin draft.", feature: "PUR-02, 14, 17", icon: Package, restrictSalesRole: true, permissions: ["purchase_orders:view"] },
   { path: "/purchasing/receipts", title: "Penerimaan Barang", description: "Penerimaan barang dengan batch, kedaluwarsa, dan nomor seri.", feature: "PUR-03, INV-27", icon: ClipboardCheck, permissions: ["goods_receipts:view"] },
-  { path: "/purchasing/bills", title: "Tagihan Pemasok", description: "Tagihan pemasok, cocok 3 arah, potongan PPh, dan tahan bayar.", feature: "PUR-04, 05, 08, 15", icon: ReceiptText, permissions: ["invoices_payments:view"] },
-  { path: "/purchasing/payments", title: "Pembayaran Pemasok", description: "Pembayaran tagihan, uang muka pemasok, dan alokasi pembayaran.", feature: "FIN-06, PUR-07", icon: Wallet, permissions: ["invoices_payments:view"] },
+  { path: "/purchasing/bills", title: "Tagihan Pemasok", description: "Tagihan pemasok, cocok 3 arah, potongan PPh, dan tahan bayar.", feature: "PUR-04, 05, 08, 15", icon: ReceiptText, restrictSalesRole: true, permissions: ["invoices_payments:view"] },
+  { path: "/purchasing/payments", title: "Pembayaran Pemasok", description: "Pembayaran tagihan, uang muka pemasok, dan alokasi pembayaran.", feature: "FIN-06, PUR-07", icon: Wallet, restrictSalesRole: true, permissions: ["invoices_payments:view"] },
   { path: "/purchasing/returns", title: "Retur Pembelian", description: "Retur pembelian merujuk penerimaan asal.", feature: "PUR-06", icon: ArrowLeftRight, permissions: ["invoices_payments:view"] },
   { path: "/purchasing/debit-notes", title: "Nota Koreksi Harga", description: "Koreksi harga beli tanpa pergerakan stok.", feature: "PUR-19", icon: FileStack, permissions: ["invoices_payments:view"] },
   { path: "/purchasing/transfer-requests", title: "Permintaan Transfer", description: "Permintaan transfer antar cabang dan pembuatan transfer stok.", feature: "INV-23", icon: ArrowLeftRight, permissions: ["inventory:view"] },
@@ -178,7 +184,7 @@ export const settings: Screen[] = [
   { path: "/settings/effective-permissions", title: "Hak Efektif", description: "Ringkasan izin efektif pengguna per cabang.", feature: "ADM-22", icon: UserCheck },
   { path: "/settings/my-defaults", title: "Default & Sandi", description: "Cabang/gudang bawaan dan ganti kata sandi.", feature: "ADM-20, 23", icon: SlidersHorizontal },
   { path: "/settings/numbering", title: "Penomoran", description: "Atur pola nomor resmi dokumen.", feature: "ADM-06, 25", icon: Hash, permissions: ["admin_settings:view"] },
-  { path: "/settings/import", title: "Impor Data", description: "Unggah, validasi, pratinjau, dan commit CSV.", feature: "ADM-11", icon: Upload, permissions: ["admin_settings:view"] },
+  { path: "/settings/import", title: "Impor Data", description: "Unggah, validasi, dan simpan impor CSV atau Excel.", feature: "ADM-11", icon: Upload, permissions: ["admin_settings:view"] },
   { path: "/settings/application", title: "Pengaturan Sistem", description: "Zona waktu, format, sesi, aturan sandi, dan batas unggahan.", feature: "ADM-24", icon: Settings2, permissions: ["admin_settings:view"] },
   { path: "/settings/audit", title: "Audit", description: "Telusuri aktivitas dan perubahan data.", feature: "ADM-04", icon: ClipboardList, permissions: ["audit_log:view"] },
   { path: "/settings/system", title: "Sistem", description: "Pantau layanan, pekerjaan latar belakang, dan cadangan.", feature: "ADM-09–10, 13", icon: ShieldCheck, permissions: ["admin_settings:view", "audit_log:view"] },

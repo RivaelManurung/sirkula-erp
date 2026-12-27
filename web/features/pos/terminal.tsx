@@ -34,6 +34,7 @@ type CartLine = {
   uomId?: string;
   qty: string;
   unitPrice: string;
+  manualPrice?: boolean;
   discountAmount: string;
 };
 type PaymentLine = {
@@ -57,7 +58,9 @@ export function PosTerminalScreen({ path }: { path: string }) {
   const [payments, setPayments] = useState<PaymentLine[]>([
     { method: "cash", amount: "0,00", bankAccountId: "", reference: "" },
   ]);
+  const [receiptWidth, setReceiptWidth] = useState("80mm");
   const [sales, setSales] = useState<Rec[]>();
+  const [draftTarget, setDraftTarget] = useState<Rec | null>(null);
   const [voidTarget, setVoidTarget] = useState<Rec | null>(null);
   const [returnTarget, setReturnTarget] = useState<{ sale: Rec; lines: ReturnLine[] } | null>(null);
   const [problem, setProblem] = useState("");
@@ -103,6 +106,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const canCreate = has(user, ["pos:create", "pos:post"]);
   const canPost = has(user, "pos:post");
+  const canOverridePrice = has(user, ["sales:override_price", "pos:override_price", "admin_settings:create"]);
   const canVoid = has(user, ["pos:approve", "pos:cancel"]);
 
   async function searchCatalog(event?: React.FormEvent) {
@@ -180,12 +184,12 @@ export function PosTerminalScreen({ path }: { path: string }) {
           const discountAmount = parseIdrAmount(line.discountAmount);
           const label = `Baris ${index + 1} (${line.sku})`;
           if (qty === null || compareDecimal(qty, "0") <= 0) throw new Error(`${label}: isi qty yang lebih dari nol.`);
-          if (unitPrice === null || compareDecimal(unitPrice, "0") <= 0) throw new Error(`${label}: isi harga yang lebih dari nol.`);
-          if (discountAmount === null || compareDecimal(subtotals[index], "0") <= 0) throw new Error(`${label}: diskon tidak valid.`);
+          if (line.manualPrice && (unitPrice === null || compareDecimal(unitPrice, "0") <= 0)) throw new Error(`${label}: isi harga yang lebih dari nol.`);
+          if (discountAmount === null || (line.manualPrice && compareDecimal(subtotals[index], "0") <= 0)) throw new Error(`${label}: diskon tidak valid.`);
           if (line.hasSerial && (!line.serialNo.trim() || compareDecimal(qty, "1") !== 0)) {
             throw new Error(`${label}: masukkan satu nomor seri untuk setiap unit.`);
           }
-          return { itemId: line.itemId, uomId: line.uomId, qty, unitPrice, discountAmount, batchNo: line.batchNo.trim(), serialNo: line.serialNo.trim() };
+          return { itemId: line.itemId, uomId: line.uomId, qty, unitPrice: canOverridePrice && line.manualPrice ? unitPrice : undefined, discountAmount, batchNo: line.batchNo.trim(), serialNo: line.serialNo.trim() };
         }),
         payments: payments.map((payment, index) => {
           const amount = parseIdrAmount(payment.amount);
@@ -197,7 +201,10 @@ export function PosTerminalScreen({ path }: { path: string }) {
           return { ...payment, bankAccountId: payment.method === "cash" ? "" : payment.bankAccountId, amount };
         }).filter((payment) => compareDecimal(payment.amount, "0") > 0),
       });
-      if (compareDecimal(checkout.remaining, "0") > 0) throw new Error("Pembayaran masih kurang.");
+
+      if (compareDecimal(checkout.paid, "0") <= 0 && compareDecimal(grandTotal, "0") > 0) {
+        throw new Error("Isi nominal pembayaran sebelum melanjutkan.");
+      }
       if (attempt.current?.body !== body) attempt.current = {
         body, createKey: makeF5IdempotencyKey("pos-create"), postKey: makeF5IdempotencyKey("pos-post"),
       };
@@ -209,6 +216,10 @@ export function PosTerminalScreen({ path }: { path: string }) {
         saleAttempt.sale = data;
       }
       const sale = saleAttempt.sale;
+      const verifiedTotal = String(sale.grandTotal ?? "");
+      if (verifiedTotal && compareDecimal(checkout.paid, verifiedTotal) < 0) {
+        throw new Error(`Total dari server Rp${formatDecimal(verifiedTotal)} (PPN Rp${formatDecimal(String(sale.taxTotal ?? "0"))}). Pembayaran pada draf masih kurang.`);
+      }
       await api(`/pos/sales/${encodeURIComponent(sale.id)}/post`, {
         method: "POST", headers: { "Idempotency-Key": saleAttempt.postKey },
         body: JSON.stringify({ version: sale.version }),
@@ -292,7 +303,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
                   <input aria-label={`Qty baris ${idx + 1}`} inputMode="decimal" value={line.qty} style={{ width: 68, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, qty: value } : x)); }} />
                 </td>
                 <td style={{ textAlign: "right" }}>
-                  <input aria-label={`Harga baris ${idx + 1}`} inputMode="decimal" value={line.unitPrice} style={{ width: 92, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, unitPrice: value } : x)); }} />
+                  <input aria-label={`Harga baris ${idx + 1}`} inputMode="decimal" value={line.unitPrice} readOnly={!canOverridePrice} style={{ width: 92, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, unitPrice: value, manualPrice: true } : x)); }} />
                 </td>
                 <td style={{ textAlign: "right" }}>
                   <input aria-label={`Diskon baris ${idx + 1}`} inputMode="decimal" value={line.discountAmount} style={{ width: 82, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, discountAmount: value } : x)); }} />
@@ -313,7 +324,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
 
       <section style={{ borderLeft: "1px solid var(--border)", paddingLeft: 20 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
-          <span className="muted">Total belanja</span>
+          <span className="muted">Perkiraan sebelum pajak</span>
           <strong style={{ fontSize: 22, fontVariantNumeric: "tabular-nums" }}>{formatDecimal(grandTotal)}</strong>
         </div>
 
@@ -369,8 +380,8 @@ export function PosTerminalScreen({ path }: { path: string }) {
 
         <div style={{ fontSize: 13, borderTop: "1px solid var(--border)", paddingTop: 10, marginBottom: 14, display: "grid", gap: 4 }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">Dibayar</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{formatDecimal(checkout.paid)}</span></div>
-          <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">Sisa kurang</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{formatDecimal(checkout.remaining)}</span></div>
-          <div style={{ display: "flex", justifyContent: "space-between" }}><strong>Kembalian</strong><strong style={{ fontVariantNumeric: "tabular-nums" }}>{formatDecimal(checkout.change)}</strong></div>
+          <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">Perkiraan kekurangan</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{formatDecimal(checkout.remaining)}</span></div>
+          <div style={{ display: "flex", justifyContent: "space-between" }}><strong>Perkiraan kembalian</strong><strong style={{ fontVariantNumeric: "tabular-nums" }}>{formatDecimal(checkout.change)}</strong></div>
         </div>
 
         {canCreate && canPost && (
@@ -388,7 +399,14 @@ export function PosTerminalScreen({ path }: { path: string }) {
     </fieldset>
 
     <section style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
-      <h2 style={{ marginTop: 0, fontSize: 15 }}>Riwayat Transaksi Kasir</h2>
+      <div className="page-section">
+        <h2>Riwayat Transaksi Kasir</h2>
+        <label className="inline-actions">Lebar struk
+          <Select value={receiptWidth} onChange={(event) => setReceiptWidth(event.target.value)}>
+            <option value="80mm">80 mm</option><option value="58mm">58 mm</option>
+          </Select>
+        </label>
+      </div>
       {!sales ? <EmptyState icon={CircleAlert} title="Memuat riwayat…" />
         : sales.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada transaksi POS" />
           : <DataTable rows={sales} title="Riwayat struk POS" columns={[
@@ -402,9 +420,11 @@ export function PosTerminalScreen({ path }: { path: string }) {
             } },
             { key: "id", label: "Aksi", render: (r) => (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {r.status !== "draft" && <a className="button" href={`/api/pos/sales/${encodeURIComponent(r.id)}/receipt`} target="_blank" rel="noreferrer">
+                {r.status !== "draft" && <a className="button" href={`/api/pos/sales/${encodeURIComponent(r.id)}/receipt?width=${receiptWidth}`} target="_blank" rel="noreferrer">
                   <Printer size={13} /> Struk
                 </a>}
+                {canPost && r.status === "draft" && r.sessionId === activeSession?.id &&
+                  <button type="button" className="button" disabled={busy} onClick={() => setDraftTarget(r)}>Posting draf</button>}
                 {canCreate && r.status === "posted" && r.kind !== "return" && (
                   <button type="button" className="button" onClick={() => void openReturn(r)}>
                     <RotateCcw size={13} /> Retur
@@ -449,6 +469,24 @@ export function PosTerminalScreen({ path }: { path: string }) {
       />
     )}
 
+    {draftTarget && <DocumentForm title="Posting draf POS" submitLabel="Posting"
+      description={`Posting pembayaran dan stok untuk draf senilai Rp${formatDecimal(String(draftTarget.grandTotal ?? "0"))}.`}
+      fields={[]} onClose={() => setDraftTarget(null)}
+      onSave={async () => {
+        await api(`/pos/sales/${encodeURIComponent(draftTarget.id)}/post`, {
+          method: "POST", body: JSON.stringify({ version: draftTarget.version }),
+          headers: { "Idempotency-Key": makeF5IdempotencyKey("pos-post") },
+        });
+        if (attempt.current?.sale?.id === draftTarget.id) {
+          attempt.current = null;
+          setCart([]);
+          setCustomerId("");
+          setPayments([{ method: "cash", amount: "0,00", bankAccountId: "", reference: "" }]);
+        }
+        setDraftTarget(null);
+        setNotice("Transaksi POS berhasil diposting.");
+        setRevision((value) => value + 1);
+      }} />}
     {voidTarget && (
       <DocumentForm
         title={`Void Struk POS (Supervisor): ${String(voidTarget.number ?? "")}`}

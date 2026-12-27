@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import type { Field } from "@/components/document-form";
 import type { Option } from "@/components/filter-bar";
 import { buildReceiptDeductions, isZeroDecimal } from "@/lib/sales";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, mulDecimal } from "@/lib/decimal";
 import { loadAll } from "../catalog/options";
 import { mergeReceiptDeductions, receiptAllocations } from "./payload";
 
@@ -28,6 +28,7 @@ export type SalesLineRefOpt = {
   uomId: string;
   warehouseId?: string;
   unitPrice?: string;
+  conversionFactor?: string;
   label: string;
   remaining: string;
 };
@@ -39,13 +40,15 @@ export type SalesCtx = {
   addresses: Option[];
 };
 
+export type SalesReference = Option & { branchId?: string; customerId?: string };
+
 export type SalesOpts = {
   branches: Option[];
-  customers: Option[];
+  customers: SalesReference[];
   parties: Option[];
   warehouses: (Option & { branchId?: string })[];
   banks: Option[];
-  uoms: Option[];
+  uoms: (Option & { isIntegerOnly?: boolean })[];
   taxCodes: Option[];
   terms: Option[];
   termsTemplates: Option[];
@@ -55,10 +58,10 @@ export type SalesOpts = {
   users: Option[];
   items: SalesItemOpt[];
   quotations: Option[];
-  orders: Option[];
-  deliveries: Option[];
+  orders: SalesReference[];
+  deliveries: SalesReference[];
   deliveryRows: Row[];
-  invoices: Option[];
+  invoices: SalesReference[];
   bills: Option[];
   branchName: Record<string, string>;
   customerName: Record<string, string>;
@@ -148,7 +151,7 @@ function listOf<T = Row>(res: { data?: T[] }): T[] {
 }
 
 
-export async function loadSalesOpts(branchList?: { id: string; name: string }[], permissions?: string[]): Promise<SalesOpts> {
+export async function loadSalesOpts(branchList?: { id: string; name: string }[], permissions?: string[], salesRole = false): Promise<SalesOpts> {
   const allow = (...requested: string[]) => !permissions || requested.some((permission) => permissions.includes(permission));
   const lookup = <T,>(path: string, allowed: boolean) => allowed
     ? api<{ data: T[] }>(path).then(listOf).catch(() => [] as T[]) : Promise.resolve([] as T[]);
@@ -158,10 +161,10 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
     invoices, bills,
   ] = await Promise.all([
     branchList ? Promise.resolve(branchList) : api<{ data: { id: string; name: string }[] }>("/branches").then(listOf).catch(() => []),
-    loadAll<Row>("/parties").catch((): Row[] => []),
+    loadAll<Row>("/parties?active=true").catch((): Row[] => []),
     api<{ data: { id: string; name: string; type?: string; branchId?: string; active?: boolean }[] }>("/warehouses?active=true").then(listOf).catch(() => []),
     lookup<{ id: string; name: string; branchId: string }>("/bank-accounts", allow("invoices_payments:view", "accounting:view")),
-    api<{ data: { id: string; name: string }[] }>("/uoms").then(listOf).catch(() => []),
+    api<{ data: { id: string; name: string; isIntegerOnly?: boolean }[] }>("/uoms").then(listOf).catch(() => []),
     api<{ data: { id: string; code: string; name: string }[] }>("/tax-codes").then(listOf).catch(() => []),
     api<{ data: { id: string; name: string }[] }>("/payment-terms").then(listOf).catch(() => []),
     lookup<{ id: string; name: string }>("/terms-templates", allow("documents:view")),
@@ -174,7 +177,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
     allow("sales_orders:view") ? loadAll<Row>("/sales-orders?status=posted").catch(() => []) : [],
     allow("deliveries:view") ? loadAll<Row>("/delivery-notes?status=posted").catch((): Row[] => []) : [],
     allow("invoices_payments:view") ? loadAll<Row>("/sales-invoices?status=posted").catch(() => []) : [],
-    allow("invoices_payments:view") ? loadAll<Row>("/vendor-bills?status=posted").catch(() => []) : [],
+    !salesRole && allow("invoices_payments:view") ? loadAll<Row>("/vendor-bills?status=posted").catch(() => []) : [],
   ]);
 
   const branchName: Record<string, string> = {};
@@ -185,13 +188,13 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
 
   const customerName: Record<string, string> = {};
   const allParties: Option[] = [];
-  const customers: Option[] = [];
+  const customers: SalesReference[] = [];
   for (const p of parties) {
     const id = String(p.id ?? "");
     const name = String(p.name ?? "Kontak");
     customerName[id] = name;
     allParties.push({ value: id, label: name });
-    if (p.isCustomer !== false) customers.push({ value: id, label: name });
+    if (p.isCustomer !== false) customers.push({ value: id, label: name, branchId: p.branchId ? String(p.branchId) : undefined });
   }
 
   const warehouseName: Record<string, string> = {};
@@ -222,8 +225,10 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
   });
 
   // ID database tidak pernah ditampilkan: dokumen tanpa nomor disebut Draft.
-  const docOpt = (r: Row, noKey = "docNumber"): Option => ({
+  const docOpt = (r: Row, noKey = "docNumber"): SalesReference => ({
     value: String(r.id ?? ""),
+    branchId: r.branchId ? String(r.branchId) : undefined,
+    customerId: r.customerId ? String(r.customerId) : undefined,
     label: [String(r[noKey] || r.number || "Draft"), String(r.customerName ?? "")].filter(Boolean).join(" — "),
   });
 
@@ -233,7 +238,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
     parties: allParties,
     warehouses: warehouseOpts,
     banks: bankOpts,
-    uoms: uoms.map((u) => ({ value: u.id, label: u.name })),
+    uoms: uoms.map((u) => ({ value: u.id, label: u.name, isIntegerOnly: u.isIntegerOnly })),
     taxCodes: taxCodes.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` })),
     terms: terms.map((t) => ({ value: t.id, label: t.name })),
     termsTemplates: termsTemplates.map((t) => ({ value: t.id, label: t.name })),
@@ -250,7 +255,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
     deliveries: deliveries.map((d) => docOpt(d)),
     deliveryRows: deliveries,
     invoices: invoices.map((i) => ({
-      value: String(i.id ?? ""),
+      ...docOpt(i),
       label: `${String(i.docNumber || "Draft")}${i.outstandingAmount ? ` (sisa ${formatDecimal(String(i.outstandingAmount))})` : ""}`,
     })),
     bills: bills.map((b) => docOpt(b, "vendorBillNo")),
@@ -295,13 +300,15 @@ const salesLineBase = (row: Dict, o: SalesOpts) => {
   };
 };
 
-function parseAllocations(row: Dict): Record<string, unknown>[] {
+function parseAllocations(row: Dict, factor = "1"): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   if (row.batchNo || row.serialNo) {
     out.push({
       batchNo: row.batchNo || "",
       serialNo: row.serialNo || "",
-      baseQty: row.qty || "0",
+      baseQty: mulDecimal(row.qty || "0", factor, 6),
+      mfgDate: row.mfgDate || undefined,
+      expiryDate: row.expiryDate || undefined,
       overrideReason: row.overrideReason || "",
     });
   }
@@ -652,9 +659,11 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       uomCol,
       { key: "qty", label: "Qty retur", kind: "qty", width: "100px" },
       { key: "batchNo", label: "Batch", kind: "text", width: "130px" },
+      { key: "mfgDate", label: "Tanggal produksi", kind: "date", width: "132px" },
+      { key: "expiryDate", label: "Kedaluwarsa", kind: "date", width: "132px" },
       { key: "serialNo", label: "Seri", kind: "text", width: "130px" },
     ],
-    lineToApi: (row, o) => {
+    lineToApi: (row, o, _header, ctx) => {
       const item = o.itemById[row.itemId];
       return {
         deliveryNoteLineId: row.deliveryNoteLineId || "",
@@ -662,7 +671,11 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
         itemId: row.itemId,
         uomId: row.uomId || item?.baseUomId || "",
         qty: row.qty || "0",
-        allocations: parseAllocations(row),
+        batchNo: row.batchNo?.trim() || undefined,
+        serialNo: row.serialNo?.trim() || undefined,
+        mfgDate: row.mfgDate || undefined,
+        expiryDate: row.expiryDate || undefined,
+        allocations: parseAllocations(row, ctx.deliveryLines.find((line) => line.id === row.deliveryNoteLineId)?.conversionFactor),
       };
     },
     buildBody: (header) => ({

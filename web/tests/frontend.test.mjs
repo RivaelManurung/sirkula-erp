@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { api, ApiError } from "../lib/api.ts";
 import { GET, POST } from "../app/api/[...path]/route.ts";
 import {
   billRows,
@@ -23,6 +24,7 @@ import {
   calculateLineAmounts,
   compareDecimal,
   formatDecimal,
+  hasFractionalQuantity,
   mulDecimal,
   parseIdrAmount,
   parseIdrQty,
@@ -415,4 +417,45 @@ test("tanggal bisnis berganti saat tengah malam di Jakarta", async () => {
   assert.equal(today(new Date("2026-12-26T17:30:00Z")), "2026-12-27");
   assert.equal(today(new Date("2026-12-31T16:59:59Z")), "2026-12-31");
   assert.equal(currentMonthStart(new Date("2026-12-31T17:00:00Z")), "2027-01-01");
+});
+
+test("impor meneruskan FormData tanpa menimpa boundary multipart", async (t) => {
+  const body = new FormData();
+  body.set("kind", "items");
+  body.set("mode", "update");
+  body.set("file", new File(["sku,name\nTEST-01,Nama uji"], "barang.csv", { type: "text/csv" }));
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/imports/preview");
+    const request = new Request(new URL(url, "http://localhost"), init);
+    assert.match(request.headers.get("content-type"), /^multipart\/form-data; boundary=/);
+    const uploaded = await request.formData();
+    assert.equal(uploaded.get("mode"), "update");
+    assert.equal(await uploaded.get("file").text(), "sku,name\nTEST-01,Nama uji");
+    return Response.json({ data: { status: "preview" } });
+  });
+  assert.deepEqual(await api("/imports/preview", { method: "POST", body }), { data: { status: "preview" } });
+});
+
+test("galat penutupan mempertahankan rincian checklist dan permintaan JSON", async (t) => {
+  const details = { checks: [{ code: "NO_PENDING_DOCS", passed: false, pendingCount: 2 }] };
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.equal(init.headers.get("content-type"), "application/json");
+    assert.deepEqual(JSON.parse(init.body), { reason: "Tutup bulan" });
+    return Response.json({ error: { code: "conflict", message: "Masih ada dokumen tertunda.", details } }, { status: 409 });
+  });
+  await assert.rejects(
+    api("/periods/periode-uji/lock", { method: "POST", body: JSON.stringify({ reason: "Tutup bulan" }) }),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.deepEqual(error.details, details);
+      return true;
+    },
+  );
+});
+
+test("satuan bulat menerima nol desimal di belakang dan menjaga presisi qty", () => {
+  assert.equal(hasFractionalQuantity("9007199254740993.000000"), false);
+  assert.equal(hasFractionalQuantity("9007199254740993.000001"), true);
+  assert.equal(hasFractionalQuantity("-1.500000"), true);
 });

@@ -11,6 +11,8 @@ import { FilterBar, type Filter } from "./filter-bar";
 import { PageHeader } from "./page-header";
 import { StructuredValue } from "./structured-value";
 import { DataTable, EmptyState, type Column } from "./table";
+import { ExportButton } from "./export-button";
+import { canImportKind, type ExportEntity } from "@/lib/data-transfer";
 import { Select } from "@/components/select";
 import { completeRows } from "@/lib/row-names";
 import { useSession } from "@/components/session";
@@ -26,6 +28,8 @@ export type Edit = {
   fields: Field[];
   extra?: Record<string, unknown>;
   idempotent?: boolean;
+  renderErrorDetails?: (details: unknown) => ReactNode;
+  successMessage?: string;
   versioned?: boolean;
   fullHref?: string;
   mapValues?: (values: Record<string, unknown>) => Record<string, unknown>;
@@ -52,6 +56,9 @@ export type ListConfig = {
   createLabel?: string;
   actions?: (row: Row) => Action[];
   headerAction?: (filters: URLSearchParams) => ReactNode;
+  exportEntity?: ExportEntity;
+  importKind?: string;
+  detailContent?: (row: Row, reload: () => Promise<void>) => ReactNode;
   toolbar?: ReactNode;
   renderRows?: (rows: Row[], open: (row: Row) => void) => ReactNode;
 };
@@ -266,16 +273,18 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const denied = current?.error instanceof ApiError && current.error.status === 403;
 
   // tanpa endpoint detail, ambil baris terbaru dari daftar supaya isi ikut berubah setelah disimpan
-  const shown = detail && !config.detailEndpoint ? rows.find((row) => row.id === detail.id) ?? detail : detail;
+  const shown = config.single ? rows[0] : detail && !config.detailEndpoint ? rows.find((row) => row.id === detail.id) ?? detail : detail;
   const position = detail ? rows.findIndex((row) => row.id === detail.id) : -1;
   const detailPage = shown && <>
-    <PageHeader title={`${screen.title} / ${labelOf(shown)}`}>
+    <PageHeader title={config.single ? screen.title : `${screen.title} / ${labelOf(shown)}`}>
       {!edit && <>
+      {!config.single && <>
       <button type="button" className="button outline" onClick={() => setDetail(undefined)}><ArrowLeft /> Kembali</button>
       <button type="button" className="button icon-button" aria-label="Sebelumnya" title="Sebelumnya" disabled={position <= 0}
         onClick={() => void openDetail(rows[position - 1])}><ChevronLeft /></button>
       <button type="button" className="button icon-button" aria-label="Berikutnya" title="Berikutnya" disabled={position < 0 || position >= rows.length - 1}
         onClick={() => void openDetail(rows[position + 1])}><ChevronRight /></button>
+      </>}
       {config.actions?.(shown).map((action) => "href" in action
         ? <a key={action.label} className="button outline" href={action.href} target={action.newTab ? "_blank" : undefined}
           rel={action.newTab ? "noopener noreferrer" : undefined}>{action.label}</a>
@@ -290,6 +299,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         </div>
       ))}
     </dl>}
+    {!edit && config.detailContent?.(shown, () => openDetail(shown))}
   </>;
 
   return <>
@@ -303,6 +313,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       </label>}
       <button className="button icon-button" aria-label="Segarkan" title="Segarkan" onClick={refresh}><RefreshCw /></button>
       {config.headerAction?.(exportQuery)}
+      {config.exportEntity && <ExportButton entity={config.exportEntity} filters={exportQuery} />}
+      {config.importKind && canImportKind(user, config.importKind) && <Link className="button outline" href={`/settings/import?kind=${config.importKind}`}>Impor</Link>}
       <details className="menu">
         <summary className="button icon-button" aria-label="Opsi halaman" title="Opsi halaman"><Ellipsis /></summary>
         <div className="popover">
@@ -325,8 +337,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         description={current.error.message} action={!denied && <button className="button" onClick={refresh}>Coba lagi</button>} />
       : rows.length && config.renderRows ? config.renderRows(rows, (row) => void openDetail(row))
       : rows.length ? <DataTable rows={rows} columns={columns} title={screen.title} compact={compact}
-        selectable selectedIds={picked} onSelectionChange={setPicked}
-        bulkActions={<button type="button" className="button" onClick={() => downloadCsv(screen.title, config.columns, rows.filter((row) => picked.includes(row.id)))}>Unduh CSV</button>}
+        selectable={!config.exportEntity} selectedIds={picked} onSelectionChange={setPicked}
+        bulkActions={!config.exportEntity && <button type="button" className="button" onClick={() => downloadCsv(screen.title, config.columns, rows.filter((row) => picked.includes(row.id)))}>Unduh CSV</button>}
         total={config.paged ? current.total : undefined} offset={config.paged ? offset : undefined} pageSize={config.paged ? pageSize : undefined}
         onPage={config.paged ? (next) => update({ offset: next ? String(next) : "" }, false) : undefined}
         onPageSizeChange={config.paged ? (size) => update({ per: String(size), offset: "" }, false) : undefined} />
@@ -336,7 +348,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
           : offset ? <button className="button" onClick={() => update({ offset: "" }, false)}>Halaman pertama</button>
           : createButton(false)} />}
     </>}
-    {edit && <DocumentForm key={detail?.id} page={!!detail} fullHref={edit.fullHref} title={edit.title} description={edit.description} fields={edit.fields} submitLabel={edit.label}
+    {edit && <DocumentForm key={shown?.id} page={!!shown} fullHref={edit.fullHref} title={edit.title} description={edit.description} renderErrorDetails={edit.renderErrorDetails} fields={edit.fields} submitLabel={edit.label}
       onClose={() => setEdit(undefined)} onReload={edit.versioned ? () => {
         setEdit(undefined);
         if (detail) void openDetail(detail);
@@ -352,7 +364,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         const result = await api<{ warnings?: { label: string }[] }>(edit.path, {
           method: edit.method ?? "POST", body, headers: key ? { "Idempotency-Key": key } : undefined,
         });
-        setNotice(result.warnings?.length ? result.warnings.map((warning) => warning.label).join(" · ") : "Perubahan tersimpan.");
+        setNotice(result.warnings?.length ? result.warnings.map((warning) => warning.label).join(" · ") : edit.successMessage ?? "Perubahan tersimpan.");
         setEdit(undefined);
         // tetap di halaman detail, muat ulang isinya
         if (detail) void openDetail(detail);

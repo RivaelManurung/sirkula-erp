@@ -49,40 +49,40 @@ export function PurchaseListScreen({ path }: { path: string }) {
       statusColumn("orderStatus", "Dipesan", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "orders": listConfig("orders", "/purchase-orders", [
-      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal" }, docStatus,
+      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       statusColumn("receiveStatus", "Diterima", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup" }, ["penuh"], [], ["sebagian"]),
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
       money("grandTotal", "Total"),
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "receipts": listConfig("receipts", "/goods-receipts", [
-      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal" }, docStatus,
+      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ]),
     "bills": listConfig("bills", "/vendor-bills", [
-      { key: "vendorBillNo", label: "Nomor tagihan" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal" }, docStatus, matchStatus,
+      { key: "vendorBillNo", label: "Nomor tagihan" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus, matchStatus,
       money("amountPayable", "Jumlah dibayar"), money("outstandingAmount", "Sisa utang"), payStatus,
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "payments": listConfig("payments", "/payments", [
-      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal" }, docStatus,
+      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       { key: "kind", label: "Jenis", render: (r) => r.kind === "advance" ? "Uang muka" : "Pembayaran" },
       money("amount", "Jumlah"), money("bankAmount", "Kas/bank keluar"),
     ]),
     "returns": listConfig("returns", "/purchase-returns", [
-      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "receiptNumber", label: "Penerimaan" }, { key: "docDate", label: "Tanggal" }, docStatus,
+      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "receiptNumber", label: "Penerimaan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
     ]),
     "debit-notes": listConfig("debit-notes", "/debit-notes", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "billNumber", label: "Tagihan" },
       { key: "direction", label: "Arah", render: (r) => r.direction === "credit" ? "Kredit" : "Debit" }, docStatus, money("grandTotal", "Total"),
     ]),
     "transfer-requests": listConfig("transfer-requests", "/transfer-requests", [
-      { key: "number", label: "Nomor" }, { key: "fromWarehouseName", label: "Gudang asal" }, { key: "toWarehouseName", label: "Gudang tujuan" }, { key: "docDate", label: "Tanggal" }, docStatus,
+      { key: "number", label: "Nomor" }, { key: "fromWarehouseName", label: "Gudang asal" }, { key: "toWarehouseName", label: "Gudang tujuan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       statusColumn("dispatchStatus", "Dikirim", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ]),
     "cash-transfers": listConfig("cash-transfers", "/cash-transfers", [
-      { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal" }, docStatus, money("amount", "Jumlah"), money("fee", "Biaya"),
+      { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus, money("amount", "Jumlah"), money("fee", "Biaya"),
     ], { createLabel: "Buat transfer" }),
     "transaksi-kas": listConfig("transaksi-kas", "/cash-transactions", [
-      { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal" }, docStatus,
+      { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       { key: "direction", label: "Arah", render: (r) => r.direction === "masuk" ? "Masuk" : "Keluar" }, money("amount", "Jumlah"),
     ], { createLabel: "Buat transaksi" }),
     "terms-templates": {
@@ -334,8 +334,11 @@ export function ApprovalsScreen({ path }: { path: string }) {
             const label = String(r.docNumber ?? "Belum bernomor");
             return href ? <Link href={href}>{label}</Link> : label;
           } },
-          { key: "branchId", label: "Cabang", render: (r) => user.branches.find((branch) => branch.id === r.branchId)?.name ?? "—" },
-          { key: "amount", label: "Nilai", numeric: true, render: (r) => formatDecimal(String(r.amount ?? "0")) },
+          { key: "branchCode", label: "Cabang", render: (r) => str(r, "branchCode") || user.branches.find((branch) => branch.id === r.branchId)?.name || "—" },
+          { key: "partyName", label: "Pelanggan / pemasok", render: (r) => str(r, "partyName") || "—" },
+          { key: "requesterName", label: "Pengaju", render: (r) => str(r, "requesterName") || "—" },
+          { key: "docDate", label: "Tanggal dokumen", render: (r) => showDate(str(r, "docDate")) },
+          { key: "amount", label: "Nilai", numeric: true, render: (r) => str(r, "amount") ? formatDecimal(str(r, "amount")) : "—" },
           { key: "requiredRole", label: "Peran penyetuju", render: (r) => String(r.requiredRole || "—") },
           { key: "status", label: "Status", render: (r) => {
             const info = approvalStatusLabel[String(r.status ?? "menunggu")] ?? { label: String(r.status ?? "—") };
@@ -430,12 +433,12 @@ export function PurchasingReportScreen({ path }: { path: string }) {
       money("billTotal", "Total tagihan"), money("taxTotal", "Pajak"), money("returnTotal", "Retur"), money("paidTotal", "Dibayar"),
     ]} />
     <ReportTable title="Diterima belum ditagih (GRNI)" endpoint={`/reports/received-not-billed${bQs.size ? `?${bQs}` : ""}`} columns={[
-      { key: "docNumber", label: "Penerimaan" }, { key: "docDate", label: "Tanggal" }, { key: "vendorName", label: "Pemasok" },
+      { key: "docNumber", label: "Penerimaan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "vendorName", label: "Pemasok" },
       { key: "itemName", label: "Barang" }, { key: "qty", label: "Qty belum ditagih", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
       money("value", "Nilai"),
     ]} />
     <ReportTable title="Dipesan belum diterima" endpoint={`/reports/ordered-not-received${bQs.size ? `?${bQs}` : ""}`} columns={[
-      { key: "docNumber", label: "Pesanan" }, { key: "docDate", label: "Tanggal" }, { key: "vendorName", label: "Pemasok" },
+      { key: "docNumber", label: "Pesanan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "vendorName", label: "Pemasok" },
       { key: "itemName", label: "Barang" }, { key: "qty", label: "Qty belum diterima", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
       money("value", "Nilai"),
     ]} />

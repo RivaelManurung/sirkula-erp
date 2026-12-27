@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, Building2, ChevronDown, ChevronRight, LogOut, PanelLeft, Search, Server, Settings2, ShieldCheck, Table2, UserRound } from "lucide-react";
-import { home, modules as allModules } from "@/lib/navigation";
+import { canAccessScreen, home, modules as allModules } from "@/lib/navigation";
 import { ThemePicker } from "./theme";
 import { Brand } from "./brand";
 import { useSession } from "./session";
@@ -36,7 +36,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [logoutError, setLogoutError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
   const modules = allModules.map((module) => ({
-    ...module, screens: module.screens.filter((screen) => !screen.permissions || has(user, screen.permissions)),
+    ...module, screens: module.screens.filter((screen) => canAccessScreen(user, screen)),
   })).filter((module) => module.screens.length);
   const currentScreen = (href: string) => href === path || (href !== "/" && path.startsWith(href + "/"));
   const active = modules.find((module) => path === workspacePath(module.title) && path !== "/")

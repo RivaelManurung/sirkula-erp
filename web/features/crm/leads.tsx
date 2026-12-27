@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Users } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -84,6 +85,8 @@ export function LeadsScreen({ path }: { path: string }) {
       ]}
       onClose={() => setForm(null)}
       onSave={async (values) => {
+        const phone = String(values.phone ?? "").trim();
+        if (phone && phone.replace(/[^0-9]/g, "").length < 6) throw new Error("Telepon harus memuat setidaknya 6 digit angka.");
         await post(lead ? `/crm/leads/${encodeURIComponent(lead.id)}` : "/crm/leads",
           { status: lead?.status, ...values, version: lead?.version }, lead ? "PUT" : "POST");
         done("Lead disimpan.");
@@ -100,6 +103,8 @@ export function LeadsScreen({ path }: { path: string }) {
       ]}
       onClose={() => setForm(null)}
       onSave={async (values) => {
+        const closeDate = String(values.expectedCloseDate ?? "");
+        if (closeDate && closeDate < today()) throw new Error("Perkiraan tutup harus hari ini atau sesudahnya.");
         await post("/crm/opportunities", { ...values, leadId: lead.id });
         done("Peluang dibuat di pipeline.");
       }}

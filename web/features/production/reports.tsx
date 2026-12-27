@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { showDate } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { Layers, RefreshCw, Scale, Search } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -113,7 +115,20 @@ export function ProductionBatchTraceScreen() {
       {direction !== "forward" && <section className="document-section"><h2>Batch bahan</h2>
         <RowsTable title="Batch bahan" rows={childrenOf(result, "inputs")} columns={traceColumns} /></section>}
       {direction !== "backward" && <section className="document-section"><h2>Batch hasil</h2>
-        <RowsTable title="Batch hasil" rows={childrenOf(result, "outputs")} columns={traceColumns} /></section>}
+        <RowsTable title="Batch hasil" rows={childrenOf(result, "outputs")} columns={[...traceColumns.slice(0, -1), qty("allocatedQty", "Alokasi dari batch"), qty("qty", "Kuantitas hasil")]} /></section>}
+      {!!childrenOf(result, "subcontractOrders").length && <section className="document-section"><h2>Order subkontrak</h2>
+        <RowsTable title="Order subkontrak terkait" rows={childrenOf(result, "subcontractOrders")}
+          columns={[
+            { key: "docNo", label: "Nomor", render: (row) => {
+              const orderId = str(row, "subcontractOrderId") || str(row, "orderId");
+              const label = str(row, "docNo") || str(row, "docNumber") || "Belum bernomor";
+              return orderId ? <Link href={`/production/subcontract-orders?document=${encodeURIComponent(orderId)}`}>{label}</Link> : label;
+            } },
+            ...pairs({ vendorName: "Pemasok", itemSku: "SKU" }),
+            { key: "postingDate", label: "Tanggal", render: (row) => showDate(str(row, "postingDate")) },
+            qty("qty", "Kuantitas"),
+          ]} />
+      </section>}
     </>}
   </>;
 }

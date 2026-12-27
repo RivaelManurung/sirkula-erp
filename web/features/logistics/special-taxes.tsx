@@ -79,7 +79,7 @@ export function UmkmTaxScreen({ path }: { path: string }) {
         { key: "month", label: "Bulan", render: (r) => r.month },
         { key: "turnover", label: "Omzet", numeric: true, render: (r) => formatDecimal(r.turnover) },
         { key: "cumulative", label: "Akumulasi", numeric: true, render: (r) => formatDecimal(r.cumulative) },
-        { key: "rate", label: "Tarif (%)", numeric: true, render: (r) => r.rate || "—" },
+        { key: "rate", label: "Tarif (%)", numeric: true, render: (r) => r.rate ? formatDecimal(r.rate) : "—" },
         { key: "taxAmount", label: "Estimasi PPh final", numeric: true, render: (r) => r.taxAmount ? formatDecimal(r.taxAmount) : "—" },
       ]} />}
   </>;
@@ -122,7 +122,7 @@ export function Pph22MarketplaceScreen({ path }: { path: string }) {
         { key: "branchName", label: "Cabang", render: (r) => r.branchName },
         { key: "grossAmount", label: "Bruto", numeric: true, render: (r) => formatDecimal(r.grossAmount) },
         { key: "baseAmount", label: "Dasar", numeric: true, render: (r) => formatDecimal(r.baseAmount) },
-        { key: "rate", label: "Tarif (%)", numeric: true, render: (r) => r.rate },
+        { key: "rate", label: "Tarif (%)", numeric: true, render: (r) => r.rate ? formatDecimal(r.rate) : "—" },
         { key: "pph22Amount", label: "PPh 22", numeric: true, render: (r) => formatDecimal(r.pph22Amount) },
         { key: "verified", label: "Verifikasi tarif", render: (r) => r.verified ? <Status tone="good">Terverifikasi</Status> : <Status tone="warn">Belum</Status> },
       ]} />}
