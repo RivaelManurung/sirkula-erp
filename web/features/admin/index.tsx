@@ -1,5 +1,6 @@
 "use client";
 
+import { docLabel, docTypeLabels } from "@/features/workflow/labels";
 import { validateTaxIds } from "@/lib/tax-id-fields";
 
 import Link from "next/link";
@@ -153,10 +154,11 @@ export function NumberingScreen() {
   const user = useSession();
   const branchOptions = options(user.branches);
   const canEdit = has(user, "admin_settings:create");
-  const columns = [...pairs({ docType: "Jenis dokumen", branchCode: "Cabang", period: "Periode", prefix: "Awalan" }),
+  const docTypes = Object.entries(docTypeLabels).map(([value, label]) => ({ value: value.toUpperCase(), label }));
+  const columns = [{ key: "docType", label: "Jenis dokumen", render: (row: Row) => docLabel(row.docType) }, ...pairs({ branchCode: "Cabang", period: "Periode", prefix: "Awalan" }),
     { key: "nextSeq", label: "Urutan berikutnya", numeric: true }, ...pairs({ format: "Format" })];
   const fields = [
-    field("docType", "Jenis dokumen", { value: "DOC_TEST", required: true }),
+    field("docType", "Jenis dokumen", { kind: "select", options: [...docTypes, { value: "custom", label: "Jenis lainnya" }], required: true }),
     field("branchId", "Cabang", { kind: "select", options: branchOptions, required: true, value: branchOptions.length === 1 ? branchOptions[0].value : "" }),
     field("period", "Periode", { required: true, hint: "Gunakan format YYMM." }), field("prefix", "Awalan", { required: true }),
     field("padding", "Panjang urutan", { kind: "integer", min: 1, max: 10, value: 4, required: true }),
@@ -165,14 +167,23 @@ export function NumberingScreen() {
   ];
   const form = (row?: Row) => ({
     title: row ? "Ubah penomoran" : "Tambah penomoran", path: "/numbering", method: "PUT" as const,
-    description: row ? `${str(row, "docType")} / ${str(row, "branchCode")} / ${str(row, "period")}`
+    description: row ? `${docLabel(row.docType)} / ${str(row, "branchCode")} / ${str(row, "period")}`
       : "Konfigurasi berlaku untuk satu jenis dokumen, cabang, dan periode.",
-    fields: withValues(row ? fields.slice(3) : fields, row),
+    fields: row ? withValues(fields.slice(3), row) : [
+      ...fields, field("customDocType", "Kode jenis lainnya", { section: "Jenis lainnya" }),
+    ],
+    mapValues: ({ customDocType, ...values }: Record<string, unknown>) => {
+      if (!row && values.docType === "custom") {
+        if (!customDocType) throw new Error("Isi kode jenis dokumen lainnya.");
+        values.docType = customDocType;
+      }
+      return values;
+    },
     extra: row ? { docType: row.docType, branchId: row.branchId, period: row.period } : undefined,
   });
   return <ResourceList screen={numbering} config={{
     endpoint: "/numbering", item: "Penomoran", columns, details: [...columns, ...pairs({ padding: "Panjang urutan" })],
-    filters: [{ key: "docType", label: "Jenis dokumen" }, { key: "branchId", label: "Semua cabang", options: branchOptions }, { key: "period", label: "Periode" }],
+    filters: [{ key: "docType", label: "Jenis dokumen", options: docTypes }, { key: "branchId", label: "Semua cabang", options: branchOptions }, { key: "period", label: "Periode" }],
     create: canEdit && branchOptions.length ? () => form() : undefined,
     actions: (row) => canEdit && branchOptions.some((branch) => branch.value === row.branchId) ? [{ label: "Ubah", edit: () => form(row) }] : [],
   }} />;
@@ -190,7 +201,7 @@ export function AuditScreen() {
     { key: "entity", label: "Entitas", render: (row: Row) => auditLabel(auditEntities, str(row, "entity")) },
     { key: "actorEmail", label: "Pelaku", render: (row: Row) => str(row, "actorId") || str(row, "actorEmail")
       ? actorName(row.actorId, row.actorEmail) : "Sistem" },
-    ...pairs({ reason: "Alasan" }),
+    { key: "reason", label: "Alasan", render: (row: Row) => str(row, "reason").replace(/^((?:Buat|Ubah|Simpan) )draft\b/, "$1draf") || "—" },
   ];
   return <ResourceList screen={audit} config={{
     endpoint: "/audit", item: "Catatan audit", paged: true, columns,

@@ -13,11 +13,17 @@ export function currentMonthStart(now = new Date()): string {
 }
 
 
-const dateFormat = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
-const timeFormat = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: jakarta });
+const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: jakarta });
 
 export function showDate(value: string, time = false): string {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? value : (time ? timeFormat : dateFormat).format(date);
+  if (Number.isNaN(date.valueOf())) return value;
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const [year, month, day] = (dateOnly ? value : today(date)).split("-");
+  return `${day}-${month}-${year}${time && !dateOnly ? ` ${clock.format(date)} WIB` : ""}`;
+}
+
+export function displayDateValue(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}.*)?$/.test(value) ? showDate(value, value.includes("T")) : value;
 }

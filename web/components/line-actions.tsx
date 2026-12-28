@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { Children, isValidElement, useState, type ReactNode } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { formatDecimal, sumDecimals } from "@/lib/decimal";
@@ -26,14 +27,12 @@ export function useLineActions(count: number, add: (count: number) => void, remo
       {adding && <DocumentForm title="Tambah banyak baris" submitLabel="Tambah"
         fields={[{ name: "count", label: "Jumlah baris", kind: "integer", value: 5, min: 1, max: 200, required: true }]}
         onClose={() => setAdding(false)} onSave={async ({ count: amount }) => { add(amount as number); setAdding(false); }} />}
-      {editIndex !== undefined && editIndex < count && <dialog className="dialog" aria-label={`Ubah baris ${editIndex + 1}`}
-        ref={(node) => { if (node && !node.open) node.showModal(); }} onClose={() => setEditIndex(undefined)}>
-        <header className="form-header"><h2>Baris {editIndex + 1}</h2></header>
+      {editIndex !== undefined && editIndex < count && <Dialog title={`Ubah baris ${editIndex + 1}`} description="Sesuaikan isian baris dokumen." onClose={() => setEditIndex(undefined)}>
         <div className="form-fields">{fields(editIndex).map(({ label, input }, index) => <div key={index} className="form-field">
           <span>{label}</span>{isValidElement<{ children?: ReactNode }>(input) && input.type === "td" ? Children.toArray(input.props.children) : input}
         </div>)}</div>
         <footer className="form-footer"><button type="button" className="button primary" onClick={() => setEditIndex(undefined)}>Selesai</button></footer>
-      </dialog>}
+      </Dialog>}
     </>,
   };
 }

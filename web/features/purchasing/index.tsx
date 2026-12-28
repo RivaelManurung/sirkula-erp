@@ -29,7 +29,7 @@ const docStatus = statusColumn("status", "Status", {
 const payStatus = statusColumn("paymentStatus", "Pembayaran", { belum: "Belum", sebagian: "Sebagian", lunas: "Lunas" }, ["lunas"], [], ["sebagian"]);
 const matchStatus = statusColumn("matchStatus", "Cocok 3 arah", { cocok: "Cocok", selisih: "Selisih", tidak_berlaku: "Tidak berlaku" }, ["cocok"], ["selisih"]);
 
-const base = (route: string) => `/purchasing/${route}`;
+const base = (route: string) => `/${["cash-transfers", "cash-transactions"].includes(route) ? "finance" : "purchasing"}/${route}`;
 
 const itemNames: Record<string, string> = {
   requests: "permintaan", orders: "pesanan", receipts: "penerimaan", bills: "tagihan", payments: "pembayaran",
@@ -57,7 +57,7 @@ export function PurchaseListScreen({ path }: { path: string }) {
   }, [kind]);
   const configs: Record<string, ListConfig> = {
     "requests": listConfig("requests", "/purchase-requests", [
-      { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "status", label: "Status", render: docStatus.render },
+      { key: "number", label: "Nomor", render: (row) => str(row, "number") || "Belum bernomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "status", label: "Status", render: docStatus.render },
       statusColumn("orderStatus", "Dipesan", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "orders": listConfig("orders", "/purchase-orders", [
@@ -100,13 +100,13 @@ export function PurchaseListScreen({ path }: { path: string }) {
       { key: "direction", label: "Arah", render: (r) => r.direction === "credit" ? "Kredit" : "Debit" }, docStatus, money("grandTotal", "Total"),
     ]),
     "transfer-requests": listConfig("transfer-requests", "/transfer-requests", [
-      { key: "number", label: "Nomor" }, { key: "fromWarehouseName", label: "Gudang asal" }, { key: "toWarehouseName", label: "Gudang tujuan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
+      { key: "number", label: "Nomor", render: (row) => str(row, "number") || "Belum bernomor" }, { key: "fromWarehouseName", label: "Gudang asal" }, { key: "toWarehouseName", label: "Gudang tujuan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       statusColumn("dispatchStatus", "Dikirim", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ]),
     "cash-transfers": listConfig("cash-transfers", "/cash-transfers", [
       { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus, money("amount", "Jumlah"), money("fee", "Biaya"),
     ], { createLabel: "Buat transfer" }),
-    "transaksi-kas": listConfig("transaksi-kas", "/cash-transactions", [
+    "cash-transactions": listConfig("cash-transactions", "/cash-transactions", [
       { key: "number", label: "Nomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       { key: "direction", label: "Arah", render: (r) => r.direction === "masuk" ? "Masuk" : "Keluar" }, money("amount", "Jumlah"),
     ], { createLabel: "Buat transaksi" }),
@@ -406,8 +406,9 @@ function ReportTable({ title, endpoint, columns }: { title: string; endpoint: st
 
 export function APAgingScreen({ path }: { path: string }) {
   const screen = findScreen(path);
-  const [asOf, setAsOf] = useState(() => today());
-  const [branchId, setBranchId] = useState("");
+  const params = useSearchParams();
+  const [asOf, setAsOf] = useState(() => params.get("asOf") || today());
+  const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
     api<{ data: { id: string; name: string }[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
@@ -419,7 +420,7 @@ export function APAgingScreen({ path }: { path: string }) {
   const endpoint = `/reports/ap-aging${qs.size ? `?${qs}` : ""}`;
   return <>
     <PageHeader title={screen.title} />
-    <div className="form-fields" style={{ maxWidth: 520, marginBottom: 16 }}>
+    <div className="report-filters">
       <label className="form-field"><span>Per tanggal</span><DateInput value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>
         <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
@@ -490,7 +491,7 @@ export const purchasingListKinds: Record<string, string> = {
   "/purchasing/transfer-requests": "transfer-requests",
   "/purchasing/terms-templates": "terms-templates",
   "/finance/cash-transfers": "cash-transfers",
-  "/finance/cash-transactions": "transaksi-kas",
+  "/finance/cash-transactions": "cash-transactions",
 };
 
 function findScreen(path: string) {

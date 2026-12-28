@@ -11,7 +11,7 @@ import { ResourceList, type ListConfig, type Pair, str } from "@/components/reso
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatUnitPrice } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { reason as reasonField, statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
@@ -19,7 +19,7 @@ import { DateInput } from "@/components/date-input";
 import { loadAll } from "../catalog/options";
 import { salesDocRouteMap } from "@/lib/sales";
 import { salesDocPerms } from "./model";
-import { priceItemsBody, statementRows, trimDecimal } from "./payload";
+import { priceItemsBody, statementDocumentNumber, statementRows, trimDecimal } from "./payload";
 import { PriceItemsEditor, type PriceItemRow } from "./price-items";
 import { BatchTraceResult } from "./trace";
 
@@ -29,7 +29,7 @@ const money = (key: string, label: string) => ({
   key,
   label,
   numeric: true,
-  render: (r: Rec) => formatDecimal(str(r, key) || "0"),
+  render: (r: Rec) => formatUnitPrice(str(r, key) || "0"),
 });
 
 const textCol = (key: string, label: string) => ({
@@ -521,7 +521,7 @@ export function BatchTraceScreen({ path }: { path: string }) {
     <>
       <PageHeader title={screen.title} />
       <div className="doc-body">
-        <div className="form-fields" style={{ marginBottom: 16 }}>
+        <div className="report-filters">
           <label className="form-field">
             <span>Mode</span>
             <Select value={mode} onChange={(e) => { setMode(e.target.value as "batch" | "serial"); setTargetId(""); setResult(undefined); }}>
@@ -575,8 +575,10 @@ export function BatchTraceScreen({ path }: { path: string }) {
 export function ARAgingScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const user = useSession();
-  const [asOf, setAsOf] = useState(today());
-  const [branchId, setBranchId] = useState("");
+  const params = useSearchParams();
+  const [asOf, setAsOf] = useState(() => params.get("asOf") || today());
+  const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
+  const [applied, setApplied] = useState({ asOf, branchId });
   const [rows, setRows] = useState<Rec[]>([]);
   const [err, setErr] = useState("");
 
@@ -587,6 +589,7 @@ export function ARAgingScreen({ path }: { path: string }) {
     if (branchId) params.set("branchId", branchId);
     try {
       const res = await api<{ data: Rec[] }>(`/reports/ar-aging?${params.toString()}`);
+      setApplied({ asOf, branchId });
       setRows((res.data ?? []).map((r, i) => ({ ...r, id: String(r.customerId ?? r.id ?? i) })));
     } catch (e: unknown) {
       setErr(e instanceof ApiError ? e.message : "Gagal memuat umur piutang.");
@@ -601,7 +604,7 @@ export function ARAgingScreen({ path }: { path: string }) {
     <>
       <PageHeader title={screen.title} />
       <div className="doc-body">
-        <div className="form-fields" style={{ marginBottom: 16 }}>
+        <div className="report-filters">
           <label className="form-field"><span>Per tanggal</span><DateInput value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
           <label className="form-field">
             <span>Cabang</span>
@@ -610,7 +613,7 @@ export function ARAgingScreen({ path }: { path: string }) {
               {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           </label>
-          <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
+          <button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button>
         </div>
         {err && <div className="form-message" role="alert"><p>{err}</p></div>}
         <DataTable
@@ -621,7 +624,7 @@ export function ARAgingScreen({ path }: { path: string }) {
               key: "customerName",
               label: "Pelanggan",
               render: (r) => (
-                <Link href={`/sales/customer-statement?customerId=${encodeURIComponent(String(r.customerId ?? r.id))}`}>
+                <Link href={`/sales/customer-statement?${new URLSearchParams({ customerId: String(r.customerId ?? r.id), to: applied.asOf, ...(applied.branchId ? { branchId: applied.branchId } : {}) })}`}>
                   {str(r, "customerName") || str(r, "partyName")}
                 </Link>
               ),
@@ -642,12 +645,20 @@ export function ARAgingScreen({ path }: { path: string }) {
 export function CustomerStatementScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const user = useSession();
+  const params = useSearchParams();
+  const initialTo = params.get("to") || today();
+  const initialCustomer = params.get("customerId") ?? "";
+  const initialBranch = params.get("branchId") ?? "";
+  const initialFrom = params.get("from") || `${initialTo.slice(0, 7)}-01`;
   const [customers, setCustomers] = useState<{ value: string; label: string }[]>([]);
-  const [customerId, setCustomerId] = useState("");
-  const [from, setFrom] = useState(currentMonthStart());
-  const [to, setTo] = useState(today());
-  const [branchId, setBranchId] = useState("");
+  const [customerId, setCustomerId] = useState(initialCustomer);
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
+  const [branchId, setBranchId] = useState(initialBranch);
+  const [report, setReport] = useState<{ customerId: string; from: string; to: string; branchId: string }>();
   const [rows, setRows] = useState<Rec[]>([]);
+  const [openDocuments, setOpenDocuments] = useState<Rec[]>([]);
+  const [busy, setBusy] = useState(Boolean(initialCustomer));
   const [err, setErr] = useState("");
 
   useEffect(() => {
@@ -656,29 +667,52 @@ export function CustomerStatementScreen({ path }: { path: string }) {
       .catch(() => undefined);
   }, []);
 
-  // Tautan dari umur piutang membawa ?customerId=.
   useEffect(() => {
-    const preset = new URLSearchParams(window.location.search).get("customerId");
-    if (preset) setCustomerId(preset);
-  }, []);
+    setCustomerId(initialCustomer);
+    setFrom(initialFrom);
+    setTo(initialTo);
+    setBranchId(initialBranch);
+    setReport(initialCustomer ? { customerId: initialCustomer, from: initialFrom, to: initialTo, branchId: initialBranch } : undefined);
+  }, [initialCustomer, initialFrom, initialTo, initialBranch]);
 
-  async function load() {
-    if (!customerId) { setErr("Pilih pelanggan terlebih dahulu."); return; }
+  useEffect(() => {
+    if (!report) { setBusy(false); setRows([]); setOpenDocuments([]); return; }
+    const controller = new AbortController();
+    const params = new URLSearchParams({ customerId: report.customerId, from: report.from, to: report.to });
+    if (report.branchId) params.set("branchId", report.branchId);
+    setBusy(true);
+    setRows([]);
+    setOpenDocuments([]);
     setErr("");
-    const params = new URLSearchParams({ customerId, from, to });
-    if (branchId) params.set("branchId", branchId);
-    try {
-      const res = await api<{ data: Record<string, unknown> }>(`/reports/customer-statement?${params.toString()}`);
-      setRows(statementRows(res.data ?? {}));
-    } catch (e: unknown) {
-      setErr(e instanceof ApiError ? e.message : "Gagal memuat rekening pelanggan.");
-    }
+    api<{ data: Record<string, unknown> & { openDocuments?: (Record<string, unknown> & { invoiceId: string })[] } }>(
+      `/reports/customer-statement?${params}`, { signal: controller.signal },
+    ).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setRows(statementRows(data).map((row) => row.id === "opening" ? { ...row, date: report.from } : row));
+      setOpenDocuments((data.openDocuments ?? []).map((row, index) => ({
+        id: String(index),
+        docNumber: statementDocumentNumber(row),
+        dueDate: row.dueDate,
+        outstanding: row.outstanding,
+      })));
+      setBusy(false);
+    }).catch((error: Error) => {
+      if (controller.signal.aborted) return;
+      setErr(error.message);
+      setBusy(false);
+    });
+    return () => controller.abort();
+  }, [report]);
+
+  function load() {
+    if (!customerId) { setErr("Pilih pelanggan terlebih dahulu."); return; }
+    setReport({ customerId, from, to, branchId });
   }
 
   if (!screen) return null;
-  const printHref = customerId
-    ? `/api/reports/customer-statement/print?customerId=${encodeURIComponent(customerId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ""}`
-    : undefined;
+  const printHref = report && !busy && !err ? `/api/reports/customer-statement/print?${new URLSearchParams({
+    customerId: report.customerId, from: report.from, to: report.to, ...(report.branchId ? { branchId: report.branchId } : {}),
+  })}` : undefined;
 
   return (
     <>
@@ -690,8 +724,8 @@ export function CustomerStatementScreen({ path }: { path: string }) {
         ) : null}
       </PageHeader>
       <div className="doc-body">
-        <div className="form-fields" style={{ marginBottom: 16 }}>
-          <label className="form-field">
+        <div className="report-filters">
+          <label className="form-field report-party">
             <span>Pelanggan</span>
             <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Pilih pelanggan</option>
@@ -707,21 +741,31 @@ export function CustomerStatementScreen({ path }: { path: string }) {
               {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           </label>
-          <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
+          <button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button>
         </div>
         {err && <div className="form-message" role="alert"><p>{err}</p></div>}
-        <DataTable
+        {busy && <p role="status" className="muted">Memuat rekening pelanggan…</p>}
+        {!busy && !err && report && <><DataTable
           title="Rekening pelanggan"
           rows={rows}
           columns={[
             textCol("date", "Tanggal"),
             textCol("docNumber", "Nomor dokumen"),
-            textCol("description", "Uraian"),
+            textCol("sourceTypeLabel", "Jenis dokumen"),
             money("debit", "Debit"),
             money("credit", "Kredit"),
             money("runningBalance", "Saldo"),
           ]}
         />
+        <section className="report-section">
+          <h2>Dokumen piutang terbuka</h2>
+          {openDocuments.length ? <DataTable title="Dokumen piutang terbuka" rows={openDocuments} columns={[
+            textCol("docNumber", "Nomor dokumen"),
+            textCol("dueDate", "Jatuh tempo"),
+            money("outstanding", "Sisa piutang"),
+          ]} /> : <p className="muted">Belum ada data</p>}
+        </section></>}
+        {!busy && !err && !report && <p className="muted">Pilih pelanggan dan periode untuk menampilkan rekening.</p>}
       </div>
     </>
   );
@@ -735,7 +779,7 @@ export function SalesReportScreen({ path }: { path: string }) {
   const [from, setFrom] = useState(() => params.get("from") || currentMonthStart());
   const [to, setTo] = useState(() => params.get("to") || today());
   const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
-  const [groupBy, setGroupBy] = useState("item");
+  const [groupBy, setGroupBy] = useState(params.get("groupBy") ?? "item");
   const [rows, setRows] = useState<Rec[]>([]);
   const [err, setErr] = useState("");
 
@@ -773,7 +817,7 @@ export function SalesReportScreen({ path }: { path: string }) {
     <>
       <PageHeader title={screen.title} />
       <div className="doc-body">
-        <div className="form-fields" style={{ marginBottom: 16 }}>
+        <div className="report-filters">
           <label className="form-field"><span>Dari</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label className="form-field"><span>Sampai</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
           <label className="form-field">
@@ -792,7 +836,7 @@ export function SalesReportScreen({ path }: { path: string }) {
               {user.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           </label>
-          <div className="form-field"><span>&nbsp;</span><button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button></div>
+          <button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button>
         </div>
         {err && <div className="form-message" role="alert"><p>{err}</p></div>}
         <DataTable title="Laporan penjualan" rows={rows} columns={cols} />

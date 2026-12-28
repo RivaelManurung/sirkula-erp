@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { showDate } from "@/lib/business-date";
+import { documentStatuses } from "@/lib/screen-fields";
+import { displayDateValue, showDate } from "@/lib/business-date";
 import { auditActionLabel } from "@/lib/audit-actions";
 import { api, apiAll, has } from "@/lib/api";
 import { documentHref, documentWritePermissions } from "@/lib/document-links";
@@ -31,8 +32,7 @@ function useDocumentData<T>(path: string, revision = 0) {
 
 export function displayTime(value?: string) {
   if (!value) return "";
-  const time = new Date(value);
-  return Number.isNaN(time.getTime()) ? "" : time.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+  return showDate(value, true);
 }
 
 export function RelatedDocuments({ identity }: { identity: DetailIdentity }) {
@@ -64,7 +64,7 @@ function safeChanges(changes: History["changes"]) {
   return (changes ?? []).flatMap(({ field, from, to }) => {
     const label = fieldLabels[field.toLowerCase().replaceAll("_", "")];
     if (!label || [from, to].some((value) => value != null && typeof value === "object")) return [];
-    const text = (value: unknown) => typeof value === "boolean" ? value ? "Ya" : "Tidak" : String(value ?? "—");
+    const text = (value: unknown) => typeof value === "boolean" ? value ? "Ya" : "Tidak" : field.toLowerCase() === "status" ? documentStatuses[String(value) as keyof typeof documentStatuses] ?? "—" : displayDateValue(String(value ?? "—"));
     return [{ field, label, from: text(from), to: text(to) }];
   });
 }

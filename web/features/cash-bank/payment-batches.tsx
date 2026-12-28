@@ -99,7 +99,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
     }
     try {
       await api("/payment-batches", { method: "POST", body: JSON.stringify(payload) });
-      setNotice("Usulan batch pembayaran disimpan sebagai draft.");
+      setNotice("Usulan batch pembayaran disimpan sebagai draf.");
       setCreating(false);
       setNotes("");
       setItems([{ billId: "", vendorId: "", amount: "" }]);
@@ -119,7 +119,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
       setNotice(
         action === "submit" ? "Batch diajukan untuk persetujuan."
           : action === "approve" ? "Batch disetujui."
-            : "Draft pembayaran pemasok berhasil dibuat (belum diposting).",
+            : "Draf pembayaran pemasok berhasil dibuat (belum diposting).",
       );
       setRevision((v) => v + 1);
     } catch (err) {
@@ -141,7 +141,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     <p className="muted" style={{ marginBottom: 12 }}>
-      Batch pembayaran menghasilkan dokumen pembayaran berstatus <strong>draft</strong> dan tidak pernah memposting sendiri.
+      Batch pembayaran menghasilkan dokumen pembayaran berstatus <strong>Draf</strong>.
     </p>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
@@ -195,7 +195,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
           ))}
         </div>
         <div className="inline-actions" style={{ marginTop: 12 }}>
-          <button type="submit" className="button primary">Simpan draft batch</button>
+          <button type="submit" className="button primary">Simpan draf batch</button>
           <button type="button" className="button" onClick={() => setCreating(false)}>Batal</button>
         </div>
       </form>
@@ -204,12 +204,12 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada batch pembayaran" description="Susun usulan pembayaran pemasok untuk disetujui bersama." />
         : <DataTable rows={rows} title="Daftar batch pembayaran pemasok" columns={[
-          { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Draft") },
+          { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Belum bernomor") },
           { key: "paymentDate", label: "Tanggal bayar", render: (r) => txt(r, "paymentDate") },
           { key: "bankAccountName", label: "Rekening", render: (r) => txt(r, "bankAccountName") },
           { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(String(r.totalAmount ?? "0")) },
           { key: "status", label: "Status", render: (r) => {
-            const st = paymentBatchStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
+            const st = paymentBatchStatusLabels[String(r.status)] ?? { label: "—" };
             return <Status tone={st.tone}>{st.label}</Status>;
           } },
           { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
@@ -218,7 +218,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
               <button type="button" className="button primary" onClick={() => void act(r, "approve")}>Setujui</button>
               <button type="button" className="button" onClick={() => setRejectTarget(r)}>Tolak</button>
             </>}
-            {r.status === "approved" && canCreate && <button type="button" className="button primary" onClick={() => void act(r, "generate-drafts")}>Buat draft pembayaran</button>}
+            {r.status === "approved" && canCreate && <button type="button" className="button primary" onClick={() => void act(r, "generate-drafts")}>Buat draf pembayaran</button>}
             {(r.status === "draft" || r.status === "pending_approval" || r.status === "approved") && canCancel && (
               <button type="button" className="button" onClick={() => setCancelTarget(r)}>Batalkan</button>
             )}

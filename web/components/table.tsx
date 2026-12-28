@@ -1,8 +1,10 @@
 "use client";
 
+import { displayDateValue } from "@/lib/business-date";
+import { Dialog } from "@/components/dialog";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, X, type LucideIcon } from "lucide-react";
+import { Children, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { Select } from "@/components/select";
 import { formatDecimal, sumDecimals } from "@/lib/decimal";
 
@@ -10,6 +12,7 @@ export type Column<T> = {
   key: string;
   label: string;
   numeric?: boolean;
+  nowrap?: boolean;
   sortable?: boolean;
   /** Jumlahkan kolom ini di baris Total (hanya untuk tabel yang datanya sudah lengkap). */
   sum?: boolean;
@@ -19,19 +22,26 @@ export type Column<T> = {
 };
 
 /** Nama baris untuk judul rincian; ID database tidak pernah dipakai. */
+function tableValue(value: ReactNode) {
+  return typeof value === "string" ? displayDateValue(value) : value;
+}
+
 function rowName(row: object) {
   const data = row as Record<string, unknown>;
-  for (const key of ["name", "number", "docNo", "code", "accountName", "itemName"]) {
+  for (const key of ["name", "number", "docNumber", "targetDocNumber", "docNo", "code", "accountName", "itemName"]) {
     if (typeof data[key] === "string" && data[key]) return data[key] as string;
   }
   return "Rincian";
 }
 
-export function EmptyState({ icon: Icon, title, description, action }: {
+export function EmptyState({ title, description, action }: {
   icon: LucideIcon; title: string; description?: string; action?: ReactNode;
 }) {
   return <section className="empty" aria-live="polite"><div>
-    <span className="empty-icon"><Icon /></span>
+    <svg className="empty-illustration" viewBox="0 0 64 40" fill="none" aria-hidden="true">
+      <path d="M12 29h40M15 26v-9h34v9M19 17l4-8h18l4 8M24 22h16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M7 14h6M10 11v6m44-9h5m-2.5-2.5v5" stroke="currentColor" opacity=".5" strokeLinecap="round" />
+    </svg>
     <h2>{title}</h2>
     {description && <p>{description}</p>}
     {action && <div className="empty-actions">{action}</div>}
@@ -43,6 +53,7 @@ export function DataTable<T extends { id: string }>({
   rows,
   title,
   compact,
+  paginate = true,
   offset,
   total,
   pageSize,
@@ -62,6 +73,7 @@ export function DataTable<T extends { id: string }>({
   rows: T[];
   title: string;
   compact?: boolean;
+  paginate?: boolean;
   offset?: number;
   total?: number;
   pageSize?: number;
@@ -86,7 +98,7 @@ export function DataTable<T extends { id: string }>({
   const local = !onPage;
   const allRows = rows;
   const totals = local && allRows.length > 0 && columns.some((column) => column.sum);
-  if (local) {
+  if (local && paginate) {
     total = rows.length;
     pageSize = localSize;
     offset = Math.min(localOffset, Math.max(0, Math.ceil(total / localSize) - 1) * localSize);
@@ -141,25 +153,19 @@ export function DataTable<T extends { id: string }>({
 
   // Rincian tampil sebagai dialog; tombol aksi ada di bagian bawahnya.
   const isAction = (column: Column<T>) => column.label === "Aksi";
-  const shownColumns = columns.filter((column) => !column.detailOnly);
+  const shownColumns = columns.filter((column) => !column.detailOnly && (!isAction(column) || rows.some((row) => Children.toArray(column.render(row)).length > 0)));
+  const cellClass = (column: Column<T>) => [column.numeric && "numeric", column.nowrap && "cell-nowrap"].filter(Boolean).join(" ") || undefined;
 
   return <>
-    {opened && <dialog className="dialog row-dialog" aria-label={`Rincian ${title}`}
-      ref={(element) => { if (element && !element.open) element.showModal(); }}
-      onClose={() => setOpenedId(undefined)}
-      onClick={(event) => { if (event.target === event.currentTarget) setOpenedId(undefined); }}>
-      <header className="form-header">
-        <h2>{rowName(opened)}</h2>
-        <button type="button" className="button icon-button" aria-label="Tutup" onClick={() => setOpenedId(undefined)}><X /></button>
-      </header>
+    {opened && <Dialog className="row-dialog" title={rowName(opened)} onClose={() => setOpenedId(undefined)} closeOnBackdrop>
       <details className="detail-section" open><summary>Informasi baris</summary><dl className="detail-grid">
-        {columns.filter((column) => !isAction(column)).map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{column.render(opened)}</dd></div>)}
+        {columns.filter((column) => !isAction(column)).map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{tableValue(column.render(opened))}</dd></div>)}
       </dl></details>
-      {(columns.some(isAction) || detailHref?.(opened)) && <footer className="form-footer" onClick={() => setOpenedId(undefined)}>
-        {detailHref?.(opened) && <Link className="button" href={detailHref(opened)!}>Buka halaman lengkap</Link>}
-        {columns.filter(isAction).map((column) => <span key={column.key} className="inline-actions">{column.render(opened)}</span>)}
+      {(shownColumns.some(isAction) || detailHref?.(opened)) && <footer className="form-footer" onClick={(event) => { if (event.target instanceof Element && event.target.closest("a, button")) setOpenedId(undefined); }}>
+        {detailHref?.(opened) && <Link className="button form-full-link" href={detailHref(opened)!}>Buka form lengkap</Link>}
+        {shownColumns.filter(isAction).map((column) => <span key={column.key} className="inline-actions">{column.render(opened)}</span>)}
       </footer>}
-    </dialog>}
+    </Dialog>}
     {selectable && selected.size > 0 && (
       <div className="bulk-bar" role="region" aria-label="Aksi massal">
         <span><strong>{selected.size}</strong> dipilih</span>
@@ -193,7 +199,7 @@ export function DataTable<T extends { id: string }>({
                 <th
                   scope="col"
                   key={column.key}
-                  className={column.numeric ? "numeric" : undefined}
+                  className={cellClass(column)}
                   aria-sort={ariaSort}
                 >
                   {column.sortable && onSortChange ? (
@@ -212,6 +218,7 @@ export function DataTable<T extends { id: string }>({
           </tr>
         </thead>
         <tbody>
+          {!rows.length && <tr><td className="muted" colSpan={Math.max(1, shownColumns.length + (selectable ? 1 : 0))}>Belum ada data</td></tr>}
           {rows.map((row, index) => (
             <tr key={row.id} className={selectable && selected.has(row.id) ? "row-selected clickable" : "clickable"} tabIndex={0}
               onClick={(event) => openRow(row, event)}
@@ -227,8 +234,8 @@ export function DataTable<T extends { id: string }>({
                 </td>
               )}
               {shownColumns.map((column) => (
-                <td key={column.key} className={column.numeric ? "numeric" : undefined}>
-                  {column.render(row)}
+                <td key={column.key} className={cellClass(column)}>
+                  {tableValue(column.render(row))}
                 </td>
               ))}
             </tr>
@@ -238,7 +245,7 @@ export function DataTable<T extends { id: string }>({
           <tr>
             {selectable && <td />}
             {shownColumns.map((column, index) => (
-              <td key={column.key} className={column.numeric ? "numeric" : undefined}>
+              <td key={column.key} className={cellClass(column)}>
                 {column.sum ? formatDecimal(sumDecimals(allRows.map((row) => String((row as Record<string, unknown>)[column.key] ?? "0"))))
                   : index === 0 ? "Total" : ""}
               </td>
@@ -247,7 +254,7 @@ export function DataTable<T extends { id: string }>({
         </tfoot>}
       </table>
     </div>
-    {offset !== undefined && total !== undefined && pageSize && onPage && (
+    {paginate && offset !== undefined && total !== undefined && total > 0 && pageSize && onPage && (
       <nav className="pagination" aria-label="Halaman daftar">
         {onPageSizeChange && (
           <div className="segmented" role="group" aria-label="Baris per halaman">

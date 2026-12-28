@@ -1,4 +1,5 @@
-import { showDate } from "@/lib/business-date";
+import { displayDateValue, showDate } from "@/lib/business-date";
+import { displayCode } from "@/lib/display-labels";
 import { formatDecimal } from "@/lib/decimal";
 
 const labels: Record<string, string> = {
@@ -15,8 +16,8 @@ const labels: Record<string, string> = {
   totalAmount: "Total", taxRegime: "Rezim PPh", verified: "Terverifikasi", version: "Versi",
 };
 const status: Record<string, string> = {
-  draft: "Draft", pending_approval: "Menunggu persetujuan", approved: "Disetujui",
-  posted: "Diposting", cancelled: "Dibatalkan", open: "Terbuka", locked: "Terkunci",
+  draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui",
+  posted: "Diposting", cancelled: "Dibatalkan", open: "Terbuka", locked: "Terkunci", active: "Aktif", inactive: "Nonaktif",
   queued: "Dalam antrean", running: "Berjalan", completed: "Selesai", failed: "Gagal",
 };
 
@@ -29,7 +30,7 @@ function labelOf(key: string) {
 export function StructuredValue({ value }: { value: unknown }) {
   if (value == null || value === "") return "—";
   if (typeof value === "boolean") return value ? "Ya" : "Tidak";
-  if (typeof value === "number" || typeof value === "string") return String(value);
+  if (typeof value === "number" || typeof value === "string") return displayDateValue(displayCode(String(value)));
   if (Array.isArray(value)) {
     if (!value.length) return "—";
     return <ul className="structured-list">{value.map((item, index) =>

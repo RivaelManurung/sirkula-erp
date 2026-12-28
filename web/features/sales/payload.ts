@@ -139,23 +139,43 @@ export function receiptAllocations(header: Record<string, string>, doc: Row | un
 
 export const statementSourceLabels: Record<string, string> = {
   sales_invoice: "Faktur penjualan",
-  sales_invoice_cancel: "Pembatalan faktur",
-  customer_receipt: "Pembayaran",
-  customer_receipt_cancel: "Pembatalan pembayaran",
-  credit_note: "Nota kredit/debit",
-  credit_note_cancel: "Pembatalan nota",
-  credit_note_refund: "Refund nota kredit",
-  ar_ap_offset: "Kompensasi",
-  ar_ap_offset_cancel: "Pembatalan kompensasi",
+  sales_invoice_cancel: "Pembatalan faktur penjualan",
+  customer_receipt: "Penerimaan pelanggan",
+  customer_receipt_cancel: "Pembatalan penerimaan pelanggan",
+  customer_receipt_release: "Pelepasan alokasi penerimaan",
+  credit_note: "Nota kredit",
+  credit_note_cancel: "Pembatalan nota kredit",
+  credit_note_alloc: "Alokasi nota kredit",
+  credit_note_refund: "Pengembalian dana nota kredit",
+  ar_ap_offset: "Kompensasi AR/AP",
+  ar_ap_offset_cancel: "Pembatalan kompensasi AR/AP",
+  marketplace_settlement: "Settlement marketplace",
+  marketplace_settlement_cancel: "Pembatalan settlement marketplace",
+  finance_opening: "Saldo awal",
+  bad_debt_writeoff: "Penghapusan piutang",
+  bad_debt_writeoff_cancel: "Pembatalan penghapusan piutang",
+  fx_realized: "Selisih kurs terealisasi",
+  fx_revaluation: "Revaluasi kurs",
 };
+
+export function statementDocumentNumber(row: Row) {
+  const number = text(row.docNumber).trim();
+  if (number === row.sourceId || number === row.targetId || number === row.invoiceId
+    || /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(number)) return "";
+  return number;
+}
 
 export function statementRows(statement: Row) {
   return [
-    { id: "opening", date: text(statement.from), docNumber: "", description: "Saldo awal", debit: "0", credit: "0", runningBalance: text(statement.openingBalance || "0") },
+    { id: "opening", date: text(statement.from), docNumber: "", sourceTypeLabel: "Saldo awal", debit: "0.00", credit: "0.00", runningBalance: text(statement.openingBalance ?? "0.00") },
     ...list(statement.lines).map((line, index) => ({
-      ...line,
       id: String(index),
-      description: statementSourceLabels[text(line.sourceType)] ?? "Lainnya",
+      date: text(line.date),
+      docNumber: statementDocumentNumber(line),
+      sourceTypeLabel: text(line.sourceTypeLabel).trim() || statementSourceLabels[text(line.sourceType)] || "Lainnya",
+      debit: text(line.debit),
+      credit: text(line.credit),
+      runningBalance: text(line.runningBalance),
     })),
   ];
 }

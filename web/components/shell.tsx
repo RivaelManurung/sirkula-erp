@@ -4,8 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, Building2, ChevronDown, ChevronRight, LogOut, PanelLeft, Search, Server, Settings2, ShieldCheck, Table2, UserRound } from "lucide-react";
-import { canAccessScreen, home, modules as allModules } from "@/lib/navigation";
+import { canAccessScreen, home, modules as allModules, reportTitles } from "@/lib/navigation";
 import { ThemePicker } from "./theme";
+import { moduleIcons, type ModuleTitle } from "./module-icons";
+import { companyLogo } from "@/lib/display-preferences";
+import { useDisplayPreferences } from "./display-preferences";
 import { Brand } from "./brand";
 import { useSession } from "./session";
 import { documentHref } from "@/lib/document-links";
@@ -17,7 +20,7 @@ const sidebarGroups = [
   { title: "Organisasi", icon: Building2, items: ["Cabang", "Penomoran", "Custom Field", "Template Cetak"] },
   { title: "Akses", icon: ShieldCheck, items: ["Hak Efektif", "Default & Sandi", "Audit"] },
   { title: "Sistem", icon: Server, items: ["Pengaturan Sistem", "Sistem", "Staging & Kesiapan", "Token API", "Webhook"] },
-  { title: "Laporan", icon: Table2, items: ["Kartu Stok", "Laporan Stok & Nilai", "Open Item", "Buku Besar", "Neraca Saldo", "Neraca", "Laba Rugi", "Arus Kas", "Umur Utang", "Laporan Pembelian", "Umur Piutang", "Rekening Pelanggan", "Laporan Penjualan", "Dikirim Belum Difaktur", "Telusur & Recall Batch", "PPh Final UMKM", "PPh 22 Marketplace", "Proyeksi Kas", "Analisis Pivot", "Arsip Dokumen", "Biaya Produksi & WIP", "Telusur Batch Produksi"] },
+  { title: "Laporan", icon: Table2, items: reportTitles },
   { title: "Pengaturan", icon: Settings2, items: ["Gudang", "Satuan", "Kategori Barang", "Bagan Akun", "Periode", "Tahun Buku", "Dimensi", "Pemetaan Akun", "Rekening Kas & Bank", "Jenis Potongan PPh", "Template Jurnal", "Template Syarat & Ketentuan", "Aturan Persetujuan", "Daftar Harga", "Pengaturan Penjualan", "Dana Kas Kecil", "Tutup Periode & Tahun", "Kategori Aset", "Delegasi Persetujuan", "Lokasi Bin/Rak", "Pengaturan SDM", "Pengaturan Payroll", "Pusat Kerja", "Urutan Operasi"] },
 ];
 
@@ -50,10 +53,12 @@ type SearchChip = (typeof searchChips)[number]["key"];
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const user = useSession();
+  const { company } = useDisplayPreferences();
+  const logo = companyLogo(company);
   const [logoutError, setLogoutError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
   const modules = allModules.map((module) => ({
-    ...module, screens: module.screens.filter((screen) => canAccessScreen(user, screen)),
+    ...module, screens: module.screens.filter((screen) => !screen.hidden && canAccessScreen(user, screen)),
   })).filter((module) => module.screens.length);
   const currentScreen = (href: string) => href === path || (href !== "/" && path.startsWith(href + "/"));
   const active = modules.find((module) => path === workspacePath(module.title) && path !== "/")
@@ -175,7 +180,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className={`shell sidebar-${sidebarOpen === null ? "auto" : sidebarOpen ? "open" : "closed"}`}>
       <nav className="rail" aria-label="Modul">
-        <Link href="/" className="rail-brand" aria-label="Sirkula ERP"><Brand /></Link>
+        <Link href="/" className="rail-brand" aria-label="Sirkula ERP">{logo ? <img className="company-logo" src={logo} alt="" /> : <Brand />}</Link>
         <div className="rail-group">
           <button className="rail-button" aria-label="Cari halaman dan data" title="Cari halaman dan data (Ctrl / ⌘ K)" onClick={openPalette}><Search /></button>
           <details className="rail-details">
@@ -221,10 +226,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </details>
         </div>
         <div className="rail-group">
-          {modules.map(({ title, icon: Icon, screens }) => (
+          {modules.map(({ title, screens }) => {
+            const Icon = moduleIcons[title as ModuleTitle];
+            return (
             <Link key={title} href={workspaceOf(title) ? workspacePath(title) : screens[0].path} className="rail-button" title={title} aria-label={title}
               aria-current={active.title === title ? "true" : undefined}><Icon /></Link>
-          ))}
+            );
+          })}
         </div>
         <details className="rail-details account">
           <summary className="rail-button avatar" title="Akun dan tampilan" aria-label="Akun dan tampilan">{user.name.trim().split(/\s+/).slice(0, 2).map((name) => name[0]).join("").toUpperCase() || <UserRound />}</summary>

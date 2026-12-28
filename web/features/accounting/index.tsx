@@ -59,14 +59,6 @@ function withTotals(rows: Row[]) {
   }));
 }
 
-const targetSources: Record<string, string[]> = {
-  sales_invoice: ["/sales-invoices"],
-  vendor_bill: ["/vendor-bills"],
-  customer_receipt: ["/customer-receipts"],
-  credit_note: ["/credit-notes"],
-  advance: ["/customer-receipts", "/payments"],
-};
-
 // API mengirim entri buku pembantu; sisa tagihan adalah jumlah semua entri pada dokumen yang sama.
 async function outstandingItems(entries: Row[]) {
   const groups = new Map<string, Row[]>();
@@ -74,22 +66,13 @@ async function outstandingItems(entries: Row[]) {
     const key = [entry.kind, entry.targetType, entry.targetId, entry.partyId].join("|");
     groups.set(key, [...(groups.get(key) ?? []), entry]);
   }
-  const paths = [...new Set(entries.flatMap((entry) => targetSources[str(entry, "targetType")] ?? []))];
-  const numbers = new Map<string, string>();
-  await Promise.all(paths.map(async (path) => {
-    try {
-      const { data } = await apiAll<Row>(path);
-      for (const doc of data) if (doc.number) numbers.set(doc.id, str(doc, "number"));
-    } catch {
-      // Tanpa hak baca dokumen, kolomnya menampilkan jenis dokumen saja.
-    }
-  }));
   return [...groups].flatMap(([key, list]) => {
     const outstandingAmount = sumDecimals(list.map((entry) => str(entry, "amount")));
     if (isZeroDecimal(outstandingAmount)) return [];
     const source = list.find((entry) => entry.dueDate) ?? list[list.length - 1];
-    const number = numbers.get(str(source, "targetId")) ?? (source.targetType === "finance_opening_line" ? "Saldo awal" : undefined);
-    return [{ ...source, id: key, docNumber: number, outstandingAmount }];
+    const targetNumber = list.map((entry) => str(entry, "targetDocNumber")).find(Boolean);
+    const sourceNumber = str(source, "sourceDocNumber");
+    return [{ ...source, id: key, targetDocNumber: targetNumber || sourceNumber || "Belum bernomor", outstandingAmount }];
   });
 }
 
@@ -301,7 +284,7 @@ export function OpenItemsScreen() {
     item: "Open item",
     enrich: outstandingItems,
     columns: [
-      ...pairs({ docNumber: "Dokumen", partyName: "Kontak", dueDate: "Jatuh tempo" }),
+      ...pairs({ targetDocNumber: "Dokumen", partyName: "Kontak", dueDate: "Jatuh tempo" }),
       { key: "kind", label: "Jenis", render: (r: Row) => kinds[str(r, "kind") as keyof typeof kinds] ?? str(r, "kind") },
       { key: "outstandingAmount", label: "Sisa", numeric: true, render: (r: Row) => formatDecimal(str(r, "outstandingAmount") || "0.00") },
     ],

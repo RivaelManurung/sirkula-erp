@@ -1,5 +1,7 @@
 "use client";
 
+import { permissionActions, permissionResources, readableCode } from "@/lib/display-labels";
+import { showDate } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { KeyRound, Plus, ShieldAlert } from "lucide-react";
 import { api, has } from "@/lib/api";
@@ -15,8 +17,7 @@ type Token = {
   status: "active" | "expired" | "revoked"; expiresAt: string | null; lastUsedAt: string | null;
 };
 const statuses = { active: { label: "Aktif", tone: "good" }, expired: { label: "Kedaluwarsa", tone: "warn" }, revoked: { label: "Dicabut", tone: "bad" } } as const;
-const actions: Record<string, string> = { view: "lihat", create: "buat", post: "posting", approve: "setujui", cancel: "batal", export: "ekspor" };
-const when = (value: string | null) => value ? new Date(value).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "—";
+const when = (value: string | null) => showDate(value ?? "", true);
 
 export function ApiTokensScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -34,15 +35,15 @@ export function ApiTokensScreen({ path }: { path: string }) {
       .catch((failure: unknown) => { setRows([]); setProblem((failure as Error).message); });
   }, [revision]);
   useEffect(() => {
-    api<{ data: { key: string; label: string }[] }>("/roles/resources")
-      .then((result) => setResources(Object.fromEntries((result.data ?? []).map((entry) => [entry.key, entry.label]))))
+    api<{ resources: { key: string; label: string }[] }>("/roles/resources")
+      .then((result) => setResources(Object.fromEntries((result.resources ?? []).map((entry) => [entry.key, entry.label]))))
       .catch(() => undefined);
   }, []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const scopeLabel = (scope: string) => {
     const [resource, action] = scope.split(":");
-    return `${resources[resource] ?? resource} — ${actions[action] ?? action}`;
+    return `${resources[resource] ?? permissionResources[resource] ?? readableCode(resource)} · ${permissionActions[action] ?? readableCode(action ?? "")}`;
   };
 
   async function revoke(row: Token) {

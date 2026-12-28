@@ -188,18 +188,73 @@ func seedChannels(t team, m masters) {
 	jkt := m.branches[0]
 
 	// Pencairan marketplace (SAL-12), sumber rekap PPh 22 marketplace.
+	// Gunakan pelanggan & faktur khusus Shopee agar tidak mengurangi piutang pelanggan ritel biasa.
 	t.finance.run("marketplace", func() {
+		shopeeCust := t.admin.ensureBy("/api/parties", func(row obj) bool {
+			return str(row, "name") == "Pelanggan Shopee"
+		}, obj{
+			"code":          "CUS-SHOPEE",
+			"name":          "Pelanggan Shopee",
+			"isCustomer":    true,
+			"branchId":      jkt,
+			"paymentTermId": "term-net30",
+			"creditLimit":   "50000000",
+		})
+		shopeeItem := t.admin.ensureBy("/api/items", func(row obj) bool {
+			return str(row, "sku") == "SVC-SHOPEE"
+		}, obj{
+			"sku":       "SVC-SHOPEE",
+			"name":      "Penjualan Kanal Shopee",
+			"itemType":  "service",
+			"baseUomId": "uom-pcs",
+		})
 		var invoice obj
 		for _, row := range t.finance.list("/api/sales-invoices") {
 			outstanding, ok := new(big.Rat).SetString(str(row, "outstandingAmount"))
-			if str(row, "status") == "posted" && str(row, "branchId") == jkt && ok && outstanding.Cmp(big.NewRat(500000, 1)) >= 0 {
+			if str(row, "status") == "posted" && str(row, "branchId") == jkt && str(row, "customerId") == shopeeCust && ok && outstanding.Cmp(big.NewRat(500000, 1)) >= 0 {
 				invoice = row
 				break
 			}
 		}
+		if invoice == nil {
+			invDoc := t.finance.document("/api/sales-invoices", "shopee-inv-1", "notes", obj{
+				"branchId":    jkt,
+				"customerId":  shopeeCust,
+				"docDate":     day(1),
+				"postingDate": day(1),
+				"dueDate":     day(1),
+				"lines": []obj{{
+					"itemId":      shopeeItem,
+					"description": "Penjualan melalui kanal Shopee",
+					"uomId":       "uom-pcs",
+					"qty":         "1",
+					"unitPrice":   "500000",
+				}},
+			})
+			invID := str(invDoc, "id")
+			for _, row := range t.finance.list("/api/sales-invoices") {
+				if str(row, "id") == invID {
+					if str(row, "status") == "draft" {
+						t.finance.send("POST", "/api/sales-invoices/"+invID+"/post", obj{"version": row["version"]}, "seed-post-shopee-inv-"+invID)
+						for _, r2 := range t.finance.list("/api/sales-invoices") {
+							if str(r2, "id") == invID {
+								invoice = r2
+								break
+							}
+						}
+					} else {
+						invoice = row
+					}
+					break
+				}
+			}
+		}
+		if invoice == nil {
+			return
+		}
 		amounts := obj{"grossAmount": "500000", "feeAmount": "25000", "shippingAmount": "0", "taxAmount": "0", "pph22Amount": "2500"}
 		line := obj{"orderRef": str(invoice, "docNumber"), "orderDate": day(1), "netAmount": "472500"}
-		body := obj{"branchId": jkt, "customerId": str(invoice, "customerId"), "platform": "Shopee", "period": day(0)[:7],
+		body := obj{"branchId": jkt, "customerId": shopeeCust, "platform": "Shopee", "period": day(0)[:7],
 			"payoutDate": day(0), "bankAccountId": m.banks[jkt+":bank"], "netPayout": "472500", "notes": "Pencairan minggu ini"}
 		for key, value := range amounts {
 			body[key], line[key] = value, value

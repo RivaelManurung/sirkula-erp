@@ -1,5 +1,6 @@
 "use client";
 
+import { taxChoiceLabel } from "@/lib/display-labels";
 import { today } from "@/lib/business-date";
 import { apiAll, has, isSalesRole, type SessionUser } from "@/lib/api";
 import type { Field } from "@/components/document-form";
@@ -127,9 +128,9 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     warehouses: warehouses.filter((w) => w.active !== false && w.type !== "transit").map((w) => ({ value: w.id, label: w.name, branchId: w.branchId })),
     banks: banks.filter((b) => b.active !== false).map((b) => ({ value: b.id, label: b.name, branchId: b.branchId, accountId: b.accountId })),
     uoms: uoms.map((u) => ({ value: u.id, label: u.name, isIntegerOnly: u.isIntegerOnly })),
-    taxCodes: taxCodes.map((t) => ({ value: t.id, label: `${t.code} - ${t.name}`, priceInclusive: t.priceInclusive, rates: t.rates })),
+    taxCodes: taxCodes.map((t) => ({ value: t.id, label: taxChoiceLabel(t.code, t.name), priceInclusive: t.priceInclusive, rates: t.rates })),
     terms: terms.map((t) => ({ value: t.id, label: t.name })),
-    termsTemplates: termsTemplates.filter((t) => t.active !== false).map((t) => ({ value: t.id, label: `${t.code} - ${t.name}` })),
+    termsTemplates: termsTemplates.filter((t) => t.active !== false).map((t) => ({ value: t.id, label: taxChoiceLabel(t.code, t.name) })),
     withholding: withholding.map((w) => ({ value: w.id, label: `${w.code} - ${w.name}` })),
     accounts: accounts.filter((a) => !a.frozen).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}`, accountType: a.accountType })),
     items: itemOpts,
@@ -315,7 +316,7 @@ export const docConfigs: Record<string, DocConfig> = {
     buildBody: (h) => ({ branchId: h.branchId, docDate: h.docDate, postingDate: h.postingDate, fromBankAccountId: h.fromBankAccountId, toBankAccountId: h.toBankAccountId, amount: h.amount, fee: h.fee || "0", feeAccountId: h.feeAccountId || "", description: h.description || "" }),
   },
   "cash-transactions": {
-    slug: "cash-transactions", route: "transaksi-kas", title: "Transaksi Kas/Bank", listPath: "/finance/cash-transactions", apiBase: "/cash-transactions",
+    slug: "cash-transactions", route: "cash-transactions", title: "Transaksi Kas/Bank", listPath: "/finance/cash-transactions", apiBase: "/cash-transactions",
     header: (o) => [branchField(o), { name: "bankAccountId", label: "Rekening kas/bank", kind: "select", options: o.banks, required: true }, { name: "direction", label: "Arah", kind: "select", options: [{ value: "keluar", label: "Keluar" }, { value: "masuk", label: "Masuk" }], required: true, value: "keluar" }, { name: "amount", label: "Jumlah", kind: "decimal", required: true }, { name: "offsetAccountId", label: "Akun lawan", kind: "select", options: o.accounts, required: true }, { name: "partyId", label: "Pihak (opsional)", kind: "select", options: o.vendors }, docDateField(), postingDateField(), { name: "reference", label: "Referensi", kind: "text" }, { name: "description", label: "Keterangan", kind: "textarea" }],
     columns: [],
     buildBody: (h) => ({ branchId: h.branchId, docDate: h.docDate, postingDate: h.postingDate, bankAccountId: h.bankAccountId, direction: h.direction, amount: h.amount, offsetAccountId: h.offsetAccountId, partyId: h.partyId || "", reference: h.reference || "", description: h.description || "" }),

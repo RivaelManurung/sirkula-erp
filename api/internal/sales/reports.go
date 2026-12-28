@@ -3,6 +3,7 @@ package sales
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -10,6 +11,49 @@ import (
 	"sirkula/api/internal/auth"
 	"sirkula/api/internal/shared"
 )
+
+func customerStatementSourceLabel(st string) string {
+	switch st {
+	case "sales_invoice":
+		return "Faktur penjualan"
+	case "sales_invoice_cancel":
+		return "Pembatalan faktur penjualan"
+	case "customer_receipt":
+		return "Penerimaan pelanggan"
+	case "customer_receipt_cancel":
+		return "Pembatalan penerimaan pelanggan"
+	case "customer_receipt_release":
+		return "Pelepasan alokasi penerimaan"
+	case "credit_note":
+		return "Nota kredit"
+	case "credit_note_cancel":
+		return "Pembatalan nota kredit"
+	case "credit_note_alloc":
+		return "Alokasi nota kredit"
+	case "credit_note_refund":
+		return "Pengembalian dana nota kredit"
+	case "ar_ap_offset":
+		return "Kompensasi AR/AP"
+	case "ar_ap_offset_cancel":
+		return "Pembatalan kompensasi AR/AP"
+	case "marketplace_settlement":
+		return "Settlement marketplace"
+	case "marketplace_settlement_cancel":
+		return "Pembatalan settlement marketplace"
+	case "finance_opening":
+		return "Saldo awal"
+	case "bad_debt_writeoff":
+		return "Penghapusan piutang"
+	case "bad_debt_writeoff_cancel":
+		return "Pembatalan penghapusan piutang"
+	case "fx_realized":
+		return "Selisih kurs terealisasi"
+	case "fx_revaluation":
+		return "Revaluasi kurs"
+	default:
+		return st
+	}
+}
 
 // ARAgingInvoiceLine represents one outstanding invoice in the AR aging report (FIN-08).
 type ARAgingInvoiceLine struct {
@@ -51,19 +95,23 @@ func (s *Service) GetARAging(ctx context.Context, actor *auth.Actor, asOf, branc
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT o.target_id, COALESCE(si.doc_number, o.target_id),
+		SELECT o.target_id,
+		       COALESCE(NULLIF(si.doc_number,''), NULLIF(fo.number,''), NULLIF(cn.doc_number,''), NULLIF(cr.doc_number,''), ''),
 		       COALESCE(si.due_date::text, MAX(o.due_date)::text, MIN(o.posting_date)::text),
 		       o.party_id, COALESCE(p.code,''), COALESCE(p.name,''),
 		       sum(o.amount)::text
 		FROM open_item_entry o
 		LEFT JOIN party p ON p.id = o.party_id
 		LEFT JOIN sales_invoice si ON o.target_type = 'sales_invoice' AND si.id = o.target_id
+		LEFT JOIN finance_opening fo ON o.target_type = 'finance_opening' AND fo.id = o.target_id
+		LEFT JOIN credit_note cn ON o.target_type = 'credit_note' AND cn.id = o.target_id
+		LEFT JOIN customer_receipt cr ON o.target_type = 'customer_receipt' AND cr.id = o.target_id
 		WHERE o.kind = 'receivable'
 		  AND o.branch_id = ANY($1)
 		  AND ($2 = '' OR o.branch_id = $2)
 		  AND ($3 = '' OR o.party_id = $3)
 		  AND o.posting_date <= $4::date
-		GROUP BY o.target_type, o.target_id, si.doc_number, si.due_date, o.party_id, p.code, p.name
+		GROUP BY o.target_type, o.target_id, si.doc_number, fo.number, cn.doc_number, cr.doc_number, si.due_date, o.party_id, p.code, p.name
 		HAVING sum(o.amount) > 0
 		ORDER BY p.name, 3, 2
 	`, actor.BranchIDs, branchID, customerID, asOf)
@@ -144,13 +192,14 @@ func (s *Service) GetARAging(ctx context.Context, actor *auth.Actor, asOf, branc
 
 // CustomerStatementLine is one movement line on a customer statement (RPT-10).
 type CustomerStatementLine struct {
-	Date           string `json:"date"`
-	SourceType     string `json:"sourceType"`
-	SourceID       string `json:"sourceId"`
-	DocNumber      string `json:"docNumber"`
-	Debit          string `json:"debit"`
-	Credit         string `json:"credit"`
-	RunningBalance string `json:"runningBalance"`
+	Date            string `json:"date"`
+	SourceType      string `json:"sourceType"`
+	SourceTypeLabel string `json:"sourceTypeLabel"`
+	SourceID        string `json:"sourceId"`
+	DocNumber       string `json:"docNumber"`
+	Debit           string `json:"debit"`
+	Credit          string `json:"credit"`
+	RunningBalance  string `json:"runningBalance"`
 }
 
 // CustomerStatement is the full RPT-10 customer statement report.
@@ -166,6 +215,7 @@ type CustomerStatement struct {
 	TotalCredit    string                  `json:"totalCredit"`
 	ClosingBalance string                  `json:"closingBalance"`
 	Lines          []CustomerStatementLine `json:"lines"`
+	OpenDocuments  []ARAgingInvoiceLine    `json:"openDocuments"`
 }
 
 // GetCustomerStatement builds a customer account statement from open_item_entry (RPT-10).
@@ -212,12 +262,27 @@ func (s *Service) GetCustomerStatement(ctx context.Context, actor *auth.Actor, c
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT o.posting_date::text, o.source_type, o.source_id, o.amount::text,
-		       COALESCE(si.doc_number, cr.doc_number, cn.doc_number, off.doc_number, o.source_id)
+		       COALESCE(
+		           NULLIF(si.doc_number,''),
+		           NULLIF(cr.doc_number,''),
+		           NULLIF(crr.doc_number,''),
+		           NULLIF(cn.doc_number,''),
+		           NULLIF(off.doc_number,''),
+		           NULLIF(ms.number,''),
+		           NULLIF(fo.number,''),
+		           NULLIF(bdw.number,''),
+		           ''
+		       )
 		FROM open_item_entry o
 		LEFT JOIN sales_invoice si ON o.source_type IN ('sales_invoice','sales_invoice_cancel') AND si.id = o.source_id
 		LEFT JOIN customer_receipt cr ON o.source_type IN ('customer_receipt','customer_receipt_cancel') AND cr.id = o.source_id
-		LEFT JOIN credit_note cn ON o.source_type IN ('credit_note','credit_note_cancel','credit_note_refund') AND cn.id = o.source_id
+		LEFT JOIN customer_receipt_allocation cra ON o.source_type = 'customer_receipt_release' AND cra.id = o.source_id
+		LEFT JOIN customer_receipt crr ON crr.id = cra.receipt_id
+		LEFT JOIN credit_note cn ON o.source_type IN ('credit_note','credit_note_cancel','credit_note_alloc','credit_note_refund') AND cn.id = o.source_id
 		LEFT JOIN ar_ap_offset off ON o.source_type IN ('ar_ap_offset','ar_ap_offset_cancel') AND off.id = o.source_id
+		LEFT JOIN marketplace_settlement ms ON o.source_type IN ('marketplace_settlement','marketplace_settlement_cancel') AND ms.id = o.source_id
+		LEFT JOIN finance_opening fo ON o.source_type = 'finance_opening' AND fo.id = o.source_id
+		LEFT JOIN bad_debt_writeoff bdw ON o.source_type IN ('bad_debt_writeoff','bad_debt_writeoff_cancel') AND bdw.id = o.source_id
 		WHERE o.kind = 'receivable' AND o.party_id = $1
 		  AND o.branch_id = ANY($2) AND ($3 = '' OR o.branch_id = $3)
 		  AND o.posting_date BETWEEN $4::date AND $5::date
@@ -246,14 +311,24 @@ func (s *Service) GetCustomerStatement(ctx context.Context, actor *auth.Actor, c
 		}
 		running = running.Add(amt)
 		lines = append(lines, CustomerStatementLine{
-			Date:           dt,
-			SourceType:     st,
-			SourceID:       si,
-			DocNumber:      docNum,
-			Debit:          moneyStr(debit),
-			Credit:         moneyStr(credit),
-			RunningBalance: moneyStr(running),
+			Date:            dt,
+			SourceType:      st,
+			SourceTypeLabel: customerStatementSourceLabel(st),
+			SourceID:        si,
+			DocNumber:       docNum,
+			Debit:           moneyStr(debit),
+			Credit:          moneyStr(credit),
+			RunningBalance:  moneyStr(running),
 		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, shared.Internal("Gagal membaca rekening koran pelanggan.", err)
+	}
+	openDocs := []ARAgingInvoiceLine{}
+	if aging, err := s.GetARAging(ctx, actor, to, branchID, customerID); err == nil && len(aging) > 0 {
+		for _, r := range aging {
+			openDocs = append(openDocs, r.Invoices...)
+		}
 	}
 	return &CustomerStatement{
 		CustomerID:     customerID,
@@ -267,7 +342,8 @@ func (s *Service) GetCustomerStatement(ctx context.Context, actor *auth.Actor, c
 		TotalCredit:    moneyStr(totalCredit),
 		ClosingBalance: moneyStr(running),
 		Lines:          lines,
-	}, rows.Err()
+		OpenDocuments:  openDocs,
+	}, nil
 }
 
 // SalesReportRow is one grouped row in RPT-02 sales report.
@@ -302,24 +378,61 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 			return nil, err
 		}
 	}
+	type salesAgg struct {
+		key        string
+		label      string
+		gross      decimal.Decimal
+		returns    decimal.Decimal
+		cogs       decimal.Decimal
+		cogsReturn decimal.Decimal
+	}
+	agg := map[string]*salesAgg{}
+	getAgg := func(key, label string) *salesAgg {
+		if a, ok := agg[key]; ok {
+			if a.label == "" && label != "" {
+				a.label = label
+			}
+			return a
+		}
+		if label == "" {
+			label = key
+		}
+		a := &salesAgg{key: key, label: label}
+		agg[key] = a
+		return a
+	}
+
 	var keyExpr, labelExpr, joinSQL string
+	var posKeyExpr, posLabelExpr, posJoinSQL string
 	switch groupBy {
 	case "", "customer":
 		keyExpr = "si.customer_id"
 		labelExpr = "COALESCE(p.name, si.customer_id)"
 		joinSQL = "LEFT JOIN party p ON p.id = si.customer_id"
+		posKeyExpr = "COALESCE(ps.customer_id, 'pos_walkin')"
+		posLabelExpr = "COALESCE(p.name, 'Penjualan kasir')"
+		posJoinSQL = "LEFT JOIN party p ON p.id = ps.customer_id"
 	case "item":
 		keyExpr = "l.item_id"
 		labelExpr = "COALESCE(i.name, l.item_id)"
 		joinSQL = "LEFT JOIN item i ON i.id = l.item_id"
+		posKeyExpr = "l.item_id"
+		posLabelExpr = "COALESCE(i.name, l.item_id)"
+		posJoinSQL = "LEFT JOIN item i ON i.id = l.item_id"
 	case "salesperson":
 		keyExpr = "COALESCE(si.salesperson_id, 'unassigned')"
 		labelExpr = "COALESCE(u.name, 'Tidak ditetapkan')"
 		joinSQL = "LEFT JOIN app_user u ON u.id = si.salesperson_id"
+		posKeyExpr = "COALESCE(sess.cashier_id, ps.created_by, 'unassigned')"
+		posLabelExpr = "COALESCE(u.name, 'Tidak ditetapkan')"
+		posJoinSQL = "LEFT JOIN app_user u ON u.id = COALESCE(sess.cashier_id, ps.created_by)"
 	case "branch":
 		keyExpr = "si.branch_id"
 		labelExpr = "COALESCE(b.name, si.branch_id)"
 		joinSQL = "LEFT JOIN branch b ON b.id = si.branch_id"
+		posKeyExpr = "ps.branch_id"
+		posLabelExpr = "COALESCE(b.name, ps.branch_id)"
+		posJoinSQL = "LEFT JOIN branch b ON b.id = ps.branch_id"
 	default:
 		return nil, shared.BadRequest("groupBy harus salah satu dari: item, customer, salesperson, branch.")
 	}
@@ -337,103 +450,167 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 		  AND ($2 = '' OR si.branch_id = $2)
 		  AND si.posting_date BETWEEN $3::date AND $4::date
 		GROUP BY 1, 2
-		ORDER BY 3 DESC
 	`, keyExpr, labelExpr, joinSQL)
 
 	rows, err := s.pool.Query(ctx, q, actor.BranchIDs, branchID, from, to)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca laporan penjualan.", err)
 	}
-	defer rows.Close()
+	for rows.Next() {
+		var key, label, grossStr, cogsStr string
+		if err := rows.Scan(&key, &label, &grossStr, &cogsStr); err != nil {
+			rows.Close()
+			return nil, shared.Internal("Gagal memindai laporan penjualan.", err)
+		}
+		a := getAgg(key, label)
+		a.gross = a.gross.Add(mustDec(grossStr))
+		a.cogs = a.cogs.Add(mustDec(cogsStr))
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, shared.Internal("Gagal membaca laporan penjualan.", err)
+	}
+	rows.Close()
+
+	// Include posted POS sales and returns (POS does not create sales_invoice, so no double-counting).
+	posQ := fmt.Sprintf(`
+		SELECT %s AS grp_key, %s AS grp_label,
+		       COALESCE(sum(CASE WHEN ps.kind = 'sale' THEN l.line_total - l.tax_amount ELSE 0 END), 0)::text AS gross_sales,
+		       COALESCE(sum(CASE WHEN ps.kind = 'return' THEN l.line_total - l.tax_amount ELSE 0 END), 0)::text AS returns_amt,
+		       COALESCE(sum(CASE WHEN ps.kind = 'sale' THEN l.cogs_amount ELSE 0 END), 0)::text AS cogs_out,
+		       COALESCE(sum(CASE WHEN ps.kind = 'return' THEN l.cogs_amount ELSE 0 END), 0)::text AS cogs_in
+		FROM pos_sale_line l
+		JOIN pos_sale ps ON ps.id = l.sale_id
+		LEFT JOIN pos_session sess ON sess.id = ps.session_id
+		%s
+		WHERE ps.status = 'posted'
+		  AND ps.branch_id = ANY($1)
+		  AND ($2 = '' OR ps.branch_id = $2)
+		  AND ps.posting_date BETWEEN $3::date AND $4::date
+		GROUP BY 1, 2
+	`, posKeyExpr, posLabelExpr, posJoinSQL)
+	posRows, err := s.pool.Query(ctx, posQ, actor.BranchIDs, branchID, from, to)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca penjualan POS untuk laporan.", err)
+	}
+	for posRows.Next() {
+		var key, label, grossStr, retStr, cogsOutStr, cogsInStr string
+		if err := posRows.Scan(&key, &label, &grossStr, &retStr, &cogsOutStr, &cogsInStr); err != nil {
+			posRows.Close()
+			return nil, shared.Internal("Gagal memindai penjualan POS.", err)
+		}
+		a := getAgg(key, label)
+		a.gross = a.gross.Add(mustDec(grossStr))
+		a.returns = a.returns.Add(mustDec(retStr))
+		a.cogs = a.cogs.Add(mustDec(cogsOutStr))
+		a.cogsReturn = a.cogsReturn.Add(mustDec(cogsInStr))
+	}
+	if err := posRows.Err(); err != nil {
+		posRows.Close()
+		return nil, shared.Internal("Gagal membaca penjualan POS untuk laporan.", err)
+	}
+	posRows.Close()
 
 	// Aggregate posted credit/debit notes (returns & price adjustments) by the same groupKey.
-	var cnKeyExpr string
+	var cnKeyExpr, cnLabelExpr, cnJoinSQL string
 	switch groupBy {
 	case "", "customer":
 		cnKeyExpr = "cn.customer_id"
+		cnLabelExpr = "COALESCE(p.name, cn.customer_id)"
+		cnJoinSQL = "LEFT JOIN party p ON p.id = cn.customer_id"
 	case "item":
 		cnKeyExpr = "COALESCE(cnl.item_id, '')"
+		cnLabelExpr = "COALESCE(i.name, cnl.item_id, 'Tanpa barang')"
+		cnJoinSQL = "LEFT JOIN item i ON i.id = cnl.item_id"
 	case "salesperson":
 		cnKeyExpr = "COALESCE(si.salesperson_id, 'unassigned')"
+		cnLabelExpr = "COALESCE(u.name, 'Tidak ditetapkan')"
+		cnJoinSQL = "LEFT JOIN app_user u ON u.id = si.salesperson_id"
 	case "branch":
 		cnKeyExpr = "cn.branch_id"
+		cnLabelExpr = "COALESCE(b.name, cn.branch_id)"
+		cnJoinSQL = "LEFT JOIN branch b ON b.id = cn.branch_id"
 	}
-	returnsByKey := map[string]decimal.Decimal{}
 	cnRows, err := s.pool.Query(ctx, fmt.Sprintf(`
-		SELECT %s AS grp_key,
+		SELECT %s AS grp_key, %s AS grp_label,
 		       COALESCE(sum(CASE WHEN cn.direction = 'credit' THEN cnl.line_subtotal ELSE -cnl.line_subtotal END), 0)::text
 		FROM credit_note_line cnl
 		JOIN credit_note cn ON cn.id = cnl.credit_note_id
 		LEFT JOIN sales_invoice si ON si.id = cn.sales_invoice_id
+		%s
 		WHERE cn.status = 'posted'
 		  AND cn.branch_id = ANY($1)
 		  AND ($2 = '' OR cn.branch_id = $2)
 		  AND cn.posting_date BETWEEN $3::date AND $4::date
-		GROUP BY 1
-	`, cnKeyExpr), actor.BranchIDs, branchID, from, to)
+		GROUP BY 1, 2
+	`, cnKeyExpr, cnLabelExpr, cnJoinSQL), actor.BranchIDs, branchID, from, to)
 	if err == nil {
 		for cnRows.Next() {
-			var k, v string
-			if err := cnRows.Scan(&k, &v); err == nil {
-				returnsByKey[k] = mustDec(v)
+			var k, lbl, v string
+			if err := cnRows.Scan(&k, &lbl, &v); err == nil {
+				a := getAgg(k, lbl)
+				a.returns = a.returns.Add(mustDec(v))
 			}
 		}
 		cnRows.Close()
 	}
 
 	// Aggregate posted sales returns COGS reversal by the same groupKey.
-	var srKeyExpr string
+	var srKeyExpr, srLabelExpr, srJoinSQL string
 	switch groupBy {
 	case "", "customer":
 		srKeyExpr = "sr.customer_id"
+		srLabelExpr = "COALESCE(p.name, sr.customer_id)"
+		srJoinSQL = "LEFT JOIN party p ON p.id = sr.customer_id"
 	case "item":
 		srKeyExpr = "srl.item_id"
+		srLabelExpr = "COALESCE(i.name, srl.item_id)"
+		srJoinSQL = "LEFT JOIN item i ON i.id = srl.item_id"
 	case "salesperson":
 		srKeyExpr = "COALESCE(si.salesperson_id, 'unassigned')"
+		srLabelExpr = "COALESCE(u.name, 'Tidak ditetapkan')"
+		srJoinSQL = "LEFT JOIN app_user u ON u.id = si.salesperson_id"
 	case "branch":
 		srKeyExpr = "sr.branch_id"
+		srLabelExpr = "COALESCE(b.name, sr.branch_id)"
+		srJoinSQL = "LEFT JOIN branch b ON b.id = sr.branch_id"
 	}
-	cogsReturnByKey := map[string]decimal.Decimal{}
 	srRows, err := s.pool.Query(ctx, fmt.Sprintf(`
-		SELECT %s AS grp_key, COALESCE(sum(srl.total_cost_in), 0)::text
+		SELECT %s AS grp_key, %s AS grp_label, COALESCE(sum(srl.total_cost_in), 0)::text
 		FROM sales_return_line srl
 		JOIN sales_return sr ON sr.id = srl.sales_return_id
 		LEFT JOIN sales_invoice si ON si.id = sr.sales_invoice_id
+		%s
 		WHERE sr.status = 'posted'
 		  AND sr.branch_id = ANY($1)
 		  AND ($2 = '' OR sr.branch_id = $2)
 		  AND sr.posting_date BETWEEN $3::date AND $4::date
-		GROUP BY 1
-	`, srKeyExpr), actor.BranchIDs, branchID, from, to)
+		GROUP BY 1, 2
+	`, srKeyExpr, srLabelExpr, srJoinSQL), actor.BranchIDs, branchID, from, to)
 	if err == nil {
 		for srRows.Next() {
-			var k, v string
-			if err := srRows.Scan(&k, &v); err == nil {
-				cogsReturnByKey[k] = mustDec(v)
+			var k, lbl, v string
+			if err := srRows.Scan(&k, &lbl, &v); err == nil {
+				a := getAgg(k, lbl)
+				a.cogsReturn = a.cogsReturn.Add(mustDec(v))
 			}
 		}
 		srRows.Close()
 	}
 
 	showCost := canSeeCost(actor)
-	out := []SalesReportRow{}
-	for rows.Next() {
-		var key, label, grossStr, cogsStr string
-		if err := rows.Scan(&key, &label, &grossStr, &cogsStr); err != nil {
-			return nil, shared.Internal("Gagal memindai laporan penjualan.", err)
-		}
-		gross := mustDec(grossStr)
-		returns := returnsByKey[key]
-		net := gross.Sub(returns)
+	out := make([]SalesReportRow, 0, len(agg))
+	for _, a := range agg {
+		net := a.gross.Sub(a.returns)
 		r := SalesReportRow{
-			Key:        key,
-			Label:      label,
-			GrossSales: moneyStr(gross),
-			Returns:    moneyStr(returns),
+			Key:        a.key,
+			Label:      a.label,
+			GrossSales: moneyStr(a.gross),
+			Returns:    moneyStr(a.returns),
 			NetSales:   moneyStr(net),
 		}
 		if showCost {
-			cogs := mustDec(cogsStr).Sub(cogsReturnByKey[key])
+			cogs := a.cogs.Sub(a.cogsReturn)
 			margin := net.Sub(cogs)
 			marginPct := decimal.Zero
 			if net.IsPositive() {
@@ -445,7 +622,18 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	sort.SliceStable(out, func(i, j int) bool {
+		ni := mustDec(out[i].NetSales)
+		nj := mustDec(out[j].NetSales)
+		if !ni.Equal(nj) {
+			return ni.GreaterThan(nj)
+		}
+		if out[i].Label != out[j].Label {
+			return out[i].Label < out[j].Label
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out, nil
 }
 
 // DeliveredNotInvoicedRow is one uninvoiced delivery line (RPT-11).

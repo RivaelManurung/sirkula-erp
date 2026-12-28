@@ -1,5 +1,6 @@
 "use client";
 
+import { permissionResources, permissionActions, readableCode } from "@/lib/display-labels";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -75,8 +76,8 @@ export function EffectiveAccessScreen() {
   const matrixRows = access
     ? Object.entries(access.permissionMatrix ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([resource, actions]) => ({
         id: resource,
-        resource,
-        actions: actions.join(", "),
+        resource: permissionResources[resource] ?? readableCode(resource),
+        actions: actions.map((action) => permissionActions[action] ?? readableCode(action)).join(", "),
       }))
     : [];
 
@@ -101,8 +102,8 @@ export function EffectiveAccessScreen() {
             <div><dt>Status</dt><dd><Status tone={access.active ? "good" : "bad"}>{access.active ? "Aktif" : "Nonaktif"}</Status></dd></div>
             <div><dt>Peran</dt><dd>{names(access.roles)}</dd></div>
             <div><dt>Cabang</dt><dd>{names(access.branches)}</dd></div>
-            <div><dt>Akses harga pokok / margin</dt><dd>{access.hasCostingAccess ? "Ya (costing:view)" : "Tidak (kolom biaya disembunyikan)"}</dd></div>
-            <div><dt>Pembatasan milik sendiri</dt><dd>{access.isOwnerScoped ? "Ya (owner_id)" : "Tidak"}</dd></div>
+            <div><dt>Akses harga pokok / margin</dt><dd>{access.hasCostingAccess ? "Ya" : "Tidak (kolom biaya disembunyikan)"}</dd></div>
+            <div><dt>Pembatasan milik sendiri</dt><dd>{access.isOwnerScoped ? "Ya" : "Tidak"}</dd></div>
             {access.riskyPairs?.length > 0 && (
               <div className="wide">
                 <dt>Peringatan pemisahan tugas (SoD)</dt>
@@ -115,7 +116,7 @@ export function EffectiveAccessScreen() {
               title="Matriks izin efektif"
               rows={matrixRows}
               columns={[
-                { key: "resource", label: "Resource", render: (row) => row.resource },
+                { key: "resource", label: "Modul", render: (row) => row.resource },
                 { key: "actions", label: "Aksi yang diizinkan", render: (row) => row.actions },
               ]}
             />

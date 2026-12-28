@@ -232,24 +232,27 @@ func bankAccountLegTx(ctx context.Context, tx pgx.Tx, bankAccountID, branchID st
 // --- Cash transfer (FIN-05) ---
 
 type CashTransfer struct {
-	ID                string  `json:"id"`
-	Number            *string `json:"number"`
-	BranchID          string  `json:"branchId"`
-	DocDate           string  `json:"docDate"`
-	PostingDate       string  `json:"postingDate"`
-	FromBankAccountID string  `json:"fromBankAccountId"`
-	ToBankAccountID   string  `json:"toBankAccountId"`
-	Amount            string  `json:"amount"`
-	Fee               string  `json:"fee"`
-	FeeAccountID      *string `json:"feeAccountId"`
-	Description       *string `json:"description"`
-	Status            string  `json:"status"`
-	Version           int     `json:"version"`
-	PeriodID          *string `json:"periodId"`
-	CancelReason      *string `json:"cancelReason"`
-	CreatedBy         string  `json:"createdBy"`
-	CreatedAt         string  `json:"createdAt"`
-	UpdatedAt         string  `json:"updatedAt"`
+	ID                  string  `json:"id"`
+	Number              *string `json:"number"`
+	BranchID            string  `json:"branchId"`
+	DocDate             string  `json:"docDate"`
+	PostingDate         string  `json:"postingDate"`
+	FromBankAccountID   string  `json:"fromBankAccountId"`
+	FromBankAccountName string  `json:"fromBankAccountName,omitempty"`
+	ToBankAccountID     string  `json:"toBankAccountId"`
+	ToBankAccountName   string  `json:"toBankAccountName,omitempty"`
+	Amount              string  `json:"amount"`
+	Fee                 string  `json:"fee"`
+	FeeAccountID        *string `json:"feeAccountId"`
+	FeeAccountName      string  `json:"feeAccountName,omitempty"`
+	Description         *string `json:"description"`
+	Status              string  `json:"status"`
+	Version             int     `json:"version"`
+	PeriodID            *string `json:"periodId"`
+	CancelReason        *string `json:"cancelReason"`
+	CreatedBy           string  `json:"createdBy"`
+	CreatedAt           string  `json:"createdAt"`
+	UpdatedAt           string  `json:"updatedAt"`
 }
 
 type CashTransferInput struct {
@@ -265,13 +268,22 @@ type CashTransferInput struct {
 	Description       string `json:"description"`
 }
 
-const cashTransferCols = `id, number, branch_id, doc_date::text, posting_date::text, from_bank_account_id, to_bank_account_id,
-	amount::text, fee::text, fee_account_id, description, status, version, period_id, cancel_reason, created_by, created_at::text, updated_at::text`
+const cashTransferCols = `ct.id, ct.number, ct.branch_id, ct.doc_date::text, ct.posting_date::text,
+	ct.from_bank_account_id, COALESCE(fba.name, ''), ct.to_bank_account_id, COALESCE(tba.name, ''),
+	ct.amount::text, ct.fee::text, ct.fee_account_id, COALESCE(fa.name, ''), ct.description,
+	ct.status, ct.version, ct.period_id, ct.cancel_reason, ct.created_by, ct.created_at::text, ct.updated_at::text`
+
+const cashTransferFrom = `FROM cash_transfer ct
+	LEFT JOIN bank_account fba ON fba.id = ct.from_bank_account_id
+	LEFT JOIN bank_account tba ON tba.id = ct.to_bank_account_id
+	LEFT JOIN account fa ON fa.id = ct.fee_account_id`
 
 func scanCashTransfer(row pgx.Row) (*CashTransfer, error) {
 	var d CashTransfer
-	err := row.Scan(&d.ID, &d.Number, &d.BranchID, &d.DocDate, &d.PostingDate, &d.FromBankAccountID, &d.ToBankAccountID,
-		&d.Amount, &d.Fee, &d.FeeAccountID, &d.Description, &d.Status, &d.Version, &d.PeriodID, &d.CancelReason, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt)
+	err := row.Scan(&d.ID, &d.Number, &d.BranchID, &d.DocDate, &d.PostingDate,
+		&d.FromBankAccountID, &d.FromBankAccountName, &d.ToBankAccountID, &d.ToBankAccountName,
+		&d.Amount, &d.Fee, &d.FeeAccountID, &d.FeeAccountName, &d.Description,
+		&d.Status, &d.Version, &d.PeriodID, &d.CancelReason, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt)
 	return &d, err
 }
 
@@ -280,7 +292,7 @@ func (s *Service) ListCashTransfers(ctx context.Context, actor *auth.Actor, bran
 		return nil, 0, err
 	}
 	limit, offset = normalizePaging(limit, offset)
-	rows, err := s.pool.Query(ctx, `SELECT `+cashTransferCols+`, count(*) OVER() FROM cash_transfer WHERE ($1 = '' OR branch_id = $1) ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`, strings.TrimSpace(branchID), limit, offset)
+	rows, err := s.pool.Query(ctx, `SELECT `+cashTransferCols+`, count(*) OVER() `+cashTransferFrom+` WHERE ($1 = '' OR ct.branch_id = $1) ORDER BY ct.created_at DESC, ct.id DESC LIMIT $2 OFFSET $3`, strings.TrimSpace(branchID), limit, offset)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca transfer kas/bank.", err)
 	}
@@ -290,8 +302,10 @@ func (s *Service) ListCashTransfers(ctx context.Context, actor *auth.Actor, bran
 	for rows.Next() {
 		var d CashTransfer
 		var c int
-		if err := rows.Scan(&d.ID, &d.Number, &d.BranchID, &d.DocDate, &d.PostingDate, &d.FromBankAccountID, &d.ToBankAccountID,
-			&d.Amount, &d.Fee, &d.FeeAccountID, &d.Description, &d.Status, &d.Version, &d.PeriodID, &d.CancelReason, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &c); err != nil {
+		if err := rows.Scan(&d.ID, &d.Number, &d.BranchID, &d.DocDate, &d.PostingDate,
+			&d.FromBankAccountID, &d.FromBankAccountName, &d.ToBankAccountID, &d.ToBankAccountName,
+			&d.Amount, &d.Fee, &d.FeeAccountID, &d.FeeAccountName, &d.Description,
+			&d.Status, &d.Version, &d.PeriodID, &d.CancelReason, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &c); err != nil {
 			return nil, 0, shared.Internal("Gagal memindai transfer kas/bank.", err)
 		}
 		total = c
@@ -303,7 +317,7 @@ func (s *Service) ListCashTransfers(ctx context.Context, actor *auth.Actor, bran
 }
 
 func (s *Service) GetCashTransfer(ctx context.Context, actor *auth.Actor, id string) (*CashTransfer, error) {
-	d, err := scanCashTransfer(s.pool.QueryRow(ctx, `SELECT `+cashTransferCols+` FROM cash_transfer WHERE id = $1`, id))
+	d, err := scanCashTransfer(s.pool.QueryRow(ctx, `SELECT `+cashTransferCols+` `+cashTransferFrom+` WHERE ct.id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Transfer kas/bank tidak ditemukan.")
 	}
@@ -377,7 +391,7 @@ func (s *Service) CreateCashTransfer(ctx context.Context, actor *auth.Actor, in 
 	`, id, in.BranchID, docDate, postingDate, in.FromBankAccountID, in.ToBankAccountID, shared.FormatMoney(amt), shared.FormatMoney(fee), strPtr(in.FeeAccountID), strPtr(in.Description), actor.ID); err != nil {
 		return nil, shared.Internal("Gagal membuat transfer kas/bank.", err)
 	}
-	out, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` FROM cash_transfer WHERE id = $1`, id))
+	out, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` `+cashTransferFrom+` WHERE ct.id = $1`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transfer kas/bank.", err)
 	}
@@ -397,7 +411,7 @@ func (s *Service) UpdateCashTransfer(ctx context.Context, actor *auth.Actor, id 
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	prev, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` FROM cash_transfer WHERE id = $1 FOR UPDATE`, id))
+	prev, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` `+cashTransferFrom+` WHERE ct.id = $1 FOR UPDATE OF ct`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Transfer kas/bank tidak ditemukan.")
 	}
@@ -459,7 +473,7 @@ func (s *Service) UpdateCashTransfer(ctx context.Context, actor *auth.Actor, id 
 	`, id, docDate, postingDate, in.FromBankAccountID, in.ToBankAccountID, shared.FormatMoney(amt), shared.FormatMoney(fee), strPtr(feeAcc), strPtr(in.Description)); err != nil {
 		return nil, shared.Internal("Gagal memperbarui transfer kas/bank.", err)
 	}
-	out, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` FROM cash_transfer WHERE id = $1`, id))
+	out, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` `+cashTransferFrom+` WHERE ct.id = $1`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transfer kas/bank.", err)
 	}
@@ -512,7 +526,7 @@ func (s *Service) PostCashTransfer(ctx context.Context, actor *auth.Actor, id st
 			return &out, nil
 		}
 	}
-	d, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` FROM cash_transfer WHERE id = $1 FOR UPDATE`, id))
+	d, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` `+cashTransferFrom+` WHERE ct.id = $1 FOR UPDATE OF ct`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal mengunci transfer kas/bank.", err)
 	}
@@ -562,7 +576,7 @@ func (s *Service) PostCashTransfer(ctx context.Context, actor *auth.Actor, id st
 	if _, err := tx.Exec(ctx, `UPDATE cash_transfer SET number = $2, period_id = $3, status = 'posted', posted_by = $4, posted_at = now(), version = version + 1, updated_at = now() WHERE id = $1`, id, number, periodID, actor.ID); err != nil {
 		return nil, shared.Internal("Gagal memperbarui transfer kas/bank.", err)
 	}
-	out, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` FROM cash_transfer WHERE id = $1`, id))
+	out, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` `+cashTransferFrom+` WHERE ct.id = $1`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transfer kas/bank.", err)
 	}
@@ -598,7 +612,7 @@ func (s *Service) CancelCashTransfer(ctx context.Context, actor *auth.Actor, id 
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	d, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` FROM cash_transfer WHERE id = $1 FOR UPDATE`, id))
+	d, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` `+cashTransferFrom+` WHERE ct.id = $1 FOR UPDATE OF ct`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal mengunci transfer kas/bank.", err)
 	}
@@ -618,7 +632,7 @@ func (s *Service) CancelCashTransfer(ctx context.Context, actor *auth.Actor, id 
 	if _, err := tx.Exec(ctx, `UPDATE cash_transfer SET status = 'cancelled', cancel_reason = $2, cancelled_by = $3, cancelled_at = now(), version = version + 1, updated_at = now() WHERE id = $1`, id, reason, actor.ID); err != nil {
 		return nil, shared.Internal("Gagal membatalkan transfer kas/bank.", err)
 	}
-	out, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` FROM cash_transfer WHERE id = $1`, id))
+	out, err := scanCashTransfer(tx.QueryRow(ctx, `SELECT `+cashTransferCols+` `+cashTransferFrom+` WHERE ct.id = $1`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transfer kas/bank.", err)
 	}
@@ -634,25 +648,28 @@ func (s *Service) CancelCashTransfer(ctx context.Context, actor *auth.Actor, id 
 // --- Cash transaction (FIN-05: terima / bayar) ---
 
 type CashTransaction struct {
-	ID              string  `json:"id"`
-	Number          *string `json:"number"`
-	BranchID        string  `json:"branchId"`
-	DocDate         string  `json:"docDate"`
-	PostingDate     string  `json:"postingDate"`
-	BankAccountID   string  `json:"bankAccountId"`
-	Direction       string  `json:"direction"`
-	Amount          string  `json:"amount"`
-	OffsetAccountID string  `json:"offsetAccountId"`
-	PartyID         *string `json:"partyId"`
-	Description     string  `json:"description"`
-	Reference       *string `json:"reference"`
-	Status          string  `json:"status"`
-	Version         int     `json:"version"`
-	PeriodID        *string `json:"periodId"`
-	CancelReason    *string `json:"cancelReason"`
-	CreatedBy       string  `json:"createdBy"`
-	CreatedAt       string  `json:"createdAt"`
-	UpdatedAt       string  `json:"updatedAt"`
+	ID                string  `json:"id"`
+	Number            *string `json:"number"`
+	BranchID          string  `json:"branchId"`
+	DocDate           string  `json:"docDate"`
+	PostingDate       string  `json:"postingDate"`
+	BankAccountID     string  `json:"bankAccountId"`
+	BankAccountName   string  `json:"bankAccountName,omitempty"`
+	Direction         string  `json:"direction"`
+	Amount            string  `json:"amount"`
+	OffsetAccountID   string  `json:"offsetAccountId"`
+	OffsetAccountName string  `json:"offsetAccountName,omitempty"`
+	PartyID           *string `json:"partyId"`
+	PartyName         string  `json:"partyName,omitempty"`
+	Description       string  `json:"description"`
+	Reference         *string `json:"reference"`
+	Status            string  `json:"status"`
+	Version           int     `json:"version"`
+	PeriodID          *string `json:"periodId"`
+	CancelReason      *string `json:"cancelReason"`
+	CreatedBy         string  `json:"createdBy"`
+	CreatedAt         string  `json:"createdAt"`
+	UpdatedAt         string  `json:"updatedAt"`
 }
 
 type CashTransactionInput struct {
@@ -669,13 +686,24 @@ type CashTransactionInput struct {
 	Reference       string `json:"reference"`
 }
 
-const cashTxCols = `id, number, branch_id, doc_date::text, posting_date::text, bank_account_id, direction, amount::text,
-	offset_account_id, party_id, description, reference, status, version, period_id, cancel_reason, created_by, created_at::text, updated_at::text`
+const cashTxCols = `cx.id, cx.number, cx.branch_id, cx.doc_date::text, cx.posting_date::text,
+	cx.bank_account_id, COALESCE(ba.name, ''), cx.direction, cx.amount::text,
+	cx.offset_account_id, COALESCE(oa.name, ''), cx.party_id, COALESCE(p.name, ''),
+	cx.description, cx.reference, cx.status, cx.version, cx.period_id, cx.cancel_reason,
+	cx.created_by, cx.created_at::text, cx.updated_at::text`
+
+const cashTxFrom = `FROM cash_transaction cx
+	LEFT JOIN bank_account ba ON ba.id = cx.bank_account_id
+	LEFT JOIN account oa ON oa.id = cx.offset_account_id
+	LEFT JOIN party p ON p.id = cx.party_id`
 
 func scanCashTx(row pgx.Row) (*CashTransaction, error) {
 	var d CashTransaction
-	err := row.Scan(&d.ID, &d.Number, &d.BranchID, &d.DocDate, &d.PostingDate, &d.BankAccountID, &d.Direction, &d.Amount,
-		&d.OffsetAccountID, &d.PartyID, &d.Description, &d.Reference, &d.Status, &d.Version, &d.PeriodID, &d.CancelReason, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt)
+	err := row.Scan(&d.ID, &d.Number, &d.BranchID, &d.DocDate, &d.PostingDate,
+		&d.BankAccountID, &d.BankAccountName, &d.Direction, &d.Amount,
+		&d.OffsetAccountID, &d.OffsetAccountName, &d.PartyID, &d.PartyName,
+		&d.Description, &d.Reference, &d.Status, &d.Version, &d.PeriodID, &d.CancelReason,
+		&d.CreatedBy, &d.CreatedAt, &d.UpdatedAt)
 	return &d, err
 }
 
@@ -684,7 +712,7 @@ func (s *Service) ListCashTransactions(ctx context.Context, actor *auth.Actor, b
 		return nil, 0, err
 	}
 	limit, offset = normalizePaging(limit, offset)
-	rows, err := s.pool.Query(ctx, `SELECT `+cashTxCols+`, count(*) OVER() FROM cash_transaction WHERE ($1 = '' OR branch_id = $1) ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`, strings.TrimSpace(branchID), limit, offset)
+	rows, err := s.pool.Query(ctx, `SELECT `+cashTxCols+`, count(*) OVER() `+cashTxFrom+` WHERE ($1 = '' OR cx.branch_id = $1) ORDER BY cx.created_at DESC, cx.id DESC LIMIT $2 OFFSET $3`, strings.TrimSpace(branchID), limit, offset)
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca transaksi kas/bank.", err)
 	}
@@ -694,8 +722,11 @@ func (s *Service) ListCashTransactions(ctx context.Context, actor *auth.Actor, b
 	for rows.Next() {
 		var d CashTransaction
 		var c int
-		if err := rows.Scan(&d.ID, &d.Number, &d.BranchID, &d.DocDate, &d.PostingDate, &d.BankAccountID, &d.Direction, &d.Amount,
-			&d.OffsetAccountID, &d.PartyID, &d.Description, &d.Reference, &d.Status, &d.Version, &d.PeriodID, &d.CancelReason, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &c); err != nil {
+		if err := rows.Scan(&d.ID, &d.Number, &d.BranchID, &d.DocDate, &d.PostingDate,
+			&d.BankAccountID, &d.BankAccountName, &d.Direction, &d.Amount,
+			&d.OffsetAccountID, &d.OffsetAccountName, &d.PartyID, &d.PartyName,
+			&d.Description, &d.Reference, &d.Status, &d.Version, &d.PeriodID, &d.CancelReason,
+			&d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &c); err != nil {
 			return nil, 0, shared.Internal("Gagal memindai transaksi kas/bank.", err)
 		}
 		total = c
@@ -707,7 +738,7 @@ func (s *Service) ListCashTransactions(ctx context.Context, actor *auth.Actor, b
 }
 
 func (s *Service) GetCashTransaction(ctx context.Context, actor *auth.Actor, id string) (*CashTransaction, error) {
-	d, err := scanCashTx(s.pool.QueryRow(ctx, `SELECT `+cashTxCols+` FROM cash_transaction WHERE id = $1`, id))
+	d, err := scanCashTx(s.pool.QueryRow(ctx, `SELECT `+cashTxCols+` `+cashTxFrom+` WHERE cx.id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Transaksi kas/bank tidak ditemukan.")
 	}
@@ -771,7 +802,7 @@ func (s *Service) CreateCashTransaction(ctx context.Context, actor *auth.Actor, 
 	`, id, in.BranchID, docDate, postingDate, in.BankAccountID, in.Direction, shared.FormatMoney(amt), in.OffsetAccountID, strPtr(in.PartyID), in.Description, strPtr(in.Reference), actor.ID); err != nil {
 		return nil, shared.Internal("Gagal membuat transaksi kas/bank.", err)
 	}
-	out, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` FROM cash_transaction WHERE id = $1`, id))
+	out, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` `+cashTxFrom+` WHERE cx.id = $1`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transaksi kas/bank.", err)
 	}
@@ -791,7 +822,7 @@ func (s *Service) UpdateCashTransaction(ctx context.Context, actor *auth.Actor, 
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	prev, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` FROM cash_transaction WHERE id = $1 FOR UPDATE`, id))
+	prev, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` `+cashTxFrom+` WHERE cx.id = $1 FOR UPDATE OF cx`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Transaksi kas/bank tidak ditemukan.")
 	}
@@ -848,7 +879,7 @@ func (s *Service) UpdateCashTransaction(ctx context.Context, actor *auth.Actor, 
 	`, id, docDate, postingDate, in.BankAccountID, in.Direction, shared.FormatMoney(amt), in.OffsetAccountID, strPtr(in.PartyID), in.Description, strPtr(in.Reference)); err != nil {
 		return nil, shared.Internal("Gagal memperbarui transaksi kas/bank.", err)
 	}
-	out, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` FROM cash_transaction WHERE id = $1`, id))
+	out, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` `+cashTxFrom+` WHERE cx.id = $1`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transaksi kas/bank.", err)
 	}
@@ -901,7 +932,7 @@ func (s *Service) PostCashTransaction(ctx context.Context, actor *auth.Actor, id
 			return &out, nil
 		}
 	}
-	d, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` FROM cash_transaction WHERE id = $1 FOR UPDATE`, id))
+	d, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` `+cashTxFrom+` WHERE cx.id = $1 FOR UPDATE OF cx`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal mengunci transaksi kas/bank.", err)
 	}
@@ -967,7 +998,7 @@ func (s *Service) PostCashTransaction(ctx context.Context, actor *auth.Actor, id
 	if _, err := tx.Exec(ctx, `UPDATE cash_transaction SET number = $2, period_id = $3, status = 'posted', posted_by = $4, posted_at = now(), version = version + 1, updated_at = now() WHERE id = $1`, id, number, periodID, actor.ID); err != nil {
 		return nil, shared.Internal("Gagal memperbarui transaksi kas/bank.", err)
 	}
-	out, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` FROM cash_transaction WHERE id = $1`, id))
+	out, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` `+cashTxFrom+` WHERE cx.id = $1`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transaksi kas/bank.", err)
 	}
@@ -1003,7 +1034,7 @@ func (s *Service) CancelCashTransaction(ctx context.Context, actor *auth.Actor, 
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	d, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` FROM cash_transaction WHERE id = $1 FOR UPDATE`, id))
+	d, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` `+cashTxFrom+` WHERE cx.id = $1 FOR UPDATE OF cx`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal mengunci transaksi kas/bank.", err)
 	}
@@ -1035,7 +1066,7 @@ func (s *Service) CancelCashTransaction(ctx context.Context, actor *auth.Actor, 
 	if _, err := tx.Exec(ctx, `UPDATE cash_transaction SET status = 'cancelled', cancel_reason = $2, cancelled_by = $3, cancelled_at = now(), version = version + 1, updated_at = now() WHERE id = $1`, id, reason, actor.ID); err != nil {
 		return nil, shared.Internal("Gagal membatalkan transaksi kas/bank.", err)
 	}
-	out, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` FROM cash_transaction WHERE id = $1`, id))
+	out, err := scanCashTx(tx.QueryRow(ctx, `SELECT `+cashTxCols+` `+cashTxFrom+` WHERE cx.id = $1`, id))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transaksi kas/bank.", err)
 	}

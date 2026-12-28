@@ -2,11 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Calendar, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
-import { today } from "@/lib/business-date";
+import { showDate, today } from "@/lib/business-date";
 import { usePopover } from "./use-popover";
 
 const monthName = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
-const display = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -81,7 +80,7 @@ export function DateInput({
             choose(today());
           }
         }}>
-        <span className={picked ? "control-value" : "control-value placeholder"}>{picked ? display.format(picked) : label ?? "Pilih tanggal"}</span>
+        <span className={picked ? "control-value" : "control-value placeholder"}>{picked ? showDate(current) : label ?? "Pilih tanggal"}</span>
         <Calendar aria-hidden="true" />
       </button>
       <input ref={native} type="date" className="control-native" tabIndex={-1} aria-hidden="true" name={name}
@@ -119,7 +118,7 @@ export function DateInput({
             {days.map((day) => {
               const key = iso(day);
               const outside = day.getUTCMonth() !== month.getUTCMonth();
-              return <button key={key} type="button" disabled={!allowed(key)} aria-label={display.format(day)}
+              return <button key={key} type="button" disabled={!allowed(key)} aria-label={showDate(key)}
                 aria-pressed={key === current}
                 className={`calendar-day${outside ? " outside" : ""}${key === today() ? " today" : ""}`}
                 onClick={() => choose(key)}>{day.getUTCDate()}</button>;

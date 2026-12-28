@@ -14,6 +14,7 @@ import {
   paymentSchedulePayload,
 } from "../lib/purchasing.ts";
 import { auditActionLabel } from "../lib/audit-actions.ts";
+import { statementRows, statementDocumentNumber } from "../features/sales/payload.ts";
 import { receivePayload } from "../features/inventory/stock-model.ts";
 import {
   buildReceiptAllocations,
@@ -23,10 +24,12 @@ import {
 } from "../lib/sales.ts";
 import {
   addDecimal,
+  amountChangePercent,
   calculateDocumentTotals,
   calculateLineAmounts,
   compareDecimal,
   formatDecimal,
+  formatUnitPrice,
   hasFractionalQuantity,
   mulDecimal,
   parseIdrAmount,
@@ -37,7 +40,35 @@ import {
   sumDecimals,
 } from "../lib/decimal.ts";
 
+test("perubahan nominal Beranda memakai persentase dua desimal dan melewati pembanding nol", () => {
+  assert.equal(amountChangePercent("256500.00", "195000.00"), "31.54");
+  assert.equal(amountChangePercent("99.00", "100.00"), "-1.00");
+  assert.equal(amountChangePercent("-80.00", "-100.00"), "20.00");
+  assert.equal(amountChangePercent("900719925474099312.50", "720575940379279450.00"), "25.00");
+  assert.equal(amountChangePercent("10.00", "10.00"), "0.00");
+  assert.equal(amountChangePercent("10.00", "0.00"), undefined);
+});
+
+test("rekening pelanggan memakai jenis dan nomor dokumen API tanpa membocorkan ID", () => {
+  const sourceId = "mps-12345678-abcd-abcd-abcd-123456789012";
+  const [opening, settlement, legacy] = statementRows({ lines: [
+    { sourceType: "marketplace_settlement", sourceTypeLabel: "Pencairan marketplace", sourceId, docNumber: "MPS-JKT-2612-0001" },
+    { sourceType: "marketplace_settlement", sourceId, docNumber: sourceId },
+  ] });
+  assert.equal(opening.debit, "0.00");
+  assert.equal(opening.credit, "0.00");
+  assert.equal(settlement.sourceTypeLabel, "Pencairan marketplace");
+  assert.equal(settlement.docNumber, "MPS-JKT-2612-0001");
+  assert.equal(legacy.sourceTypeLabel, "Settlement marketplace");
+  assert.equal(legacy.docNumber, "");
+  assert.equal(Object.hasOwn(settlement, "sourceId"), false);
+  assert.equal(statementDocumentNumber({ docNumber: sourceId }), "");
+  assert.equal(statementDocumentNumber({ docNumber: "internal-id", invoiceId: "internal-id" }), "");
+});
+
 test("format angka IDR menjaga presisi dan jumlah angka desimal", () => {
+  assert.equal(formatUnitPrice("1234567890123456.000000"), "1.234.567.890.123.456,00");
+  assert.equal(formatUnitPrice("1234.012300"), "1.234,0123");
   assert.equal(formatDecimal("150000.00"), "150.000,00");
   assert.equal(formatDecimal("-9007199254740993.5000"), "-9.007.199.254.740.993,5");
   assert.equal(formatDecimal("0.01"), "0,01");
@@ -416,7 +447,10 @@ test("impor prakiraan memetakan SKU, mempertahankan presisi, dan menolak duplika
 });
 
 test("tanggal bisnis berganti saat tengah malam di Jakarta", async () => {
-  const { today, currentMonthStart } = await import("../lib/business-date.ts");
+  const { today, currentMonthStart, showDate, displayDateValue } = await import("../lib/business-date.ts");
+  assert.equal(showDate("2026-12-27"), "27-12-2026");
+  assert.match(showDate("2026-12-26T17:30:00Z", true), /^27-12-2026 00[.:]30 WIB$/);
+  assert.equal(displayDateValue("INV-2026-12-27"), "INV-2026-12-27");
   assert.equal(today(new Date("2026-12-26T17:30:00Z")), "2026-12-27");
   assert.equal(today(new Date("2026-12-31T16:59:59Z")), "2026-12-31");
   assert.equal(currentMonthStart(new Date("2026-12-31T17:00:00Z")), "2027-01-01");
@@ -573,6 +607,7 @@ test("tautan pencarian mengarah ke rincian yang sesuai dengan jenis data", async
 test("PO gap: reproduksi bug & kelengkapan frontend Purchase Order", async () => {
   const { readFileSync } = await import("node:fs");
   const workspace = readFileSync(new URL("../features/purchasing/workspace.tsx", import.meta.url), "utf8");
+  const reviseDialog = readFileSync(new URL("../features/purchasing/revise-po-lines-dialog.tsx", import.meta.url), "utf8");
   const index = readFileSync(new URL("../features/purchasing/index.tsx", import.meta.url), "utf8");
   const model = readFileSync(new URL("../features/purchasing/model.ts", import.meta.url), "utf8");
   const { serverListFields } = await import("../lib/list-filters.ts");
@@ -586,12 +621,13 @@ test("PO gap: reproduksi bug & kelengkapan frontend Purchase Order", async () =>
     /title="Revisi baris PO"[\s\S]{0,600}name: "qty"[\s\S]{0,120}docLines\[0\]/,
     "PO-05: qty default revisi tidak boleh tetap memakai docLines[0]",
   );
-  assert.match(workspace, /function RevisePOLinesDialog\(/, "PO-05: harus memakai RevisePOLinesDialog stateful");
+  assert.match(workspace, /<RevisePOLinesDialog\b/, "PO-05: detail harus membuka dialog revisi");
+  assert.match(reviseDialog, /function RevisePOLinesDialog\(/, "PO-05: harus memakai RevisePOLinesDialog stateful");
 
   // PO-12 (B6): payload revisi harus mempertahankan description, notes, warehouseId, dan neededDate via buildRevisePOLinesPayload.
-  const reviseIdx = workspace.indexOf("/revise-lines");
+  const reviseIdx = reviseDialog.indexOf("/revise-lines");
   assert.ok(reviseIdx > 0, "endpoint /revise-lines harus ada");
-  const reviseChunk = workspace.slice(Math.max(0, reviseIdx - 700), reviseIdx + 200);
+  const reviseChunk = reviseDialog.slice(Math.max(0, reviseIdx - 700), reviseIdx + 200);
   assert.match(reviseChunk, /buildRevisePOLinesPayload\(/, "PO-12/PO-30: revisi baris harus memakai buildRevisePOLinesPayload");
   for (const field of ["description", "notes", "warehouseId", "neededDate"]) {
     assert.ok(reviseChunk.includes(field), `PO-12/PO-30: revisi baris harus menyertakan ${field}`);

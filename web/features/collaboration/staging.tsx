@@ -68,7 +68,7 @@ export function StagingStatusScreen({ path }: { path: string }) {
         <section style={{ padding: 16, border: "1px solid var(--border)", borderRadius: 8 }}>
           <h2 style={{ marginBottom: 8 }}>Panduan pembersihan data uji</h2>
           <ul style={{ marginLeft: 18 }}>
-            {guidance.map((line) => <li key={line} className="muted">{line}</li>)}
+            {guidance.map((line) => <li key={line} className="muted">{line.replace(/\bdraft\b/g, "draf")}</li>)}
           </ul>
         </section>
       </div>

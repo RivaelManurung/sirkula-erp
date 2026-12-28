@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math/big"
-	"strings"
 )
 
 type sellLine struct {
@@ -271,7 +270,7 @@ func seedSales(t team, m masters) {
 				"invoiceId": invID,
 				"channel":   "email",
 				"stage":     1,
-				"notes":     "Pengingat jatuh tempo tahap 1 [seed:col-rem-1]",
+				"notes":     "Pengingat jatuh tempo tahap 1",
 			})
 			promAmt := str(overdueInvoice, "amountDue")
 			if !decPos(promAmt) {
@@ -286,7 +285,7 @@ func seedSales(t team, m masters) {
 				"invoiceId":      invID,
 				"promisedDate":   later(5),
 				"promisedAmount": promAmt,
-				"notes":          "Janji bayar awal bulan depan [seed:col-prm-1]",
+				"notes":          "Janji bayar awal bulan depan",
 			})
 		})
 	}
@@ -303,13 +302,14 @@ func seedSales(t team, m masters) {
 					"requestedQty": str(dl, "qty"),
 				})
 			}
+			// Respons daftar ambil tidak memuat surat jalan, jadi dicocokkan lewat cabang dan catatan.
 			t.warehouse.ensureBy("/api/pick-lists", func(row obj) bool {
-				return strings.Contains(str(row, "notes"), "[seed:pick-1]")
+				return str(row, "branchId") == m.branches[1] && str(row, "notes") == "Daftar ambil pesanan koperasi"
 			}, obj{
 				"branchId":       m.branches[1],
 				"deliveryNoteId": dnID,
 				"warehouseId":    m.warehouses[m.branches[1]],
-				"notes":          "Daftar ambil pesanan koperasi [seed:pick-1]",
+				"notes":          "Daftar ambil pesanan koperasi",
 				"lines":          plLines,
 			})
 			sh := t.warehouse.ensureBy("/api/shipments", func(row obj) bool {
@@ -321,7 +321,7 @@ func seedSales(t team, m masters) {
 				"driverName":     "Slamet Riyadi",
 				"vehicleNo":      "L 8821 AB",
 				"trackingNo":     "SRK-SBY-20260914",
-				"notes":          "Pengiriman ke Malang [seed:ship-1]",
+				"notes":          "Pengiriman ke Malang",
 			})
 			if sh != "" {
 				// Leave shipment ready for tracking view

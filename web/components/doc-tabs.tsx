@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { showDate } from "@/lib/business-date";
 import { formatDecimal } from "@/lib/decimal";
 import { DateInput } from "./date-input";
 import type { Field } from "./document-form";
@@ -39,8 +40,8 @@ export function DocTabs({ fields, values, onChange, decimal, children, readOnly,
     if (readOnly) {
       const label = field.kind === "select" ? field.options?.find((option) => option.value === value)?.label
         : field.kind === "check" ? (value === "true" ? "Ya" : "Tidak")
-          : field.kind === "decimal" ? formatDecimal(value) : value;
-      return <div key={field.name} className="form-field"><span>{field.label}</span><strong>{label || "—"}</strong></div>;
+          : field.kind === "decimal" ? formatDecimal(value) : field.kind === "date" ? showDate(value) : value;
+      return <div key={field.name} className="form-field"><span>{field.label}</span><div>{label || "—"}</div></div>;
     }
     const set = (next: string) => onChange({ ...values, [field.name]: next });
     if (field.kind === "check") return <label key={field.name} className="form-field form-check">

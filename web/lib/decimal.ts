@@ -9,6 +9,14 @@ export function formatDecimal(value: string): string {
     (fraction === undefined ? "" : `,${fraction}`);
 }
 
+/** Harga satuan mempertahankan presisi dan menampilkan minimal dua desimal. */
+export function formatUnitPrice(value: string): string {
+  const match = /^(-?\d+)(?:\.(\d+))?$/.exec(value);
+  if (!match) return value;
+  const [, units, fraction = ""] = match;
+  return `${formatDecimal(units)},${fraction.replace(/0+$/, "").padEnd(2, "0")}`;
+}
+
 /**
  * Memberi titik ribuan saat angka diketik, mengubah nilai input di tempat.
  * Tombol titik dianggap koma desimal; tempelan tidak diubah karena titiknya bisa berarti desimal.
@@ -116,6 +124,15 @@ export function fromScaledBigInt(value: bigint, scale: number): string {
 export function isZeroDecimal(value: string): boolean {
   const scaled = toScaledBigInt(value, 6);
   return scaled === ZERO;
+}
+
+/** Persentase perubahan nominal dua desimal relatif terhadap besarnya periode awal. */
+export function amountChangePercent(current: string, previous: string): string | undefined {
+  const currentAmount = toScaledBigInt(current, 2);
+  const previousAmount = toScaledBigInt(previous, 2);
+  if (currentAmount === null || previousAmount === null || previousAmount === ZERO) return;
+  const baseline = previousAmount < ZERO ? -previousAmount : previousAmount;
+  return fromScaledBigInt(roundDivHalfAwayFromZero((currentAmount - previousAmount) * TEN_THOUSAND, baseline), 2);
 }
 
 export function compareDecimal(a: string, b: string): -1 | 0 | 1 {

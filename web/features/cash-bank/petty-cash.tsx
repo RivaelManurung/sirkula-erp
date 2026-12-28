@@ -1,5 +1,6 @@
 "use client";
 
+import { taxChoiceLabel } from "@/lib/display-labels";
 import { showDate, today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
@@ -149,7 +150,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
       setAccounts((r.data ?? []).filter((a) => !a.isGroup).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` })));
     }).catch(() => undefined);
     api<{ data: { id: string; code: string; name: string }[] }>("/tax-codes").then((r) => {
-      setTaxes((r.data ?? []).map((t) => ({ value: t.id, label: `${t.code} - ${t.name}` })));
+      setTaxes((r.data ?? []).map((t) => ({ value: t.id, label: taxChoiceLabel(t.code, t.name) })));
     }).catch(() => undefined);
   }, []);
 

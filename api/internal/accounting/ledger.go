@@ -103,31 +103,33 @@ type OpenItemInput struct {
 
 // OpenItemEntry represents a stored row in open_item_entry.
 type OpenItemEntry struct {
-	ID             string    `json:"id"`
-	Kind           string    `json:"kind"`
-	PartyID        string    `json:"partyId"`
-	PartyCode      string    `json:"partyCode,omitempty"`
-	PartyName      string    `json:"partyName,omitempty"`
-	AccountID      string    `json:"accountId"`
-	AccountCode    string    `json:"accountCode,omitempty"`
-	AccountName    string    `json:"accountName,omitempty"`
-	BranchID       string    `json:"branchId"`
-	BranchCode     string    `json:"branchCode,omitempty"`
-	SourceType     string    `json:"sourceType"`
-	SourceID       string    `json:"sourceId"`
-	TargetType     string    `json:"targetType"`
-	TargetID       string    `json:"targetId"`
-	ScheduleID     *string   `json:"scheduleId"`
-	Currency       string    `json:"currency"`
-	ExchangeRate   string    `json:"exchangeRate"`
-	AmountCurrency string    `json:"amountCurrency"`
-	Amount         string    `json:"amount"`
-	PostingDate    string    `json:"postingDate"`
-	DueDate        *string   `json:"dueDate"`
-	JournalEntryID string    `json:"journalEntryId"`
-	ReversesID     *string   `json:"reversesId"`
-	CreatedBy      string    `json:"createdBy"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ID              string    `json:"id"`
+	Kind            string    `json:"kind"`
+	PartyID         string    `json:"partyId"`
+	PartyCode       string    `json:"partyCode,omitempty"`
+	PartyName       string    `json:"partyName,omitempty"`
+	AccountID       string    `json:"accountId"`
+	AccountCode     string    `json:"accountCode,omitempty"`
+	AccountName     string    `json:"accountName,omitempty"`
+	BranchID        string    `json:"branchId"`
+	BranchCode      string    `json:"branchCode,omitempty"`
+	SourceType      string    `json:"sourceType"`
+	SourceID        string    `json:"sourceId"`
+	SourceDocNumber string    `json:"sourceDocNumber"`
+	TargetType      string    `json:"targetType"`
+	TargetID        string    `json:"targetId"`
+	TargetDocNumber string    `json:"targetDocNumber"`
+	ScheduleID      *string   `json:"scheduleId"`
+	Currency        string    `json:"currency"`
+	ExchangeRate    string    `json:"exchangeRate"`
+	AmountCurrency  string    `json:"amountCurrency"`
+	Amount          string    `json:"amount"`
+	PostingDate     string    `json:"postingDate"`
+	DueDate         *string   `json:"dueDate"`
+	JournalEntryID  string    `json:"journalEntryId"`
+	ReversesID      *string   `json:"reversesId"`
+	CreatedBy       string    `json:"createdBy"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
 // OpenItemFilter filters open_item_entry queries.
@@ -610,7 +612,10 @@ func (s *Service) ListOpenItems(ctx context.Context, actor *auth.Actor, filter O
 	args = append(args, limit, offset)
 	query := fmt.Sprintf(`
 		SELECT oi.id, oi.kind, oi.party_id, p.code, p.name, oi.account_id, a.code, a.name,
-		       oi.branch_id, b.code, oi.source_type, oi.source_id, oi.target_type, oi.target_id,
+		       oi.branch_id, b.code, oi.source_type, oi.source_id,
+		       COALESCE(ssi.doc_number, svb.number, scr.doc_number, scrr.doc_number, spay.number, scn.doc_number, sdn.number, soff.doc_number, sfo.number, sms.number, sbdw.number, ''),
+		       oi.target_type, oi.target_id,
+		       COALESCE(tsi.doc_number, tvb.number, tcr.doc_number, tpay.number, tcn.doc_number, tdn.number, tfo.number, tms.number, tbdw.number, ''),
 		       oi.schedule_id, oi.currency, oi.exchange_rate::text, oi.amount_currency::text, oi.amount::text,
 		       oi.posting_date::text, oi.due_date::text, oi.journal_entry_id, oi.reverses_id,
 		       oi.created_by, oi.created_at
@@ -618,6 +623,27 @@ func (s *Service) ListOpenItems(ctx context.Context, actor *auth.Actor, filter O
 		JOIN party p ON p.id = oi.party_id
 		JOIN account a ON a.id = oi.account_id
 		JOIN branch b ON b.id = oi.branch_id
+		LEFT JOIN sales_invoice ssi ON oi.source_type IN ('sales_invoice','sales_invoice_cancel') AND ssi.id = oi.source_id
+		LEFT JOIN vendor_bill svb ON oi.source_type IN ('vendor_bill','vendor_bill_cancel') AND svb.id = oi.source_id
+		LEFT JOIN customer_receipt scr ON oi.source_type IN ('customer_receipt','customer_receipt_cancel') AND scr.id = oi.source_id
+		LEFT JOIN customer_receipt_allocation scra ON oi.source_type = 'customer_receipt_release' AND scra.id = oi.source_id
+		LEFT JOIN customer_receipt scrr ON scrr.id = scra.receipt_id
+		LEFT JOIN payment spay ON oi.source_type IN ('payment','payment_cancel') AND spay.id = oi.source_id
+		LEFT JOIN credit_note scn ON oi.source_type IN ('credit_note','credit_note_cancel','credit_note_alloc','credit_note_refund') AND scn.id = oi.source_id
+		LEFT JOIN debit_note sdn ON oi.source_type IN ('debit_note','debit_note_cancel','debit_note_alloc','debit_note_refund') AND sdn.id = oi.source_id
+		LEFT JOIN ar_ap_offset soff ON oi.source_type IN ('ar_ap_offset','ar_ap_offset_cancel') AND soff.id = oi.source_id
+		LEFT JOIN finance_opening sfo ON oi.source_type = 'finance_opening' AND sfo.id = oi.source_id
+		LEFT JOIN marketplace_settlement sms ON oi.source_type IN ('marketplace_settlement','marketplace_settlement_cancel') AND sms.id = oi.source_id
+		LEFT JOIN bad_debt_writeoff sbdw ON oi.source_type IN ('bad_debt_writeoff','bad_debt_writeoff_cancel') AND sbdw.id = oi.source_id
+		LEFT JOIN sales_invoice tsi ON oi.target_type = 'sales_invoice' AND tsi.id = oi.target_id
+		LEFT JOIN vendor_bill tvb ON oi.target_type = 'vendor_bill' AND tvb.id = oi.target_id
+		LEFT JOIN customer_receipt tcr ON oi.target_type = 'customer_receipt' AND tcr.id = oi.target_id
+		LEFT JOIN payment tpay ON oi.target_type = 'payment' AND tpay.id = oi.target_id
+		LEFT JOIN credit_note tcn ON oi.target_type = 'credit_note' AND tcn.id = oi.target_id
+		LEFT JOIN debit_note tdn ON oi.target_type = 'debit_note' AND tdn.id = oi.target_id
+		LEFT JOIN finance_opening tfo ON oi.target_type = 'finance_opening' AND tfo.id = oi.target_id
+		LEFT JOIN marketplace_settlement tms ON oi.target_type = 'marketplace_settlement' AND tms.id = oi.target_id
+		LEFT JOIN bad_debt_writeoff tbdw ON oi.target_type = 'bad_debt_writeoff' AND tbdw.id = oi.target_id
 		%s
 		ORDER BY oi.posting_date DESC, oi.created_at DESC
 		LIMIT $%d OFFSET $%d
@@ -634,7 +660,7 @@ func (s *Service) ListOpenItems(ctx context.Context, actor *auth.Actor, filter O
 		var e OpenItemEntry
 		if err := rows.Scan(
 			&e.ID, &e.Kind, &e.PartyID, &e.PartyCode, &e.PartyName, &e.AccountID, &e.AccountCode, &e.AccountName,
-			&e.BranchID, &e.BranchCode, &e.SourceType, &e.SourceID, &e.TargetType, &e.TargetID,
+			&e.BranchID, &e.BranchCode, &e.SourceType, &e.SourceID, &e.SourceDocNumber, &e.TargetType, &e.TargetID, &e.TargetDocNumber,
 			&e.ScheduleID, &e.Currency, &e.ExchangeRate, &e.AmountCurrency, &e.Amount,
 			&e.PostingDate, &e.DueDate, &e.JournalEntryID, &e.ReversesID,
 			&e.CreatedBy, &e.CreatedAt,

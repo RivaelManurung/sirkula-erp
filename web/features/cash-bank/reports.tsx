@@ -3,6 +3,7 @@
 import { currentMonthStart, today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CircleAlert, Download, Printer, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -40,9 +41,10 @@ function useBranches() {
 export function BalanceSheetScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const branches = useBranches();
-  const [asOf, setAsOf] = useState(() => today());
+  const params = useSearchParams();
+  const [asOf, setAsOf] = useState(() => params.get("asOf") || today());
   const [compareAsOf, setCompareAsOf] = useState("");
-  const [branchId, setBranchId] = useState("");
+  const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [problem, setProblem] = useState("");
 
@@ -68,7 +70,7 @@ export function BalanceSheetScreen({ path }: { path: string }) {
         <a className="button" href={`/api/reports/balance-sheet/print?${qs}`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
       </span>
     </PageHeader>
-    <div className="form-fields" style={{ maxWidth: 720, marginBottom: 16 }}>
+    <div className="report-filters">
       <label className="form-field"><span>Per tanggal</span><DateInput value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
       <label className="form-field"><span>Pembanding (opsional)</span><DateInput value={compareAsOf} onChange={(e) => setCompareAsOf(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>
@@ -100,11 +102,12 @@ export function BalanceSheetScreen({ path }: { path: string }) {
 export function IncomeStatementScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const branches = useBranches();
-  const [from, setFrom] = useState(() => currentMonthStart());
-  const [to, setTo] = useState(() => today());
+  const params = useSearchParams();
+  const [from, setFrom] = useState(() => params.get("from") || currentMonthStart());
+  const [to, setTo] = useState(() => params.get("to") || today());
   const [compareFrom, setCompareFrom] = useState("");
   const [compareTo, setCompareTo] = useState("");
-  const [branchId, setBranchId] = useState("");
+  const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [problem, setProblem] = useState("");
 
@@ -131,7 +134,7 @@ export function IncomeStatementScreen({ path }: { path: string }) {
         <a className="button" href={`/api/reports/income-statement/print?${qs}`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>
       </span>
     </PageHeader>
-    <div className="form-fields" style={{ maxWidth: 960, marginBottom: 16 }}>
+    <div className="report-filters">
       <label className="form-field"><span>Dari tanggal</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
       <label className="form-field"><span>Sampai tanggal</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
       <label className="form-field"><span>Pembanding mulai</span><DateInput value={compareFrom} onChange={(e) => setCompareFrom(e.target.value)} /></label>
@@ -160,9 +163,10 @@ export function IncomeStatementScreen({ path }: { path: string }) {
 export function CashFlowScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const branches = useBranches();
-  const [from, setFrom] = useState(() => currentMonthStart());
-  const [to, setTo] = useState(() => today());
-  const [branchId, setBranchId] = useState("");
+  const params = useSearchParams();
+  const [from, setFrom] = useState(() => params.get("from") || currentMonthStart());
+  const [to, setTo] = useState(() => params.get("to") || today());
+  const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [problem, setProblem] = useState("");
 
@@ -190,7 +194,7 @@ export function CashFlowScreen({ path }: { path: string }) {
     <p className="muted" style={{ marginBottom: 12 }}>
       <Status tone="warn">Belum diverifikasi akuntan (Lampiran A V-02)</Status> — metode penyusunan arus kas menunggu persetujuan akuntan.
     </p>
-    <div className="form-fields" style={{ maxWidth: 720, marginBottom: 16 }}>
+    <div className="report-filters">
       <label className="form-field"><span>Dari tanggal</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
       <label className="form-field"><span>Sampai tanggal</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>

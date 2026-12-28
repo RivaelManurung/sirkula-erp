@@ -4,7 +4,7 @@
 // Everything goes through the public HTTP API, so permissions, numbering,
 // stock ledger, and journals behave exactly as they do for real users.
 // It is safe to run repeatedly: master data is matched by code/key and
-// documents by a "[seed:...]" marker in their notes/description.
+// documents by idempotency markers stored in /api/system/seed-markers.
 //
 //	SEED_ADMIN_EMAIL=... SEED_ADMIN_PASSWORD=... SEED_DEMO_PASSWORD=... go run ./cmd/seed-demo
 //
@@ -47,6 +47,7 @@ func main() {
 
 	stats := newStats()
 	admin := newClient(strings.TrimRight(*base, "/"), *origin, stats)
+	stats.admin = admin
 	defer func() {
 		if r := recover(); r != nil {
 			log.Fatalf("seed stopped: %v", r)

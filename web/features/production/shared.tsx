@@ -18,7 +18,7 @@ import { field, statusColumn } from "@/lib/screen-fields";
 
 export const mfg = "/mfg";
 export const statusLabels = {
-  draft: "Draft", active: "Aktif", inactive: "Nonaktif", released: "Dirilis", in_progress: "Berjalan",
+  draft: "Draf", active: "Aktif", inactive: "Nonaktif", released: "Dirilis", in_progress: "Berjalan",
   partial: "Sebagian", completed: "Selesai", closed: "Ditutup", cancelled: "Dibatalkan", posted: "Diposting",
   open: "Terbuka", passed: "Lulus", failed: "Gagal", returned: "Diretur", sent: "Dikirim",
   received: "Diterima", converted: "Dikonversi", dismissed: "Diabaikan",

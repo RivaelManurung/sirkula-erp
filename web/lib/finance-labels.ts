@@ -24,10 +24,10 @@ export const expenseKindLabels: Record<string, string> = {
 };
 
 export const paymentBatchStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   pending_approval: { label: "Menunggu persetujuan", tone: "warn" },
   approved: { label: "Disetujui", tone: "good" },
-  generated: { label: "Draft pembayaran dibuat", tone: "good" },
+  generated: { label: "Draf pembayaran dibuat", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
 

@@ -422,7 +422,7 @@ export function StockCountsScreen() {
     create: canCreate ? async () => {
       const { items, warehouses } = await countLookups();
       return {
-        title: "Buat draft stok opname",
+        title: "Buat draf stok opname",
         path: "/stock-counts",
         fields: [
           ...countDocFields(),

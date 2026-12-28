@@ -1,5 +1,6 @@
 "use client";
 
+import { showDate } from "@/lib/business-date";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { formatDecimal, groupTyping } from "@/lib/decimal";
@@ -64,7 +65,7 @@ export function customText(def: CustomDef, value: unknown, linkLabel?: string): 
   if (def.type === "number") return formatDecimal(String(value));
   if (def.type === "link") return linkLabel ?? "Tidak tersedia";
   if (def.type === "date") {
-    return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+    return showDate(String(value));
   }
   return Array.isArray(value) ? value.join(", ") || "—" : String(value);
 }

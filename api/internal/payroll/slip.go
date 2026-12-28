@@ -58,6 +58,10 @@ func scanSummary(rows pgx.Rows, v *SlipSummary) error {
 func (s *Service) MySlips(ctx context.Context, actor *auth.Actor) ([]SlipSummary, error) {
 	employee, err := s.ownEmployee(ctx, actor)
 	if err != nil {
+		var appErr *shared.AppError
+		if errors.As(err, &appErr) && appErr.Code == shared.CodeNotFound {
+			return []SlipSummary{}, nil
+		}
 		return nil, err
 	}
 	return collect(ctx, s.pool, scanSummary, `SELECT `+summaryCols+` FROM payroll_line l JOIN payroll_run r ON r.id=l.run_id

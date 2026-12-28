@@ -15,6 +15,7 @@ export type Screen = {
   icon: LucideIcon;
   permissions?: string[];
   restrictSalesRole?: boolean;
+  hidden?: boolean;
 };
 
 export function canAccessScreen(user: SessionUser, screen: Screen) {
@@ -29,6 +30,8 @@ export const home: Screen = {
 export const documents: Screen = {
   path: "/documents", title: "Dokumen", description: "Kelola draft dan pantau status dokumen.",
   feature: "ADM-07", icon: FileStack, permissions: ["documents:view"],
+  // Dokumen uji dari fondasi alur dokumen: rutenya tetap ada untuk tautan lama, tetapi tidak tampil di menu.
+  hidden: true,
 };
 
 export const assignmentsScreen: Screen = {
@@ -178,6 +181,7 @@ export const taxScreens: Screen[] = [
 ];
 
 export const settings: Screen[] = [
+  { path: "/settings/appearance", title: "Tampilan", description: "Atur tampilan perusahaan, tabel, dan Beranda.", feature: "ADM-05, 24; RPT-01", icon: SlidersHorizontal },
   { path: "/settings/company", title: "Perusahaan", description: "Kelola identitas dan informasi perpajakan perusahaan.", feature: "ADM-05", icon: Building2 },
   { path: "/settings/branches", title: "Cabang", description: "Kelola cabang perusahaan.", feature: "MD-01", icon: GitBranch, permissions: ["branches:view"] },
   { path: "/settings/users", title: "Pengguna & Peran", description: "Kelola akun, peran, dan cakupan cabang.", feature: "ADM-01–03, 20", icon: Users, permissions: ["admin_settings:view"] },
@@ -252,3 +256,11 @@ export const modules = [
 ];
 
 export const screens = modules.flatMap((module) => module.screens);
+
+export const reportTitles = ["Kartu Stok", "Laporan Stok & Nilai", "Open Item", "Buku Besar", "Neraca Saldo", "Neraca", "Laba Rugi", "Arus Kas", "Umur Utang", "Laporan Pembelian", "Umur Piutang", "Rekening Pelanggan", "Laporan Penjualan", "Dikirim Belum Difaktur", "Telusur & Recall Batch", "PPh Final UMKM", "PPh 22 Marketplace", "Rekap PPN Masa", "Proyeksi Kas", "Analisis Pivot", "Arsip Dokumen", "Biaya Produksi & WIP", "Telusur Batch Produksi"];
+
+export function relatedReports(user: SessionUser, path: string) {
+  const module = modules.find((entry) => entry.screens.some((screen) => screen.path === path));
+  return module?.screens.filter((screen) => screen.path !== path && !screen.hidden
+    && reportTitles.includes(screen.title) && canAccessScreen(user, screen)) ?? [];
+}

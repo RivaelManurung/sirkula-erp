@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { canAccessScreen, screens } from "@/lib/navigation";
 import { AuditScreen, BranchesScreen, CompanyScreen, NumberingScreen, UsersScreen } from "@/features/admin";
+import { AppearanceScreen } from "@/features/admin/appearance";
 import { AppSettingsScreen, EffectiveAccessScreen, ImportsScreen, UserDefaultsScreen } from "@/features/admin/access-import";
 import { DocumentsScreen } from "@/features/documents";
 import { PeriodsScreen, SystemScreen } from "@/features/system";
@@ -244,6 +245,7 @@ const content = {
   "/settings/numbering": NumberingScreen,
   "/settings/import": ImportsScreen,
   "/settings/application": AppSettingsScreen,
+  "/settings/appearance": AppearanceScreen,
   "/settings/audit": AuditScreen,
   "/settings/system": SystemScreen,
   "/accounting/fixed-assets": () => <FixedAssetsScreen path="/accounting/fixed-assets" />,

@@ -10,6 +10,8 @@ const moved: [string, string][] = [
   ["/pengaturan/default-saya", "/settings/my-defaults"],
   ["/persediaan/laporan-stok", "/inventory/stock-reports"],
   ["/keuangan/pemetaan-akun", "/finance/account-mappings"],
+  ["/purchasing/transaksi-kas", "/finance/cash-transactions"],
+  ["/purchasing/cash-transfers", "/finance/cash-transfers"],
   ["/keuangan/transaksi-kas", "/finance/cash-transactions"],
   ["/pengaturan/hak-efektif", "/settings/effective-permissions"],
   ["/persediaan/penyesuaian", "/inventory/adjustments"],

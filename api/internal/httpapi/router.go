@@ -188,6 +188,7 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	s.registerIntegrationRoutes(prot)
 	s.registerWorkflowRoutes(prot)
 	s.registerRound3Routes(prot)
+	s.registerRound7Routes(prot)
 	s.registerCRMRoutes(prot)
 	s.registerHRRoutes(prot)
 	s.registerPayrollRoutes(prot)

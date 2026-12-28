@@ -1,5 +1,6 @@
 "use client";
 
+import { showDate } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { Plus, ShieldAlert, Webhook as WebhookIcon } from "lucide-react";
 import { api, has } from "@/lib/api";
@@ -20,7 +21,7 @@ const statuses = {
   pending: { label: "Menunggu", tone: "warn" }, delivered: { label: "Terkirim", tone: "good" },
   failed: { label: "Gagal", tone: "bad" }, skipped: { label: "Dilewati", tone: undefined },
 } as const;
-const when = (value: string | null) => value ? new Date(value).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "medium" }) : "—";
+const when = (value: string | null) => showDate(value ?? "", true);
 
 export function WebhooksScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);

@@ -1,5 +1,7 @@
 "use client";
 
+import { DecimalInput } from "./decimal-input";
+import { RevisePOLinesDialog } from "./revise-po-lines-dialog";
 import { showDate, today } from "@/lib/business-date";
 import { DetailLayout, DetailSection, useDetailNeighbors } from "@/components/detail-layout";
 import { LineSummary, useLineActions } from "@/components/line-actions";
@@ -16,8 +18,8 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
-import { addDecimal, compareDecimal, formatDecimal, groupTyping, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts } from "@/lib/decimal";
-import { billRow, billRows, buildRevisePOLinesPayload, chainTypeToHref, docSlugToChainType, effectiveTaxRate, formatTerbilangIdr, isPOLineLockedForPrice, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString, paymentSchedulePayload, type ScheduleLine } from "@/lib/purchasing";
+import { addDecimal, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts } from "@/lib/decimal";
+import { billRow, billRows, chainTypeToHref, docSlugToChainType, effectiveTaxRate, formatTerbilangIdr, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString, paymentSchedulePayload, type ScheduleLine } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
 import "@/components/document-page.css";
@@ -33,36 +35,6 @@ function emptyHeader(cfg: DocConfig, o: Opts): Dict {
   const out: Dict = {};
   for (const f of cfg.header(o)) out[f.name] = typeof f.value === "string" ? f.value : "";
   return out;
-}
-
-function DecimalInput({ value, onChange, qty = false, label }: { value: string; onChange: (v: string) => void; qty?: boolean; label?: string }) {
-  const parse = (t: string) => (qty ? parseIdrQty(t, 6) : parseIdrAmount(t));
-  const [text, setText] = useState(() => (value ? formatDecimal(value) : ""));
-  const [bad, setBad] = useState(false);
-  useEffect(() => {
-    setText((t) => {
-      if (t === "") return value ? formatDecimal(value) : "";
-      const parsed = parse(t);
-      if (parsed !== null && parsed === value) return t;
-      if (parsed === null && t === value) return t;
-      return value ? formatDecimal(value) : "";
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  return <input aria-label={label} inputMode="decimal" aria-invalid={bad || undefined} value={text}
-    onChange={(e) => {
-      groupTyping(e.target, e.nativeEvent);
-      const t = e.target.value;
-      setText(t);
-      if (t.trim() === "") { setBad(false); onChange(""); return; }
-      const parsed = parse(t);
-      if (parsed === null) { setBad(true); onChange(t); } else { setBad(false); onChange(parsed); }
-    }}
-    onBlur={() => {
-      const parsed = parse(text);
-      if (parsed !== null) { onChange(parsed); setText(formatDecimal(parsed)); }
-      else if (text.trim() !== "") setBad(true);
-    }} />;
 }
 
 export function PurchaseDocPage({ slug, id }: { slug: string; id?: string }) {
@@ -423,7 +395,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         setDoc(data); setEditing(false); custom.reload(); setNotice("Dokumen tersimpan.");
       } else {
         const { data } = await api<{ data: Row }>(`${cfg.apiBase}`, { method: "POST", body: JSON.stringify(body) });
-        router.replace(`/purchasing/${cfg.route}/${encodeURIComponent(String(data.id))}`);
+        router.replace(`${cfg.listPath}/${encodeURIComponent(String(data.id))}`);
       }
     } catch (e) {
       setProblem(e instanceof Error ? e.message : "Gagal menyimpan dokumen.");
@@ -441,7 +413,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     });
     setAction(undefined);
     if (action.key === "copy" && data?.id) {
-      router.replace(`/purchasing/${cfg.route}/${encodeURIComponent(String(data.id))}`);
+      router.replace(`${cfg.listPath}/${encodeURIComponent(String(data.id))}`);
       return;
     }
     if (action.key === "create-transfer") {
@@ -646,14 +618,14 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     }
     if (c.kind === "uom") return opts!.uoms.find((u) => u.value === String(raw))?.label ?? "—";
     if (c.kind === "date") return showDate(String(raw ?? ""));
-    if (c.kind === "qty" || c.kind === "price") return raw === null || raw === undefined || raw === "" ? "—" : formatDecimal(String(raw));
+    if (c.kind === "qty" || c.kind === "price") return raw === null || raw === undefined || raw === "" ? "—" : (c.kind === "price" ? formatUnitPrice : formatDecimal)(String(raw));
     return raw === null || raw === undefined || raw === "" ? "—" : String(raw);
   }
 
   return <>
     <DetailLayout list={{ label: cfg.title, href: cfg.listPath }}
-      title={creating ? `${cfg.title} baru` : String(doc?.number ?? doc?.vendorBillNo ?? "Belum bernomor")}
-      status={editing || creating ? <span className="badge warn">Belum disimpan</span> : status && <Status tone={status === "posted" ? "good" : status === "cancelled" ? "bad" : undefined}>{statusLabel[status] ?? status}</Status>}
+      title={creating ? `${cfg.title} baru` : String(doc?.number || doc?.vendorBillNo || "Belum bernomor")}
+      status={editing || creating ? <span className="badge warn">Belum disimpan</span> : status && <Status tone={status === "posted" ? "good" : status === "cancelled" ? "bad" : status === "pending_approval" || status === "approved" ? "warn" : undefined}>{statusLabel[status] ?? status}</Status>}
       identity={doc && id && entity ? { entity, id, branchId: String(doc.branchId ?? doc.requesterBranchId ?? ""), updatedAt: String(doc.updatedAt ?? ""), createdAt: String(doc.createdAt ?? "") } : undefined}
       editing={editing || creating} reload={id ? () => reloadDoc() : undefined} createHref={canCreate ? `${cfg.listPath}/new` : undefined} {...neighbors}
       reports={!editing && reportQuery && has(user, "financial_reports:view") ? <Link href={`/purchasing/reports?${reportQuery}`}>Laporan pembelian</Link> : undefined}
@@ -1014,7 +986,7 @@ function newCharge(cfg: DocConfig): Dict {
 
 // Dokumen tertaut yang tidak ada di daftar pilihan (mis. sudah ditutup): pakai nama dari respons.
 function linkedName(field: string, doc: Row) {
-  const key = ({ poId: "poNumber", receiptId: "receiptNumber", billId: "billNumber", vendorId: "vendorName", warehouseId: "warehouseName", fromWarehouseId: "fromWarehouseName", toWarehouseId: "toWarehouseName" } as Record<string, string>)[field];
+  const key = ({ poId: "poNumber", receiptId: "receiptNumber", bankAccountId: "bankAccountName", fromBankAccountId: "fromBankAccountName", toBankAccountId: "toBankAccountName", feeAccountId: "feeAccountName", offsetAccountId: "offsetAccountName", partyId: "partyName", billId: "billNumber", vendorId: "vendorName", warehouseId: "warehouseName", fromWarehouseId: "fromWarehouseName", toWarehouseId: "toWarehouseName" } as Record<string, string>)[field];
   return String((key && doc[key]) || "—");
 }
 
@@ -1070,113 +1042,4 @@ function PaymentAllocations({ doc, opts, onDone }: { doc: Row; opts: Opts; onDon
         onDone("Alokasi dilepas.");
       }} />}
   </div>;
-}
-
-function RevisePOLinesDialog({ doc, lines, warehouses, onClose, onSaved }: {
-  doc: Row;
-  lines: Row[];
-  warehouses: { value: string; label: string }[];
-  onClose: () => void;
-  onSaved: (updated: Row) => void;
-}) {
-  const first = lines[0];
-  const [lineId, setLineId] = useState(String(first?.id ?? ""));
-  const [qty, setQty] = useState(String(first?.qty ?? ""));
-  const [unitPrice, setUnitPrice] = useState(String(first?.unitPrice ?? ""));
-  const [warehouseId, setWarehouseId] = useState(String(first?.warehouseId ?? ""));
-  const [neededDate, setNeededDate] = useState(String(first?.neededDate ?? ""));
-  const [description, setDescription] = useState(String(first?.description ?? ""));
-  const [notes, setNotes] = useState(String(first?.notes ?? ""));
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const selected = lines.find((l) => String(l.id) === lineId);
-  const priceLocked = selected ? isPOLineLockedForPrice(selected) : false;
-
-  function selectLine(nextId: string) {
-    setLineId(nextId);
-    const target = lines.find((l) => String(l.id) === nextId);
-    setQty(String(target?.qty ?? ""));
-    setUnitPrice(String(target?.unitPrice ?? ""));
-    setWarehouseId(String(target?.warehouseId ?? ""));
-    setNeededDate(String(target?.neededDate ?? ""));
-    setDescription(String(target?.description ?? ""));
-    setNotes(String(target?.notes ?? ""));
-    setError("");
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!lineId || !qty.trim()) { setError("Pilih baris PO dan isi qty baru."); return; }
-    if (!priceLocked && !unitPrice.trim()) { setError("Harga satuan baru wajib diisi."); return; }
-    if (!reason.trim()) { setError("Alasan revisi wajib diisi."); return; }
-    setBusy(true); setError("");
-    try {
-      const revised = buildRevisePOLinesPayload(lines, lineId, {
-        qty: qty.trim(),
-        unitPrice: unitPrice.trim(),
-        warehouseId,
-        neededDate,
-        description,
-        notes,
-      });
-      const { data } = await api<{ data: Row }>(`/purchase-orders/${encodeURIComponent(String(doc.id))}/revise-lines`, {
-        method: "POST",
-        body: JSON.stringify({ version: Number(doc.version ?? 1), reason: reason.trim(), lines: revised }),
-      });
-      onSaved(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menyimpan revisi baris PO.");
-      setBusy(false);
-    }
-  }
-
-  return <dialog className="dialog" aria-label="Revisi baris PO" ref={(node) => { if (node && !node.open) node.showModal(); }} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
-    <form onSubmit={(e) => void submit(e)}>
-      <header className="form-header">
-        <h2>Revisi baris PO</h2>
-      </header>
-      <div className="form-fields">
-        <p className="muted wide">Qty tidak boleh di bawah yang sudah diterima atau ditagih. Jika melewati ambang, persetujuan diulang.</p>
-        {error && <div className="form-message wide" role="alert">{error}</div>}
-        <label className="form-field wide"><span>Baris PO *</span>
-          <Select value={lineId} onChange={(e) => selectLine(e.target.value)}>
-            {lines.map((l, i) => <option key={String(l.id)} value={String(l.id)}>{i + 1}. {String(l.itemName ?? "Barang")} ({formatDecimal(String(l.qty ?? "0"))})</option>)}
-          </Select>
-        </label>
-        <label className="form-field"><span>Qty baru *</span>
-          <DecimalInput value={qty} qty label="Qty baru" onChange={setQty} />
-        </label>
-        <div className="form-field"><span>Harga satuan baru{priceLocked ? "" : " *"}</span>
-          {priceLocked ? <>
-            <input value={formatDecimal(unitPrice)} disabled aria-label="Harga satuan baru" />
-            <span className="form-note">Harga terkunci karena baris sudah diterima atau ditagih.</span>
-          </> : <DecimalInput value={unitPrice} label="Harga satuan baru" onChange={setUnitPrice} />}
-        </div>
-        <label className="form-field"><span>Gudang baris</span>
-          <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
-            <option value="">Ikuti gudang dokumen</option>
-            {warehouses.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}
-          </Select>
-        </label>
-        <label className="form-field"><span>Tanggal dibutuhkan</span>
-          <DateInput aria-label="Tanggal dibutuhkan" value={neededDate} onChange={(e) => setNeededDate(e.target.value)} />
-        </label>
-        <label className="form-field wide"><span>Deskripsi</span>
-          <input aria-label="Deskripsi" value={description} onChange={(e) => setDescription(e.target.value)} />
-        </label>
-        <label className="form-field wide"><span>Catatan baris</span>
-          <input aria-label="Catatan baris" value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </label>
-        <label className="form-field wide"><span>Alasan *</span>
-          <textarea aria-label="Alasan" required rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </label>
-      </div>
-      <footer className="form-footer">
-        <button type="button" className="button outline" disabled={busy} onClick={onClose}>Batal</button>
-        <button type="submit" className="button primary" disabled={busy}>{busy ? "Memproses…" : "Simpan revisi"}</button>
-      </footer>
-    </form>
-  </dialog>;
 }

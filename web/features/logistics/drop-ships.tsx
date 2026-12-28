@@ -97,11 +97,11 @@ export function DropShipsScreen({ path }: { path: string }) {
         { key: "customerName", label: "Pelanggan", render: (r) => r.customerName },
         { key: "trackingNumber", label: "Resi", render: (r) => r.trackingNumber || "—" },
         { key: "status", label: "Status", render: (r) => <Status tone={dropShipStatusLabels[r.status]?.tone}>{dropShipStatusLabels[r.status]?.label ?? r.status}</Status> },
-        { key: "actions", label: "Aksi", render: (r) => <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        { key: "actions", label: "Aksi", render: (r) => ((canProcess || canCancel) && (r.status === "draft" || r.status === "dispatched")) ? <div className="inline-actions">
           {canProcess && r.status === "draft" && <button type="button" className="button" onClick={() => setAction({ row: r, kind: "dispatch" })}>Kirim</button>}
           {canProcess && r.status === "dispatched" && <button type="button" className="button primary" onClick={() => setAction({ row: r, kind: "deliver" })}>Diterima</button>}
           {canCancel && (r.status === "draft" || r.status === "dispatched") && <button type="button" className="button" onClick={() => setAction({ row: r, kind: "cancel" })}>Batalkan</button>}
-        </div> },
+        </div> : null },
       ]} />}
 
     {showCreate && <DocumentForm

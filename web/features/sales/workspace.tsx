@@ -10,12 +10,12 @@ import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
-import { compareDecimal, formatDecimal, hasFractionalQuantity, calculateLineAmounts, mulDecimal, subDecimal } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, calculateLineAmounts, mulDecimal, subDecimal } from "@/lib/decimal";
 import { isSalesRole, api, ApiError, has } from "@/lib/api";
 import {
   isZeroDecimal,
@@ -578,13 +578,15 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           return { ...row, [c.key]: v, ...(c.key === "unitPrice" ? { manualPrice: "true" } : {}), ...(c.key === "discountPercent" && v !== (row.discountPercent ?? "") ? { discountAmount: "" } : {}) };
         }));
         };
+      if (!editing && c.kind === "item") return <td key={c.key}>{String(docLines[idx]?.itemName ?? opts.itemById[val]?.name ?? "—")}</td>;
+      if (!editing && c.kind === "uom") return <td key={c.key}>{opts.uoms.find((option) => option.value === val)?.label ?? "—"}</td>;
+      if (!editing && c.kind === "select") return <td key={c.key}>{c.options?.(opts, header, ctx).find((option) => option.value === val)?.label ?? "—"}</td>;
       if (c.kind === "item") {
         return (
           <td key={c.key}>
             <Select
               aria-label={c.label}
               value={val}
-              disabled={!editing}
               onChange={(e) => {
                 const itemId = e.target.value;
                 const item = opts.itemById[itemId];
@@ -606,38 +608,34 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         );
       }
       if (c.kind === "uom") {
-        return (
-          <td key={c.key}>
-            <Select aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)}>
-              <option value="">Satuan</option>
-              {opts.uoms.map((u) => (
-                <option key={u.value} value={u.value}>
-                  {u.label}
-                </option>
-              ))}
-            </Select>
-          </td>
-        );
+        return <td key={c.key}>
+          <Select aria-label={c.label} value={val} onChange={(e) => update(e.target.value)}>
+            <option value="">Satuan</option>
+            {opts.uoms.map((u) => (
+              <option key={u.value} value={u.value}>
+                {u.label}
+              </option>
+            ))}
+          </Select>
+        </td>;
       }
       if (c.kind === "select") {
         const optList = c.options ? c.options(opts, header, ctx) : [];
-        return (
-          <td key={c.key}>
-            <Select aria-label={c.label} value={val} disabled={!editing} onChange={(e) => update(e.target.value)}>
-              <option value="">Pilih</option>
-              {optList.map((op) => (
-                <option key={op.value} value={op.value}>
-                  {op.label}
-                </option>
-              ))}
-            </Select>
-          </td>
-        );
+        return <td key={c.key}>
+          <Select aria-label={c.label} value={val} onChange={(e) => update(e.target.value)}>
+            <option value="">Pilih</option>
+            {optList.map((op) => (
+              <option key={op.value} value={op.value}>
+                {op.label}
+              </option>
+            ))}
+          </Select>
+        </td>;
       }
       if (c.kind === "qty" || c.kind === "price") {
         return (
           <td key={c.key} className="numeric">
-            {!editing ? formatDecimal(val) || "—" : <DecimalInput
+            {!editing ? (c.kind === "price" ? formatUnitPrice : formatDecimal)(val) || "—" : <DecimalInput
               value={val}
               qty={c.kind === "qty"}
               label={c.label}
@@ -686,13 +684,13 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             onClick={() => void transition(action.path, action.body ? action.body(doc!, {}, version) : { version }, action.idempotent)}>Duplikat</button>),
           ...[
             !creating && !editing && status === "draft" && canCreate && !linkedCreditNote && (
-            <button type="button" className="button" onClick={() => {
+            <button key="edit" type="button" className="button" onClick={() => {
               appliedOrder.current = header.salesOrderId ?? "";
               setEditing(true);
             }}>Ubah</button>
           ),
             !creating && !editing && status === "draft" && canCreate && (
-            <button
+            <button key="submit"
               type="button"
               className="button"
               disabled={saving}
@@ -702,12 +700,12 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             </button>
           ),
             !creating && !editing && (status === "posted" || (cfg.slug === "sales-orders" && ["draft", "pending_approval", "approved"].includes(status))) && canCancel && (
-            <button type="button" className="button" disabled={saving} onClick={() => setReasonAction("cancel")}>
+            <button key="cancel" type="button" className="button" disabled={saving} onClick={() => setReasonAction("cancel")}>
               Batalkan
             </button>
           ),
             !creating && !editing && id && cfg.slug === "sales-returns" && status === "posted" && has(user, ["sales:create", "invoices_payments:create"]) && (
-            <button type="button" className="button" disabled={saving} onClick={async () => {
+            <button key="create-credit-note" type="button" className="button" disabled={saving} onClick={async () => {
               setSaving(true);
               setProblem("");
               try {
@@ -721,19 +719,19 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             }}>Buat nota kredit</button>
           ),
             !creating && id && cfg.slug === "delivery-notes" && status === "posted" && has(user, ["invoices_payments:create"]) && (
-            <Link className="button" href={`/sales/invoices/new?deliveryNoteId=${encodeURIComponent(id)}`}>
+            <Link key="create-invoice" className="button" href={`/sales/invoices/new?deliveryNoteId=${encodeURIComponent(id)}`}>
               Buat faktur dari surat jalan
             </Link>
           ),
             !creating && cfg.slug === "sales-orders" && status === "posted" && canPost && (
-            <>
+            <Fragment key="order-lines">
               <button type="button" className="button" onClick={() => setReviseOpen(true)}>
                 Revisi baris
               </button>
               <button type="button" className="button" onClick={() => setReleaseOpen(true)}>
                 Lepas reservasi
               </button>
-            </>
+            </Fragment>
           ),
             !creating && !editing &&
             extraActions.filter((a) => a.key !== "copy").map((a) => (

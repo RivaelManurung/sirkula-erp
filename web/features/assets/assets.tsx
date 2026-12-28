@@ -1,10 +1,12 @@
 "use client";
 
+import { ActionMenu } from "@/components/action-menu";
+import { Dialog } from "@/components/dialog";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { DetailLayout, DetailSection } from "@/components/detail-layout";
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, Calculator, CircleAlert, History, Landmark, Plus, ShieldAlert, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Calculator, CircleAlert, History, Landmark, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { ExportButton } from "@/components/export-button";
 import { PageHeader } from "@/components/page-header";
@@ -249,12 +251,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
       }} />;
   }
 
-  const historyDialog = history && <dialog className="dialog full" ref={(node) => { if (node && !node.open) node.showModal(); }}
-      aria-label="Riwayat Penyusutan" onCancel={() => setHistory(null)}>
-      <header className="form-header">
-        <h2>Riwayat Penyusutan · {history.asset.name}</h2>
-        <button type="button" className="button icon-button" aria-label="Tutup" onClick={() => setHistory(null)}><X /></button>
-      </header>
+  const historyDialog = history && <Dialog size="full" title={`Riwayat Penyusutan · ${history.asset.name}`} description="Jadwal penyusutan per buku." onClose={() => setHistory(null)}>
       {history.rows.length === 0
         ? <EmptyState icon={History} title="Belum ada penyusutan" />
         : <DataTable
@@ -268,7 +265,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
               { key: "bookValueAfter", label: "Nilai Buku", numeric: true, render: (r) => formatDecimal(r.bookValueAfter) },
             ]}
           />}
-    </dialog>;
+    </Dialog>;
   if (documentId) {
     const result = selected?.id === documentId ? selected : undefined;
     const asset = result?.data;
@@ -343,7 +340,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
                 const status = assetStatusLabels[r.status] ?? { label: r.status };
                 return <Status tone={status.tone}>{status.label}</Status>;
               } },
-              { key: "actions", label: "Aksi", render: (r) => <div className="inline-actions">
+              { key: "actions", label: "Aksi", render: (r) => <ActionMenu label="Aksi aset">
                 <button type="button" className="button" onClick={() => openHistory(r)}><History size={14} /> Susut</button>
                 {canCreate && r.status !== "disposed" && <button type="button" className="button" onClick={() => setOpen({ kind: "edit", asset: r })}>Ubah</button>}
                 {canPost && r.status === "draft" && <button type="button" className="button"
@@ -356,7 +353,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
                     <Trash2 size={14} /> Lepas
                   </button>
                 </>}
-              </div> },
+              </ActionMenu> },
             ]}
           />}
 

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { Children, useEffect, useRef, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
-export function ActionMenu({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
+export function ActionMenu({ label, icon, children, className = "", showLabel = false }: { label: string; icon?: ReactNode; children: ReactNode; className?: string; showLabel?: boolean }) {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function outside(event: PointerEvent) {
@@ -13,18 +13,18 @@ export function ActionMenu({ label, icon, children }: { label: string; icon?: Re
     return () => document.removeEventListener("pointerdown", outside);
   }, []);
 
-  return <details className="menu action-menu" ref={menu} onKeyDown={(event) => {
+  return <details className={`menu action-menu ${className}`} ref={menu} onKeyDown={(event) => {
     if (event.key !== "Escape" || !menu.current?.open) return;
     event.stopPropagation();
     menu.current.open = false;
     menu.current.querySelector("summary")?.focus();
   }}>
-    <summary className={icon ? "button icon-button" : "button"} aria-label={label} title={label}>{icon ?? <>{label}<ChevronDown /></>}</summary>
+    <summary className={icon && !showLabel ? "button icon-button" : "button"} aria-label={label} title={label}>{icon}{(!icon || showLabel) && <>{label}<ChevronDown /></>}</summary>
     <div className="popover" onClick={(event) => {
       if (event.target instanceof Element && event.target.closest("a, button") && !event.target.closest("[data-keep-open]")) {
         menu.current?.removeAttribute("open");
       }
-    }}>{children}</div>
+    }}>{Children.toArray(children)}</div>
   </details>;
 }
 

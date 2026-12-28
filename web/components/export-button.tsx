@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { api, has } from "@/lib/api";
@@ -49,9 +50,7 @@ function ExportDialog({ entity, filters, onClose, advancedFilters }: { entity: E
     return () => controller.abort();
   }, [path]);
 
-  return <dialog className="dialog" aria-label="Ekspor data"
-    ref={(node) => { if (node && !node.open) node.showModal(); }}
-    onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
+  return <Dialog title={metadata ? `Ekspor ${metadata.label}` : "Ekspor data"} description="Pilih format dan kolom berkas." onClose={onClose} busy={busy}>
     <form onSubmit={async (event) => {
       event.preventDefault();
       if (!metadata || !selected.length || busy) return;
@@ -69,7 +68,6 @@ function ExportDialog({ entity, filters, onClose, advancedFilters }: { entity: E
         setBusy(false);
       }
     }}>
-      <div className="form-header"><h2>{metadata ? `Ekspor ${metadata.label}` : "Ekspor data"}</h2></div>
       {error && <p className="form-message" role="alert">{error}</p>}
       {!metadata && !error && <p className="form-message" role="status">Memuat kolom…</p>}
       {metadata && <div className="form-fields">
@@ -89,5 +87,5 @@ function ExportDialog({ entity, filters, onClose, advancedFilters }: { entity: E
         <button type="submit" className="button primary" disabled={busy || !selected.length}>{busy ? "Mengunduh…" : "Unduh"}</button>
       </div>
     </form>
-  </dialog>;
+  </Dialog>;
 }

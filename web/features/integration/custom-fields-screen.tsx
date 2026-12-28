@@ -1,7 +1,8 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Download, Plus, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Plus, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import { api, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { useSession } from "@/components/session";
@@ -69,7 +70,6 @@ export function CustomFieldsScreen({ path }: { path: string }) {
       : rows.length === 0 ? <EmptyState icon={SlidersHorizontal} title="Belum ada field tambahan" description={`Tambahkan isian sendiri untuk ${entities[entity].label.toLowerCase()} tanpa mengubah program.`} />
         : <DataTable rows={rows} title="Definisi custom field" columns={[
           { key: "label", label: "Label", render: (row) => row.label },
-          { key: "key", label: "Kunci", render: (row) => <code>{row.key}</code> },
           { key: "type", label: "Tipe", render: (row) => types[row.type] ?? row.type },
           { key: "required", label: "Wajib", render: (row) => row.required ? "Ya" : "Tidak" },
           { key: "showInList", label: "Di daftar", render: (row) => row.showInList ? "Ya" : "Tidak" },
@@ -120,22 +120,17 @@ function DefinitionDialog({ entity, current, nextOrder, onClose, onSaved }: {
     }
   }
 
-  return <dialog className="dialog" ref={(node) => { if (node && !node.open) node.showModal(); }} aria-label={current ? "Ubah field" : "Tambah field"}
-    onCancel={(event) => { event.preventDefault(); onClose(); }}>
+  return <Dialog title={current ? "Ubah field" : "Tambah field"} description="Atur isian tambahan dan cara menampilkannya." onClose={onClose} busy={busy}>
     <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <header className="form-header">
-        <h2>{current ? "Ubah field" : "Tambah field"}</h2>
-        <button type="button" className="button icon-button" aria-label="Tutup" onClick={onClose}><X /></button>
-      </header>
       <div className="form-fields">
         {error && <div className="form-message" role="alert">{error}</div>}
         <label className="form-field"><span>Label *</span>
           <input value={label} required maxLength={100} onChange={(event) => { setLabel(event.target.value); if (!current && !keyTouched) setKey(keyOf(event.target.value)); }} />
         </label>
-        <label className="form-field"><span>Kunci *</span>
-          <input value={key} required disabled={!!current} pattern="[a-z][a-z0-9_]{1,48}" onChange={(event) => { setKeyTouched(true); setKey(event.target.value); }} />
+        <details className="wide"><summary>Kunci teknis</summary><label className="form-field"><span>Kunci *</span>
+          <input value={key} required disabled={!!current} onInvalid={(event) => { const section = event.currentTarget.closest("details"); if (section) section.open = true; }} pattern="[a-z][a-z0-9_]{1,48}" onChange={(event) => { setKeyTouched(true); setKey(event.target.value); }} />
           <span className="form-note">Terkunci setelah disimpan.</span>
-        </label>
+        </label></details>
         <div className="form-field"><span>Tipe *</span>
           <Select aria-label="Tipe" value={type} disabled={!!current} onChange={(event) => { setType(event.target.value); setPreview(undefined); }}>
             {Object.entries(types).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
@@ -160,9 +155,9 @@ function DefinitionDialog({ entity, current, nextOrder, onClose, onSaved }: {
         </div>
       </div>
       <footer className="form-footer">
-        <button type="button" className="button outline" onClick={onClose}>Batal</button>
+        <button type="button" className="button outline" disabled={busy} onClick={onClose}>Batal</button>
         <button type="submit" className="button primary" disabled={busy}>{busy ? "Menyimpan…" : "Simpan"}</button>
       </footer>
     </form>
-  </dialog>;
+  </Dialog>;
 }

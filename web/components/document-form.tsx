@@ -1,8 +1,8 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { X } from "lucide-react";
 import { formatDecimal, groupTyping, idrInputError, idrInputHint, parseIdrAmount } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
 import { Select } from "@/components/select";
@@ -23,8 +23,9 @@ export type Field = {
   render?: () => ReactNode;
 };
 
-export function DocumentForm({ title, description, fields, submitLabel = "Simpan", fullHref, page = false, onClose, onSave, onReload, renderErrorDetails }: {
+export function DocumentForm({ title, description, fields, size, submitLabel = "Simpan", fullHref, page = false, onClose, onSave, onReload, renderErrorDetails }: {
   page?: boolean;
+  size?: "default" | "full";
   fullHref?: string;
   title: string;
   description?: string;
@@ -35,9 +36,7 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
   onReload?: () => void;
   renderErrorDetails?: (details: unknown) => ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const titleId = useId();
   const sections = Array.from(new Set(fields.map((field) => field.section ?? "Informasi utama")));
   const [activeSection, setActiveSection] = useState(sections[0]);
   const [dirty, setDirty] = useState(false);
@@ -49,11 +48,6 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
   function close() {
     if (!busy && (!dirty || window.confirm("Buang perubahan yang belum disimpan?"))) onClose();
   }
-
-  useEffect(() => {
-    if (page) dialog.current?.show();
-    else dialog.current?.showModal();
-  }, []);
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
@@ -73,7 +67,9 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
     };
   }, [busy, dirty]);
 
-  return <dialog className={page ? "dialog page" : fields.some((entry) => entry.render) ? "dialog full" : "dialog"} ref={dialog} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
+  const formDescription = description || (!page && fields.length ? "Isi atau perbarui informasi di bawah, lalu simpan." : undefined);
+
+  return <Dialog title={title} description={formDescription} size={size === "full" || (!size && fields.some((field) => field.render)) ? "full" : undefined} inline={page} onClose={close} busy={busy}>
     <form ref={form} onChange={() => setDirty(true)} onInvalidCapture={(event) => {
       const control = event.target;
       if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) return;
@@ -99,16 +95,11 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
         setBusy(false);
       }
     }}>
-      <header className="form-header">
-        <h2 id={titleId}>{title}</h2>
-        <button type="button" className="button icon-button" onClick={close} aria-label="Tutup" disabled={busy}><X /></button>
-      </header>
       {page && sections.length > 0 && <div className="tabs doc-tabs" role="tablist" aria-label="Bagian formulir">
         {sections.map((section) => <button key={section} type="button" role="tab" aria-selected={activeSection === section}
           onClick={() => setActiveSection(section)}>{section === "Informasi utama" ? "Rincian" : section}</button>)}
       </div>}
       <div className="form-fields">
-        {description && <p className="muted wide">{description}</p>}
         {error && <div className="form-message" role="alert">{error}
           {conflict && <div><button type="button" className="button" onClick={onReload}>Muat ulang data</button></div>}
         </div>}
@@ -119,13 +110,13 @@ export function DocumentForm({ title, description, fields, submitLabel = "Simpan
         </fieldset>)}
       </div>
       <footer className="form-footer">
-        {fullHref && <Link className="button form-full-link" href={fullHref} onClick={(event) => { if (busy || (dirty && !window.confirm("Buka form lengkap dan buang perubahan di modal?"))) event.preventDefault(); }}>Form lengkap</Link>}
+        {fullHref && <Link className="button form-full-link" href={fullHref} onClick={(event) => { if (busy || (dirty && !window.confirm("Buka form lengkap dan buang perubahan di modal?"))) event.preventDefault(); }}>Buka form lengkap</Link>}
         {(dirty || page) && <span className="badge warn">Belum disimpan</span>}
         <button type="button" className="button outline" disabled={busy} onClick={close}>Batal</button>
         <button type="submit" className="button primary" disabled={busy}>{busy ? "Memproses…" : submitLabel}</button>
       </footer>
     </form>
-  </dialog>;
+  </Dialog>;
 }
 
 export function readFormValues(form: HTMLFormElement, fields: Field[]): Record<string, unknown> {

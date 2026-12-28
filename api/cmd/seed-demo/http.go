@@ -19,6 +19,8 @@ type seedStats struct {
 	created    map[string]int
 	issues     []issue
 	docs       map[string]map[string]obj // endpoint -> tag -> detail
+	markers    map[string]map[string]string
+	admin      *client
 	currentMod string
 }
 
@@ -39,6 +41,7 @@ func newStats() *seedStats {
 	return &seedStats{
 		created:    map[string]int{},
 		docs:       map[string]map[string]obj{},
+		markers:    map[string]map[string]string{},
 		currentMod: "general",
 	}
 }
@@ -243,13 +246,61 @@ func (c *client) ensureBy(path string, match func(obj) bool, body obj) string {
 	return str(created, "id")
 }
 
-// document creates a draft once, identified by a "[seed:marker]" tag stored in field.
+// document creates a draft once, identified by a marker stored in /api/system/seed-markers
+// (keeps user-visible notes/descriptions free of technical "[seed:...]" tags).
 func (c *client) document(path, marker, field string, body obj) obj {
 	return c.documentList(path, path, marker, field, body)
 }
 
+func (c *client) markerClient() *client {
+	if c.stats != nil && c.stats.admin != nil {
+		return c.stats.admin
+	}
+	return c
+}
+
+func (c *client) loadMarkers(listPath string) map[string]string {
+	if m, ok := c.stats.markers[listPath]; ok {
+		return m
+	}
+	m := map[string]string{}
+	if _, resp, err := c.markerClient().trySend("GET", "/api/system/seed-markers?listPath="+listPath, nil, ""); err == nil {
+		if data, ok := resp["data"].(map[string]any); ok {
+			for k, v := range data {
+				if s, ok := v.(string); ok && s != "" {
+					m[k] = s
+				}
+			}
+		}
+	}
+	c.stats.markers[listPath] = m
+	return m
+}
+
+func (c *client) saveMarker(listPath, marker, docID string) {
+	if docID == "" {
+		return
+	}
+	if c.stats.markers[listPath] == nil {
+		c.stats.markers[listPath] = map[string]string{}
+	}
+	c.stats.markers[listPath][marker] = docID
+	_, _, _ = c.markerClient().trySend("PUT", "/api/system/seed-markers", obj{
+		"listPath": listPath,
+		"marker":   marker,
+		"docId":    docID,
+	}, "")
+}
+
 func (c *client) documentList(listPath, postPath, marker, field string, body obj) obj {
-	tag := "[seed:" + marker + "]"
+	markers := c.loadMarkers(listPath)
+	if docID, ok := markers[marker]; ok && docID != "" {
+		if _, d, err := c.trySend("GET", listPath+"/"+docID, nil, ""); err == nil {
+			return record(d)
+		}
+	}
+	// Backwards compatibility: if an older DB already contains "[seed:marker]" in text, reuse it.
+	legacyTag := "[seed:" + marker + "]"
 	index, ok := c.stats.docs[listPath]
 	if !ok {
 		index = map[string]obj{}
@@ -272,8 +323,9 @@ func (c *client) documentList(listPath, postPath, marker, field string, body obj
 		}
 		c.stats.docs[listPath] = index
 	}
-	if found, ok := index[tag]; ok {
+	if found, ok := index[legacyTag]; ok {
 		id := str(found, "id")
+		c.saveMarker(listPath, marker, id)
 		if id != "" {
 			if _, d, err := c.trySend("GET", listPath+"/"+id, nil, ""); err == nil {
 				return record(d)
@@ -281,13 +333,10 @@ func (c *client) documentList(listPath, postPath, marker, field string, body obj
 		}
 		return found
 	}
-	if !strings.Contains(str(body, field), tag) {
-		body[field] = strings.TrimSpace(str(body, field) + " " + tag)
-	}
 	created := record(c.send("POST", postPath, body, ""))
-	index[tag] = created
-	c.bump(1)
 	id := str(created, "id")
+	c.saveMarker(listPath, marker, id)
+	c.bump(1)
 	if id != "" {
 		if _, d, err := c.trySend("GET", listPath+"/"+id, nil, ""); err == nil {
 			return record(d)

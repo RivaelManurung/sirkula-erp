@@ -1,5 +1,6 @@
 "use client";
 
+import { accountRoles, displayCode } from "@/lib/display-labels";
 import { validateTaxIds } from "@/lib/tax-id-fields";
 
 import Link from "next/link";
@@ -38,6 +39,8 @@ async function accountOptions(query: string) {
 const transactionKeys: Record<string, string> = {
   inventory: "Persediaan", sales: "Penjualan", purchasing: "Pembelian", payroll: "Penggajian",
   marketplace: "Marketplace", assets: "Aset tetap", petty_cash: "Kas kecil", closing: "Tutup buku", default: "Bawaan",
+  finance: "Keuangan", production: "Produksi", fx: "Selisih kurs", bad_debt: "Penghapusan piutang", pos: "Kasir",
+  cash_bank: "Kas dan bank", tax: "Pajak",
 };
 
 async function scopeTargets() {
@@ -51,10 +54,10 @@ async function scopeTargets() {
 }
 
 async function namedScopes(rows: Row[]) {
-  const names = new Map((await scopeTargets()).map((item) => [item.value, item.label.split(" — ")[1]]));
+  const names = new Map((await scopeTargets()).map((item) => [item.value, item.label.slice(item.label.indexOf(" — ") + 3)]));
   return rows.map((row) => ({
     ...row,
-    scopeName: names.get(`${row.scopeType}:${row.scopeKey}`) ?? (row.scopeType === "transaction" ? str(row, "scopeKey") : "—"),
+    scopeName: names.get(`${row.scopeType}:${row.scopeKey}`) ?? (row.scopeType === "transaction" ? "Transaksi lainnya" : "—"),
   }));
 }
 
@@ -200,7 +203,9 @@ export function AccountMappingsScreen() {
     enrich: namedScopes,
     columns: [
       { key: "scopeType", label: "Lingkup", render: (r: Row) => scopeTypes[str(r, "scopeType") as keyof typeof scopeTypes] ?? "—" },
-      ...pairs({ scopeName: "Berlaku untuk", mappingKey: "Peran akun", accountCode: "Kode akun", accountName: "Nama akun" }),
+      ...pairs({ scopeName: "Berlaku untuk" }),
+      { key: "mappingKey", label: "Peran akun", render: (row) => accountRoles[str(row, "mappingKey")] ?? "Peran lainnya" },
+      ...pairs({ accountCode: "Kode akun", accountName: "Nama akun" }),
     ],
     filters: [{ key: "scopeType", label: "Semua lingkup", options: choices(scopeTypes) }],
     create: canEdit ? async () => {
@@ -209,11 +214,15 @@ export function AccountMappingsScreen() {
         title: "Atur pemetaan akun", path: "/account-mappings", method: "PUT",
         fields: [
           field("scope", "Berlaku untuk", { kind: "select", required: true, options: targets }),
-          field("mappingKey", "Peran akun", { required: true, hint: "Contoh: stock_account, stock_adjustment, opening_clearing" }),
+          field("mappingKey", "Peran akun", { kind: "select", options: [...choices(accountRoles), { value: "custom", label: "Peran lainnya" }], required: true }),
           field("accountId", "Akun", { kind: "select", required: true, options: accounts }),
-          reason(),
+          reason(), field("customMappingKey", "Kode peran lainnya", { section: "Peran lainnya" }),
         ],
-        mapValues: ({ scope, ...values }) => {
+        mapValues: ({ scope, customMappingKey, ...values }) => {
+          if (values.mappingKey === "custom") {
+            if (!customMappingKey) throw new Error("Isi kode peran akun lainnya.");
+            values.mappingKey = customMappingKey;
+          }
           const [scopeType, scopeKey] = String(scope).split(":");
           return { ...values, scopeType, scopeKey };
         },
@@ -255,7 +264,8 @@ export function TaxCodesScreen() {
     <ResourceList screen={screen} config={{
       endpoint: "/tax-codes", item: "Kode pajak",
       columns: [
-        ...pairs({ code: "Kode", name: "Nama", taxKind: "Jenis" }),
+        { key: "code", label: "Kode", render: (row) => displayCode(str(row, "code")) },
+        ...pairs({ name: "Nama", taxKind: "Jenis" }),
         { key: "treatment", label: "Perlakuan", render: (r: Row) => treatments[str(r, "treatment") as keyof typeof treatments] ?? str(r, "treatment") },
         { key: "verified", label: "Verifikasi", render: (r: Row) => <Status tone={r.verified ? "good" : "warn"}>{r.verified ? "Terverifikasi" : "Belum diverifikasi"}</Status> },
         statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"]),
@@ -296,7 +306,7 @@ export function TaxCodesScreen() {
     <section className="panel" style={{ maxWidth: 880 }} aria-label="Simulasi mesin pajak bertanggal">
       <div className="form-header"><h2><Calculator style={{ verticalAlign: "middle" }} /> Simulasi mesin pajak bertanggal (TAX-01)</h2></div>
       <form onSubmit={runCalc} className="form-fields">
-        <label className="form-field"><span>Kode pajak *</span><input name="taxCode" required placeholder="PPN_UMUM" /></label>
+        <label className="form-field"><span>Kode pajak *</span><input name="taxCode" required placeholder="Masukkan kode pajak" /></label>
         <label className="form-field"><span>Tanggal acuan *</span><DateInput name="referenceDate" required /></label>
         <label className="form-field"><span>Nilai dasar (format API, mis. 1000000.00) *</span><input name="amount" required placeholder="1000000.00" /></label>
         <label className="form-field"><span>Termasuk harga</span><input name="priceInclusive" type="checkbox" /></label>
@@ -602,7 +612,7 @@ export function PartiesScreen() {
       { key: "active", label: "Semua status", options: choices(activeStatuses) },
     ],
     create: canEdit ? async (full) => ({
-      title: "Tambah kontak", path: "/parties",
+      title: "Tambah kontak", path: "/parties", dialogSize: "default",
       fields: [
         field("code", "Kode", { required: true }),
         ...(full ? await contactFields() : [

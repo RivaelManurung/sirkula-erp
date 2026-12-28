@@ -616,8 +616,8 @@ func (c *client) seedMasters(t team) masters {
 	// Withholding tax types (TAX-03)
 	c.run("withholding-types", func() {
 		for _, w := range []obj{
-			{"code": "PPH23-JASA", "name": "PPh 23 Jasa 2%", "ratePercent": "2", "effectiveFrom": monthDay(1, 1), "accountId": account(m.accounts, "2-1300")},
-			{"code": "PPH42-SEWA", "name": "PPh 4(2) Sewa Bangunan 10%", "ratePercent": "10", "effectiveFrom": monthDay(1, 1), "accountId": account(m.accounts, "2-1300")},
+			{"code": "PPH23-JASA", "name": "PPh 23 Jasa 2%", "ratePercent": "2", "effectiveFrom": monthDay(1, 1), "accountId": account(m.accounts, "2-1310")},
+			{"code": "PPH42-SEWA", "name": "PPh 4(2) Sewa Bangunan 10%", "ratePercent": "10", "effectiveFrom": monthDay(1, 1), "accountId": account(m.accounts, "2-1310")},
 		} {
 			code := str(w, "code")
 			id := c.ensure("/api/withholding-types", "code", code, w)

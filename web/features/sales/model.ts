@@ -1,5 +1,6 @@
 "use client";
 
+import { taxChoiceLabel } from "@/lib/display-labels";
 import { today } from "@/lib/business-date";
 import { api } from "@/lib/api";
 import type { Field } from "@/components/document-form";
@@ -240,7 +241,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
     warehouses: warehouseOpts,
     banks: bankOpts,
     uoms: uoms.map((u) => ({ value: u.id, label: u.name, isIntegerOnly: u.isIntegerOnly })),
-    taxCodes: taxCodes.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` })),
+    taxCodes: taxCodes.map((t) => ({ value: t.id, label: taxChoiceLabel(t.code, t.name) })),
     terms: terms.map((t) => ({ value: t.id, label: t.name })),
     termsTemplates: termsTemplates.map((t) => ({ value: t.id, label: t.name })),
     priceLists: priceLists.map((pl) => ({ value: pl.id, label: `${pl.code} — ${pl.name}` })),

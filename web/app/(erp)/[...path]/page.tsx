@@ -1,4 +1,5 @@
 import { Suspense, type ComponentProps } from "react";
+import { PurchaseDocPage } from "@/features/purchasing/workspace";
 import { notFound } from "next/navigation";
 import { WorkScreen } from "@/components/screen";
 import { screens } from "@/lib/navigation";
@@ -18,6 +19,10 @@ export async function generateMetadata({ params }: RouteProps) {
 
 export default async function Route({ params }: RouteProps) {
   const path = "/" + (await params).path.join("/");
+  const cash = /^\/finance\/(cash-transactions|cash-transfers)\/([^/]+)$/.exec(path);
+  if (cash) return <Suspense fallback={<p className="notice" role="status">Memuat dokumen…</p>}>
+    <PurchaseDocPage slug={cash[1]} id={cash[2] === "new" ? undefined : cash[2]} />
+  </Suspense>;
   if (!routes.some((screen) => screen.path === path)) notFound();
   return <Suspense fallback={<p className="notice" role="status">Memuat halaman…</p>}>
     <WorkScreen path={path as ScreenPath} />

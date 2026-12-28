@@ -23,7 +23,6 @@ const configLabels: Record<string, string> = {
   rate_percent: "Tarif (%)",
   dpp_numerator: "Pembilang DPP",
   dpp_denominator: "Penyebut DPP",
-  status: "Status",
   incident_notify_hours: "Batas notifikasi insiden (jam)",
   years: "Masa retensi (tahun)",
 };
@@ -33,7 +32,8 @@ function configValue(value: unknown) {
   return Object.fromEntries(Object.entries(value).map(([key, data]) => [
     configLabels[key] ?? key,
     data === "belum_diverifikasi" ? "Belum diverifikasi" :
-      key === "rate_percent" && typeof data === "string" ? formatDecimal(data) : data,
+      key === "rate_percent" && typeof data === "string" ? formatDecimal(data)
+        : key === "version" && data === "draft-unverified" ? "Draf belum diverifikasi" : data,
   ]));
 }
 

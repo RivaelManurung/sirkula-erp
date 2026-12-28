@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { displayCode } from "@/lib/display-labels";
+import { displayDateValue } from "@/lib/business-date";
+import { ListViewMenu } from "./list-view-menu";
 import Link from "next/link";
-import { CircleAlert, ChevronDown, Ellipsis, List, MessageSquare, Plus, RefreshCw, SearchX } from "lucide-react";
+import { CircleAlert, ChevronDown, Ellipsis, MessageSquare, Plus, RefreshCw, SearchX } from "lucide-react";
 import { api, apiAll, ApiError, has } from "@/lib/api";
-import { canAccessScreen, modules, type Screen } from "@/lib/navigation";
+import { relatedReports, type Screen } from "@/lib/navigation";
 import { DocumentForm, type Field } from "./document-form";
 import { FilterBar, type Filter } from "./filter-bar";
 import { PageHeader } from "./page-header";
@@ -40,6 +43,7 @@ export type Edit = {
   successMessage?: string;
   versioned?: boolean;
   fullHref?: string;
+  dialogSize?: "default" | "full";
   mapValues?: (values: Record<string, unknown>) => Record<string, unknown>;
 };
 export type Action = { label: string; href: string; newTab?: boolean } | { label: string; edit: () => Edit | Promise<Edit> };
@@ -83,7 +87,7 @@ export function display(value: unknown): ReactNode {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Ya" : "Tidak";
   if (typeof value === "object") return <StructuredValue value={value} />;
-  return String(value);
+  return displayDateValue(displayCode(String(value)));
 }
 
 export function labelOf(row: Row) {
@@ -406,16 +410,13 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const canCsv = !config.exportEntity;
   const visibleColumns = columns.filter((column, index) => index === 0 || !prefs.hidden.includes(column.key));
   const visibleFilters = filters;
-  const report = ({ "/sales/orders": "/sales/reports", "/sales/invoices": "/sales/reports",
-    "/purchasing/orders": "/purchasing/reports", "/inventory/items": "/inventory/stock-reports" } as Record<string, string>)[screen.path];
-  const reportScreen = modules.flatMap((module) => module.screens).find((entry) => entry.path === report && canAccessScreen(user, entry));
   const detailPage = shown && <DetailLayout key={shown.id} list={{ label: screen.title, href: pathname }} title={labelOf(shown)}
     href={entity ? documentHref(entity, shown.id) ?? `${pathname}?document=${encodeURIComponent(shown.id)}` : undefined}
     onBack={config.single ? undefined : closeDetail} editing={!!edit}
     identity={entity && !shown.id.startsWith("baris-") ? { entity: entity === "journal_entry" && shown.status === "draft" ? "journal_draft" : entity,
       id: shown.id, branchId: str(shown, "branchId"), updatedAt: str(shown, "updatedAt"), createdAt: str(shown, "createdAt") } : undefined}
-    status={shown.status ? <Status tone={shown.status === "posted" ? "good" : shown.status === "cancelled" ? "bad" : undefined}>
-      {statusNames[str(shown, "status")] ?? str(shown, "status")}</Status> : typeof shown.active === "boolean"
+    status={shown.status ? (config.columns.find((column) => column.key === "status")?.render?.(shown) ?? <Status tone={shown.status === "posted" ? "good" : shown.status === "cancelled" ? "bad" : undefined}>
+      {statusNames[str(shown, "status")] ?? str(shown, "status")}</Status>) : typeof shown.active === "boolean"
       ? <Status tone={shown.active ? "good" : undefined}>{shown.active ? "Aktif" : "Nonaktif"}</Status> : undefined}
     actions={!edit && detailActions.filter((action) => action !== primaryAction && !/^Cetak/.test(action.label)).map(renderAction)}
     primary={!edit && primaryAction && renderAction(primaryAction)}
@@ -442,13 +443,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   return <>
     {(!creatingFull && detailPage) || (!creatingFull && <>
     <PageHeader title={screen.title}>
-      {!config.single && <label className="view-picker button outline"><List />
-        <Select aria-label="Tampilan daftar" value={compact ? "ringkas" : ""}
-          onChange={(event) => { if (event.target.value === "report" && reportScreen) window.location.assign(reportScreen.path); else update({ tampilan: event.target.value }); }}>
-          <option value="">Daftar</option><option value="ringkas">Ringkas</option>
-          {reportScreen && <option value="report">Laporan</option>}
-        </Select>
-      </label>}
+      {!config.single && <ListViewMenu reports={relatedReports(user, screen.path)} compact={compact}
+        onChange={(value) => update({ tampilan: value ? "ringkas" : "" })} />}
       <button className="button icon-button" aria-label="Segarkan" title="Segarkan" onClick={refresh}><RefreshCw /></button>
       <ActionMenu label="Opsi halaman" icon={<Ellipsis />}>
         <div className="menu-group" data-keep-open>
@@ -533,7 +529,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       {notice && <button type="button" className="button" onClick={() => config.create && void openEdit(() => config.create!(true))}>Coba lagi</button>}
     </PageHeader>}
     {creatingFull && notice && <p role="alert" className="notice">{notice}</p>}
-    {edit && <DocumentForm key={`${shown?.id ?? "new"}:${creatingFull}:${edit.title}`} page={!!shown || creatingFull} fullHref={!shown && !creatingFull ? edit.fullHref ?? `${pathname}?new=1` : undefined}
+    {edit && <DocumentForm key={`${shown?.id ?? "new"}:${creatingFull}:${edit.title}`} page={!!shown || creatingFull} size={edit.dialogSize} fullHref={!shown && !creatingFull ? edit.fullHref ?? `${pathname}?new=1` : undefined}
       title={creatingFull ? `${screen.title} / ${config.item} baru` : edit.title} description={edit.description} renderErrorDetails={edit.renderErrorDetails} fields={edit.fields} submitLabel={edit.label}
       onClose={() => { setEdit(undefined); if (creatingFull) update({ new: "" }); }} onReload={edit.versioned ? () => {
         setEdit(undefined);
