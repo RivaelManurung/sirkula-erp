@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { today } from "@/lib/business-date";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
 import { api, apiAll, type SessionUser } from "@/lib/api";
@@ -49,7 +50,7 @@ export async function stockEditor(kind: Kind, path: string, user: SessionUser, r
     path: doc ? idPath(path, doc) : path,
     method: doc ? "PUT" : "POST", versioned: !!doc, extra: doc ? { version: doc.version } : undefined,
     fields: [
-      field("postingDate", "Tanggal posting", { kind: "date", required: true, value: string(doc?.postingDate) }),
+      field("postingDate", "Tanggal posting", { kind: "date", required: true, value: string(doc?.postingDate) || today() }),
       ...(kind === "adjustment" || kind === "value" ? [field("reason", "Alasan", { required: true, value: string(doc?.reason) })] : []),
       field("notes", "Catatan", { kind: "textarea", value: string(doc?.notes) }),
       field("entry", "Baris stok", { render: () => <StockEntry kind={kind} branches={user.branches} items={items.data}

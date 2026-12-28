@@ -233,11 +233,11 @@ func validateVPLLines(lines []VendorPriceListLineInput) ([]parsedVPLLine, error)
 			}
 		}
 		if !minQty.IsPositive() {
-			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: minQty harus lebih dari 0.", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Jumlah minimum pada baris %d harus lebih dari 0.", i+1))
 		}
 		price, err := decimal.NewFromString(strings.TrimSpace(l.UnitPrice))
 		if err != nil || price.IsNegative() {
-			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: unitPrice tidak valid.", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Harga satuan pada baris %d tidak valid.", i+1))
 		}
 		out = append(out, parsedVPLLine{
 			itemID:       itemID,
@@ -430,7 +430,7 @@ func (s *Service) ImportVendorPriceLists(ctx context.Context, actor *auth.Actor,
 		code := strings.TrimSpace(in.Code)
 		name := strings.TrimSpace(in.Name)
 		if vendorID == "" || code == "" || name == "" {
-			res.Errors = append(res.Errors, fmt.Sprintf("Item %d: vendorId, code, dan name wajib diisi.", idx+1))
+			res.Errors = append(res.Errors, fmt.Sprintf("Baris %d: pemasok, kode, dan nama wajib diisi.", idx+1))
 			continue
 		}
 		lines, err := validateVPLLines(in.Lines)

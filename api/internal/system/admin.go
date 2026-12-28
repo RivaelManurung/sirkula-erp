@@ -1613,7 +1613,7 @@ func (s *Service) UpsertNumbering(ctx context.Context, actor *auth.Actor, in Ups
 		return nil, err
 	}
 	if in.DocType == "" || in.BranchID == "" || in.Period == "" || in.Prefix == "" {
-		return nil, shared.BadRequest("docType, branchId, period, dan prefix wajib diisi.")
+		return nil, shared.BadRequest("Jenis dokumen, cabang, periode, dan awalan wajib diisi.")
 	}
 	if in.Padding <= 0 || in.Padding > 10 {
 		in.Padding = 4

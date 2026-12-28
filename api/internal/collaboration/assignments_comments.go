@@ -152,7 +152,7 @@ func (s *Service) CreateAssignment(ctx context.Context, actorID string, input Cr
 	branchID := strings.TrimSpace(input.BranchID)
 	assigneeID := strings.TrimSpace(input.AssigneeID)
 	if entity == "" || entityID == "" || branchID == "" || assigneeID == "" {
-		return nil, shared.BadRequest("entity, entityId, branchId, dan assigneeId wajib diisi.")
+		return nil, shared.BadRequest("Entitas, dokumen, cabang, dan penanggung jawab wajib diisi.")
 	}
 	dueDate, err := parseOptionalDate(input.DueDate)
 	if err != nil {
@@ -305,7 +305,7 @@ func (s *Service) ListTimeline(ctx context.Context, entity, entityID string) ([]
 	entity = strings.TrimSpace(entity)
 	entityID = strings.TrimSpace(entityID)
 	if entity == "" || entityID == "" {
-		return nil, shared.BadRequest("entity dan entityId wajib diisi.")
+		return nil, shared.BadRequest("Entitas dan dokumen wajib diisi.")
 	}
 
 	out := []TimelineEntry{}
@@ -387,7 +387,7 @@ func (s *Service) CreateComment(ctx context.Context, actorID string, input Creat
 	entityID := strings.TrimSpace(input.EntityID)
 	body := strings.TrimSpace(input.Body)
 	if entity == "" || entityID == "" || body == "" {
-		return nil, shared.BadRequest("entity, entityId, dan body wajib diisi.")
+		return nil, shared.BadRequest("Entitas, dokumen, dan isi komentar wajib diisi.")
 	}
 	branchID := strPtr(input.BranchID)
 

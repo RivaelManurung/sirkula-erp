@@ -1,5 +1,5 @@
 // Pure helpers for F2 purchasing/payment payloads (no React, no floats).
-import { compareDecimal, mulDecimal, parseIdrQty, sumDecimals } from "./decimal.ts";
+import { compareDecimal, formatDecimal, mulDecimal, parseIdrQty, sumDecimals } from "./decimal.ts";
 
 export const BANK_FEE_ACCOUNT_ID = "acc-5-9000";
 
@@ -95,6 +95,19 @@ export function buildPaymentDeductions(input: {
 export function buildPaymentAllocations(kind: string | undefined, billId: string | undefined, amount: string | undefined): PaymentAllocationBody[] {
   if (kind === "advance" || !billId || !amount) return [];
   return [{ billId, amount }];
+}
+
+export function formatBillOptionLabel(bill: { number?: string | null; vendorBillNo?: string | null; vendorName?: string | null; outstandingAmount?: string | null }): string {
+  const internal = (bill.number ?? "").trim();
+  const vendorNo = (bill.vendorBillNo ?? "").trim();
+  const main = internal || vendorNo || "Belum bernomor";
+  const parts = [main];
+  if (internal && vendorNo && vendorNo !== internal) parts.push(`(${vendorNo})`);
+  if (bill.vendorName?.trim()) parts.push(`- ${bill.vendorName.trim()}`);
+  if (bill.outstandingAmount !== undefined && bill.outstandingAmount !== null && String(bill.outstandingAmount).trim() !== "") {
+    parts.push(`· sisa ${formatDecimal(String(bill.outstandingAmount))}`);
+  }
+  return parts.join(" ");
 }
 
 type Fields = Record<string, string>;

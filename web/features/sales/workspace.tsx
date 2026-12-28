@@ -1,6 +1,7 @@
 "use client";
 
 import { showDate, today } from "@/lib/business-date";
+import { receiptAllocations } from "./payload";
 import { DetailLayout, useDetailNeighbors } from "@/components/detail-layout";
 import { LineSummary, useLineActions } from "@/components/line-actions";
 import { entityForEndpoint } from "@/lib/document-links";
@@ -137,6 +138,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const [editing, setEditing] = useState(!id);
   const [ready, setReady] = useState(false);
   const [activeAction, setActiveAction] = useState<SalesDocAction>();
+  const [confirmAdvance, setConfirmAdvance] = useState<"save" | "post">();
   const [reasonAction, setReasonAction] = useState<"cancel">();
   const [reviseOpen, setReviseOpen] = useState(false);
   const [releaseOpen, setReleaseOpen] = useState(false);
@@ -374,11 +376,15 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
     if (msg) setNotice(msg);
   }
 
-  async function saveDraft() {
+  async function saveDraft(skipAdvanceConfirm = false) {
     if (!opts) return;
     if (!header.branchId) { setProblem("Cabang wajib diisi."); return; }
     if (cfg.slug === "quotations" && header.validUntil && header.validUntil < header.docDate) {
       setProblem("Tanggal berlaku sampai harus sama dengan atau setelah tanggal dokumen."); return;
+    }
+    if (!skipAdvanceConfirm && cfg.slug === "customer-receipts" && (header.kind || "receipt") !== "advance" && receiptAllocations(header, doc).length === 0) {
+      setConfirmAdvance("save");
+      return;
     }
     setProblem("");
     setNotice("");
@@ -759,7 +765,12 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               type="button"
               className="button primary"
               disabled={saving}
-              onClick={() => void transition("/post", { version }, true, "Dokumen diposting.")}
+              onClick={() => {
+                const unallocatedReceipt = cfg.slug === "customer-receipts" && doc?.kind !== "advance" &&
+                  ((doc?.allocations as Row[] | undefined) ?? []).filter((a) => a.status === "aktif" && Boolean(a.invoiceId)).length === 0;
+                if (unallocatedReceipt) { setConfirmAdvance("post"); return; }
+                void transition("/post", { version }, true, "Dokumen diposting.");
+              }}
             >
               Posting
             </button>
@@ -959,6 +970,22 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
 
       </div>
       </DetailLayout>
+
+      {confirmAdvance && (
+        <DocumentForm
+          title={confirmAdvance === "post" ? "Posting tanpa alokasi faktur?" : "Simpan tanpa alokasi faktur?"}
+          description="Penerimaan ini berjenis Pembayaran faktur, tetapi belum ada faktur yang dialokasikan. Sistem akan mencatatnya sebagai uang muka pelanggan sampai dialokasikan. Lanjutkan?"
+          submitLabel={confirmAdvance === "post" ? "Posting sebagai uang muka" : "Lanjut sebagai uang muka"}
+          fields={[]}
+          onClose={() => setConfirmAdvance(undefined)}
+          onSave={async () => {
+            const mode = confirmAdvance;
+            setConfirmAdvance(undefined);
+            if (mode === "save") await saveDraft(true);
+            else await transition("/post", { version }, true, "Dokumen diposting.");
+          }}
+        />
+      )}
 
       {reasonAction === "cancel" && doc && (
         <DocumentForm

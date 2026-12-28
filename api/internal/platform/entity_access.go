@@ -132,7 +132,7 @@ func AuthorizeEntity(ctx context.Context, q Querier, actor *auth.Actor, entity, 
 	}
 	entity, entityID = strings.TrimSpace(entity), strings.TrimSpace(entityID)
 	if entity == "" || entityID == "" {
-		return nil, shared.BadRequest("entity dan entityId wajib diisi.")
+		return nil, shared.BadRequest("Entitas dan dokumen wajib diisi.")
 	}
 	def, ok := entityDefs[entity]
 	if !ok {

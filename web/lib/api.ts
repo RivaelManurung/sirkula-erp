@@ -50,7 +50,8 @@ export function has(user: SessionUser, permission: string | string[]) {
 }
 
 export function isSalesRole(user: SessionUser) {
-  return user.roles?.some((role) => role.code === "sales") === true;
+  const roles = user.roles ?? [];
+  return roles.length > 0 && roles.every((role) => role.code === "sales");
 }
 
 /**

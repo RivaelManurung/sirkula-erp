@@ -951,7 +951,7 @@ func (s *Service) ReplaceItemUOMs(ctx context.Context, actor *auth.Actor, itemID
 	for _, u := range uoms {
 		uid := strings.TrimSpace(u.UOMID)
 		if uid == "" {
-			return nil, shared.BadRequest("uomId wajib diisi.")
+			return nil, shared.BadRequest("Satuan wajib dipilih.")
 		}
 		if seen[uid] {
 			return nil, shared.BadRequest("uomId duplikat dalam daftar konversi.")
@@ -1009,7 +1009,7 @@ func (s *Service) AddItemBarcode(ctx context.Context, actor *auth.Actor, itemID 
 	uomID := strings.TrimSpace(in.UOMID)
 	barcode := strings.TrimSpace(in.Barcode)
 	if itemID == "" || uomID == "" || barcode == "" {
-		return nil, shared.BadRequest("itemId, uomId, dan barcode wajib diisi.")
+		return nil, shared.BadRequest("Barang, satuan, dan barcode wajib diisi.")
 	}
 
 	tx, err := s.pool.Begin(ctx)

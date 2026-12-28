@@ -215,7 +215,7 @@ func insertPRLinesTx(ctx context.Context, tx pgx.Tx, requestID string, inputs []
 		lineNo := i + 1
 		qty, err := shared.ParseQty(in.Qty)
 		if err != nil || !qty.IsPositive() {
-			return shared.BadRequest("Baris " + itoa(lineNo) + ": qty harus lebih dari 0.")
+			return shared.BadRequest("Jumlah pada baris " + itoa(lineNo) + " harus lebih dari 0.")
 		}
 		desc := strings.TrimSpace(in.Description)
 		if strings.TrimSpace(in.ItemID) == "" && desc == "" {
@@ -1141,7 +1141,7 @@ func savePOLinesTx(ctx context.Context, tx pgx.Tx, poID, vendorID, branchID, war
 		}
 		qty, err := shared.ParseQty(in.Qty)
 		if err != nil || !qty.IsPositive() {
-			return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Baris " + itoa(lineNo) + ": qty harus lebih dari 0.")
+			return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Jumlah pada baris " + itoa(lineNo) + " harus lebih dari 0.")
 		}
 		factor, err := conversionFactorTx(ctx, tx, in.ItemID, in.UOMID)
 		if err != nil {
@@ -1947,7 +1947,7 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 		}
 		qty, err := shared.ParseQty(in.Qty)
 		if err != nil || !qty.IsPositive() {
-			return nil, shared.BadRequest("Baris " + itoa(lineNo) + ": qty harus lebih dari 0.")
+			return nil, shared.BadRequest("Jumlah pada baris " + itoa(lineNo) + " harus lebih dari 0.")
 		}
 		factor, err := conversionFactorTx(ctx, tx, in.ItemID, in.UOMID)
 		if err != nil {

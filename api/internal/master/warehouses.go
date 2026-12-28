@@ -136,7 +136,7 @@ func (s *Service) ListWarehouses(ctx context.Context, actor *auth.Actor, f Wareh
 func (s *Service) CreateWarehouse(ctx context.Context, actor *auth.Actor, in CreateWarehouseInput, meta system.AuditMeta) (*Warehouse, error) {
 	branchID := strings.TrimSpace(in.BranchID)
 	if branchID == "" {
-		return nil, shared.BadRequest("branchId wajib diisi.")
+		return nil, shared.BadRequest("Cabang wajib dipilih.")
 	}
 	if err := auth.AuthorizeAny(actor, []string{"inventory:create", "admin_settings:create"}, branchID); err != nil {
 		return nil, err

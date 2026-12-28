@@ -72,6 +72,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const [editing, setEditing] = useState(!id);
   const [ready, setReady] = useState(false);
   const [action, setAction] = useState<DocAction>();
+  const [confirmAdvance, setConfirmAdvance] = useState(false);
   const [inspectOpen, setInspectOpen] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
   const [vendorConfirmOpen, setVendorConfirmOpen] = useState(false);
@@ -207,7 +208,9 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const receiptId = header.receiptId ?? (doc?.receiptId as string | undefined) ?? "";
   useEffect(() => {
     if (cfg.slug !== "purchase-returns" || !receiptId) { setCtx((c) => (c.receiptLines.length ? { ...c, receiptLines: [] } : c)); return; }
+    let live = true;
     api<{ data: Row }>(`/goods-receipts/${encodeURIComponent(receiptId)}`).then(({ data }) => {
+      if (!live) return;
       const lines = (data.lines as Row[] | undefined) ?? [];
       setCtx((c) => ({ ...c, receiptLines: lines.map((l) => ({
         id: String(l.id),
@@ -217,8 +220,16 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qtyReceived ?? "0"))})`,
         remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyReturned ?? "0"))),
       })) }));
+      if (editing && data.vendorId) {
+        setHeader((h) => ({
+          ...h,
+          vendorId: String(data.vendorId),
+          ...(data.branchId && !h.branchId ? { branchId: String(data.branchId) } : {}),
+        }));
+      }
     }).catch(() => undefined);
-  }, [cfg.slug, receiptId]);
+    return () => { live = false; };
+  }, [cfg.slug, receiptId, editing]);
 
   // PO dari permintaan pembelian: isi baris dari sisa permintaan, lengkap dengan sourceLineId (PUR-03).
   const prId = cfg.slug === "purchase-orders" && editing ? header.purchaseRequestId ?? "" : "";
@@ -381,8 +392,15 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     return body;
   }
 
-  async function save() {
+  const hasPaymentAllocation = cfg.slug === "payments" && rows.some((r) => (r.billId ?? "").trim() !== "" && !isZeroDecimalString(r.amount));
+  const docUnallocatedPayment = cfg.slug === "payments" && doc?.kind !== "advance" && ((doc?.allocations as Row[] | undefined) ?? []).filter((a) => a.status === "aktif" && Boolean(a.billId)).length === 0;
+
+  async function save(skipAdvanceConfirm = false) {
     if (!opts) return;
+    if (!skipAdvanceConfirm && cfg.slug === "payments" && (header.kind || "payment") !== "advance" && !hasPaymentAllocation) {
+      setConfirmAdvance(true);
+      return;
+    }
     setProblem(""); setNotice(""); setSaving(true);
     try {
       if (cfg.slug === "cash-transactions" && opts.banks.find((bank) => bank.value === header.bankAccountId)?.accountId === header.offsetAccountId) {
@@ -676,10 +694,15 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             lockedFields={isOrder ? [...(id || header.sourceRfqQuoteId ? ["branchId"] : []), ...(header.sourceRfqQuoteId ? ["vendorId", "purchaseRequestId"] : [])] : []}
             onChange={(next) => {
               if (next.paymentTermId !== header.paymentTermId && schedule.length && window.confirm("Gunakan jadwal dari termin yang baru?")) setSchedule([]);
+              const selectedReceipt = cfg.slug === "purchase-returns" && next.receiptId !== header.receiptId
+                ? opts?.receipts.find((r) => r.value === next.receiptId)
+                : undefined;
               setHeader({
                 ...next,
                 ...(next.branchId !== header.branchId ? { warehouseId: "", bankAccountId: "", fromBankAccountId: "", toBankAccountId: "", poId: "" } : {}),
                 ...(next.vendorId !== header.vendorId ? { poId: "", vendorAddressSnapshot: "", vendorContactSnapshot: "" } : {}),
+                ...(selectedReceipt?.vendorId ? { vendorId: selectedReceipt.vendorId } : {}),
+                ...(selectedReceipt?.branchId && !next.branchId ? { branchId: selectedReceipt.branchId } : {}),
                 ...(next.docDate !== header.docDate ? { poRate: "" } : {}),
                 ...(next.bankAccountId !== header.bankAccountId ? { offsetAccountId: "" } : {}),
                 ...(next.fromBranchId !== header.fromBranchId ? { fromWarehouseId: "" } : {}),
@@ -908,7 +931,16 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       </section>
     </div>
     </DetailLayout>
-    {action && <DocumentForm title={action.label} description="Tindakan ini dicatat dalam audit." submitLabel={action.label}
+    {confirmAdvance && <DocumentForm title="Simpan tanpa alokasi tagihan?"
+      description="Pembayaran ini berjenis Pembayaran tagihan, tetapi belum ada tagihan yang dialokasikan. Sistem akan mencatatnya sebagai uang muka pemasok sampai dialokasikan. Lanjutkan?"
+      submitLabel="Lanjut sebagai uang muka" fields={[]}
+      onClose={() => setConfirmAdvance(false)}
+      onSave={async () => { setConfirmAdvance(false); await save(true); }} />}
+    {action && <DocumentForm title={action.label}
+      description={action.key === "post" && docUnallocatedPayment
+        ? "Pembayaran ini berjenis Pembayaran tagihan, tetapi belum ada tagihan yang dialokasikan. Sistem akan mencatatnya sebagai uang muka pemasok."
+        : "Tindakan ini dicatat dalam audit."}
+      submitLabel={action.key === "post" && docUnallocatedPayment ? "Posting sebagai uang muka" : action.label}
       fields={action.needsReason ? [reasonField(true)] : []}
       onClose={() => setAction(undefined)}
       onSave={async (values) => { await runAction(values); }} />}

@@ -241,7 +241,7 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 	}
 	if in.UpdateStock && (strings.TrimSpace(in.DeliveryNoteID) != "" || len(in.DeliveryNoteIDs) > 0) {
 		return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero,
-			shared.BadRequest("Faktur langsung potong stok (updateStock) tidak boleh merujuk surat jalan (SAL-24).")
+			shared.BadRequest("Faktur langsung potong stok tidak boleh merujuk surat jalan.")
 	}
 
 	requireSO, requireDelivery := resolveSalesSeqPolicyTx(ctx, tx, in.CustomerID)
@@ -288,13 +288,13 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 		// SAL-23, SAL-24, SAL-29 document sequence enforcement.
 		if in.UpdateStock && strings.TrimSpace(l.DeliveryNoteLineID) != "" {
 			return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero,
-				shared.BadRequest(fmt.Sprintf("Baris %d: faktur updateStock tidak boleh merujuk baris surat jalan (SAL-24).", lineNo))
+				shared.BadRequest(fmt.Sprintf("Baris %d: faktur langsung potong stok tidak boleh merujuk baris surat jalan.", lineNo))
 		}
 		if itemType == "stock" {
 			if in.UpdateStock {
 				if strings.TrimSpace(l.WarehouseID) == "" {
 					return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero,
-						shared.BadRequest(fmt.Sprintf("Baris %d: gudang wajib dipilih untuk faktur updateStock.", lineNo))
+						shared.BadRequest(fmt.Sprintf("Baris %d: gudang wajib dipilih untuk faktur langsung potong stok.", lineNo))
 				}
 			} else {
 				if requireSO && strings.TrimSpace(l.SalesOrderLineID) == "" && strings.TrimSpace(in.SalesOrderID) == "" {
@@ -308,10 +308,10 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 			}
 		}
 
-		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Baris %d qty", lineNo))
+		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Jumlah pada baris %d", lineNo))
 		if err != nil || !qty.IsPositive() {
 			return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero,
-				shared.BadRequest(fmt.Sprintf("Baris %d: qty harus lebih dari 0.", lineNo))
+				shared.BadRequest(fmt.Sprintf("Jumlah pada baris %d harus lebih dari 0.", lineNo))
 		}
 		unitPrice, err := shared.ParseMoney(l.UnitPrice)
 		if err != nil || unitPrice.IsNegative() {

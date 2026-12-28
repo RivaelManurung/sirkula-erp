@@ -842,3 +842,47 @@ test("ringkasan izin menampilkan batasan dengan label Indonesia tanpa ID atau ku
   assert.match(unknown, /Izin tidak tersedia/);
   assert.doesNotMatch(unknown, /internal-only-id|purchase_orders:approve/);
 });
+
+test("isSalesRole hanya membatasi akun yang seluruh perannya sales", async () => {
+  const { isSalesRole } = await import("../lib/api.ts");
+  const base = { id: "u1", name: "Uji", email: "u1@example.test", permissions: ["purchase_orders:view"], branches: [], branchIds: [] };
+  assert.equal(isSalesRole({ ...base, roles: [{ id: "r1", code: "sales", name: "Sales" }] }), true);
+  assert.equal(isSalesRole({
+    ...base,
+    roles: [
+      { id: "r1", code: "sales", name: "Sales" },
+      { id: "r2", code: "pembelian", name: "Pembelian" },
+    ],
+  }), false);
+  assert.equal(isSalesRole({ ...base, roles: [{ id: "r3", code: "pemilik", name: "Pemilik" }] }), false);
+  assert.equal(isSalesRole({ ...base, roles: [] }), false);
+});
+
+test("formatBillOptionLabel menampilkan nomor internal, nomor tagihan pemasok, pemasok, dan sisa", async () => {
+  const { formatBillOptionLabel } = await import("../lib/purchasing.ts");
+  assert.equal(
+    formatBillOptionLabel({
+      number: "VB-JKT-2612-0001",
+      vendorBillNo: "INV-SUP-99",
+      vendorName: "PT Sumber Jaya",
+      outstandingAmount: "85000.00",
+    }),
+    "VB-JKT-2612-0001 (INV-SUP-99) - PT Sumber Jaya · sisa 85.000,00",
+  );
+  assert.equal(
+    formatBillOptionLabel({
+      number: "VB-JKT-2612-0002",
+      vendorBillNo: "VB-JKT-2612-0002",
+      vendorName: "PT Maju",
+      outstandingAmount: "0.00",
+    }),
+    "VB-JKT-2612-0002 - PT Maju · sisa 0,00",
+  );
+  assert.equal(
+    formatBillOptionLabel({
+      vendorBillNo: "INV-ONLY-1",
+      vendorName: "CV Karya",
+    }),
+    "INV-ONLY-1 - CV Karya",
+  );
+});

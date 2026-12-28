@@ -413,7 +413,7 @@ func (s *Service) ListSeedMarkers(ctx context.Context, actor *auth.Actor, listPa
 	}
 	listPath = strings.TrimSpace(listPath)
 	if listPath == "" {
-		return nil, shared.BadRequest("Parameter listPath wajib diisi.")
+		return nil, shared.BadRequest("Parameter alamat daftar wajib diisi.")
 	}
 	rows, err := s.pool.Query(ctx, `SELECT marker, doc_id FROM seed_marker WHERE list_path = $1`, listPath)
 	if err != nil {
@@ -440,7 +440,7 @@ func (s *Service) UpsertSeedMarker(ctx context.Context, actor *auth.Actor, listP
 	marker = strings.TrimSpace(marker)
 	docID = strings.TrimSpace(docID)
 	if listPath == "" || marker == "" || docID == "" {
-		return shared.BadRequest("listPath, marker, dan docId wajib diisi.")
+		return shared.BadRequest("Alamat daftar, penanda, dan dokumen wajib diisi.")
 	}
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO seed_marker (list_path, marker, doc_id, created_at)

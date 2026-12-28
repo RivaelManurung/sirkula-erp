@@ -102,7 +102,7 @@ func (s *Service) PrintLocationLabelsHTML(ctx context.Context, actor *auth.Actor
 	warehouseID = strings.TrimSpace(warehouseID)
 	rack = strings.TrimSpace(rack)
 	if warehouseID == "" {
-		return nil, shared.BadRequest("warehouseId wajib diisi.")
+		return nil, shared.BadRequest("Gudang wajib dipilih.")
 	}
 
 	var whCode, whName, branchID, branchCode string

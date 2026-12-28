@@ -115,7 +115,7 @@ func (s *Service) CreateToken(ctx context.Context, actor *auth.Actor, in TokenIn
 		if err != nil {
 			d, derr := time.Parse("2006-01-02", raw)
 			if derr != nil {
-				return nil, shared.BadRequest("Format expiresAt harus YYYY-MM-DD atau RFC3339.")
+				return nil, shared.BadRequest("Format tanggal kedaluwarsa harus YYYY-MM-DD atau RFC3339.")
 			}
 			t = d.Add(24*time.Hour - time.Second)
 		}

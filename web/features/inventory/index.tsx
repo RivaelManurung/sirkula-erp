@@ -286,7 +286,7 @@ export function StockTransfersScreen() {
       ...pairs({ number: "Nomor", fromWarehouseCode: "Asal", toWarehouseCode: "Tujuan" }), dateColumn("postingDate", "Tanggal"),
       statusColumn("status", "Status", docStatuses, ["received", "posted"], ["draft", "dispatched", "partially_received"], ["cancelled"]),
     ],
-    details: [...pairs({ number: "Nomor", fromWarehouseCode: "Gudang asal", toWarehouseCode: "Gudang tujuan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris transfer")],
+    details: [...pairs({ number: "Nomor", fromWarehouseName: "Gudang asal", toWarehouseName: "Gudang tujuan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris transfer")],
     filters: [
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
       { key: "status", label: "Semua status", options: choices(docStatuses), server: true },

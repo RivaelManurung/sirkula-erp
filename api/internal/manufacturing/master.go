@@ -120,7 +120,7 @@ func (s *Service) CreateWorkCenter(ctx context.Context, actor *auth.Actor, in Wo
 	code := strings.TrimSpace(in.Code)
 	name := strings.TrimSpace(in.Name)
 	if code == "" || name == "" || in.BranchID == "" {
-		return nil, shared.BadRequest("branchId, code, dan name wajib diisi.")
+		return nil, shared.BadRequest("Cabang, kode, dan nama wajib diisi.")
 	}
 	labor, err := parseNonNegDec(in.LaborRatePerHour, "laborRatePerHour")
 	if err != nil {
@@ -391,7 +391,7 @@ func (s *Service) CreateRouting(ctx context.Context, actor *auth.Actor, in Routi
 	code := strings.TrimSpace(in.Code)
 	name := strings.TrimSpace(in.Name)
 	if code == "" || name == "" || in.BranchID == "" {
-		return nil, shared.BadRequest("branchId, code, dan name wajib diisi.")
+		return nil, shared.BadRequest("Cabang, kode, dan nama wajib diisi.")
 	}
 	active := true
 	if in.Active != nil {
@@ -502,7 +502,7 @@ func replaceRoutingOpsTx(ctx context.Context, tx pgx.Tx, routingID string, ops [
 			seq = i + 1
 		}
 		if strings.TrimSpace(op.WorkCenterID) == "" || strings.TrimSpace(op.OperationName) == "" {
-			return shared.BadRequest("workCenterId dan operationName wajib diisi pada operasi routing.")
+			return shared.BadRequest("Pusat kerja dan nama operasi wajib diisi pada operasi routing.")
 		}
 		stdH, err := parseNonNegDec(op.StdHours, "stdHours")
 		if err != nil {
@@ -766,7 +766,7 @@ func (s *Service) GetBOM(ctx context.Context, actor *auth.Actor, id string) (*BO
 
 func (s *Service) insertBOMTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in BOMInput, meta system.AuditMeta) (*BOM, error) {
 	if in.BranchID == "" || in.ItemID == "" {
-		return nil, shared.BadRequest("branchId dan itemId wajib diisi.")
+		return nil, shared.BadRequest("Cabang dan barang wajib diisi.")
 	}
 	if len(in.Lines) == 0 {
 		return nil, shared.BadRequest("BOM wajib memiliki minimal satu baris bahan.")
@@ -825,7 +825,7 @@ func (s *Service) insertBOMTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor,
 	plines := make([]preparedLine, 0, len(in.Lines))
 	for _, l := range in.Lines {
 		if strings.TrimSpace(l.ItemID) == "" {
-			return nil, shared.BadRequest("itemId bahan wajib diisi.")
+			return nil, shared.BadRequest("Barang bahan wajib dipilih.")
 		}
 		qty, err := parsePosDec(l.Qty, "qty")
 		if err != nil {
@@ -836,7 +836,7 @@ func (s *Service) insertBOMTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor,
 			return nil, err
 		}
 		if scrap.GreaterThanOrEqual(decimal.NewFromInt(100)) {
-			return nil, shared.BadRequest("scrapPercent harus kurang dari 100.")
+			return nil, shared.BadRequest("Persentase sisa bahan harus kurang dari 100.")
 		}
 		var lBaseUom string
 		if err := tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, l.ItemID).Scan(&lBaseUom); err != nil {

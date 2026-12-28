@@ -44,7 +44,7 @@ func (s *Service) GetATP(
 	branchID = strings.TrimSpace(branchID)
 
 	if itemID == "" {
-		return nil, shared.BadRequest("itemId wajib diisi.")
+		return nil, shared.BadRequest("Barang wajib dipilih.")
 	}
 	permissions := []string{"inventory:view", "sales_orders:view"}
 	if err := auth.AuthorizeAny(actor, permissions, branchID); err != nil {
@@ -58,7 +58,7 @@ func (s *Service) GetATP(
 			return nil, err
 		}
 		if parsed.IsNegative() {
-			return nil, shared.BadRequest("requiredQty tidak boleh negatif.")
+			return nil, shared.BadRequest("Jumlah kebutuhan tidak boleh negatif.")
 		}
 		requiredQty = parsed
 	}
@@ -175,7 +175,7 @@ func (s *Service) GetATP(
 	}
 	incomingQty, err := decimal.NewFromString(incomingStr)
 	if err != nil {
-		return nil, shared.Internal("Format qty masuk tidak valid.", err)
+		return nil, shared.Internal("Format jumlah masuk tidak valid.", err)
 	}
 
 	today := time.Now().UTC().Truncate(24 * time.Hour)

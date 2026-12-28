@@ -537,11 +537,11 @@ func (s *Service) CheckStampDuty(ctx context.Context, amountStr, docType, refere
 
 	threshold, err := decimal.NewFromString(strings.TrimSpace(cfg.ThresholdAmount))
 	if err != nil {
-		return nil, shared.Internal("nilai thresholdAmount bea meterai tidak valid", err)
+		return nil, shared.Internal("nilai ambang batas bea meterai tidak valid", err)
 	}
 	duty, err := decimal.NewFromString(strings.TrimSpace(cfg.DutyAmount))
 	if err != nil {
-		return nil, shared.Internal("nilai dutyAmount bea meterai tidak valid", err)
+		return nil, shared.Internal("nilai nominal bea meterai tidak valid", err)
 	}
 
 	return &StampDutyCheckResult{

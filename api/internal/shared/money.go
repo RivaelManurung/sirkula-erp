@@ -59,14 +59,14 @@ var strictRateRe = regexp.MustCompile(`^\d{1,12}(\.\d{1,8})?$`)
 func ParseQty(raw string) (decimal.Decimal, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return decimal.Zero, BadRequest("nilai qty tidak boleh kosong")
+		return decimal.Zero, BadRequest("nilai jumlah tidak boleh kosong")
 	}
 	if !strictQtyRe.MatchString(trimmed) {
-		return decimal.Zero, BadRequest(fmt.Sprintf("format qty tidak valid: %s", raw))
+		return decimal.Zero, BadRequest(fmt.Sprintf("format jumlah tidak valid: %s", raw))
 	}
 	d, err := decimal.NewFromString(trimmed)
 	if err != nil {
-		return decimal.Zero, BadRequest(fmt.Sprintf("format qty tidak valid: %s", raw))
+		return decimal.Zero, BadRequest(fmt.Sprintf("format jumlah tidak valid: %s", raw))
 	}
 	return d, nil
 }

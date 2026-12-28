@@ -171,7 +171,7 @@ func (s *Service) UpsertForecast(ctx context.Context, actor *auth.Actor, in Fore
 		return nil, err
 	}
 	if in.BranchID == "" || in.ItemID == "" || strings.TrimSpace(in.Period) == "" {
-		return nil, shared.BadRequest("branchId, itemId, dan period wajib diisi.")
+		return nil, shared.BadRequest("Cabang, barang, dan periode wajib diisi.")
 	}
 	period := strings.TrimSpace(in.Period)
 	if len(period) != 7 || period[4] != '-' {
@@ -227,7 +227,7 @@ func (s *Service) ImportForecasts(ctx context.Context, actor *auth.Actor, in Imp
 			br = in.BranchID
 		}
 		if br == "" {
-			return nil, shared.BadRequest("branchId wajib diisi.")
+			return nil, shared.BadRequest("Cabang wajib dipilih.")
 		}
 		if err := authorizeAny(actor, br, "production:create", "inventory:create"); err != nil {
 			return nil, err
@@ -297,7 +297,7 @@ func (s *Service) RunMRP(ctx context.Context, actor *auth.Actor, in RunMRPInput,
 	}
 	period := strings.TrimSpace(in.Period)
 	if in.BranchID == "" || period == "" {
-		return nil, shared.BadRequest("branchId dan period wajib diisi.")
+		return nil, shared.BadRequest("Cabang dan periode wajib diisi.")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

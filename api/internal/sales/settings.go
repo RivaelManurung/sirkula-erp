@@ -613,29 +613,29 @@ func validateAndInsertPriceListItemsTx(ctx context.Context, tx pgx.Tx, priceList
 		itemID := strings.TrimSpace(it.ItemID)
 		uomID := strings.TrimSpace(it.UomID)
 		if itemID == "" || uomID == "" {
-			return shared.BadRequest("itemId dan uomId wajib diisi pada setiap baris daftar harga.")
+			return shared.BadRequest("Barang dan satuan wajib diisi pada setiap baris daftar harga.")
 		}
 		minQty := decimal.NewFromInt(1)
 		if strings.TrimSpace(it.MinQty) != "" {
 			var err error
-			minQty, err = parseStrictQty(it.MinQty, "minQty")
+			minQty, err = parseStrictQty(it.MinQty, "jumlah minimum")
 			if err != nil {
 				return err
 			}
 		}
 		if !minQty.IsPositive() {
-			return shared.BadRequest("minQty harus lebih dari 0.")
+			return shared.BadRequest("Jumlah minimum harus lebih dari 0.")
 		}
 		price, err := decimal.NewFromString(strings.TrimSpace(it.UnitPrice))
 		if err != nil || price.IsNegative() {
-			return shared.BadRequest("unitPrice harus berupa angka desimal >= 0.")
+			return shared.BadRequest("Harga satuan harus berupa angka desimal >= 0.")
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO price_list_item (id, price_list_id, item_id, uom_id, min_qty, unit_price)
 			VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric)
 		`, shared.NewID("pli"), priceListID, itemID, uomID, minQty.StringFixed(6), price.StringFixed(6)); err != nil {
 			if isUniqueViolation(err) {
-				return shared.Conflict("Duplikat kombinasi barang, satuan, dan minQty dalam daftar harga.")
+				return shared.Conflict("Duplikat kombinasi barang, satuan, dan jumlah minimum dalam daftar harga.")
 			}
 			if isForeignKeyViolation(err) {
 				return shared.BadRequest("Barang atau satuan pada daftar harga tidak ditemukan.")
@@ -658,16 +658,16 @@ func (s *Service) CreatePriceList(ctx context.Context, actor *auth.Actor, in Pri
 	}
 	effFrom := defaultDate(in.EffectiveFrom)
 	if !validDate(effFrom) {
-		return nil, shared.BadRequest("Format effectiveFrom harus YYYY-MM-DD.")
+		return nil, shared.BadRequest("Format tanggal mulai berlaku harus YYYY-MM-DD.")
 	}
 	var effTo *string
 	if strings.TrimSpace(in.EffectiveTo) != "" {
 		v := strings.TrimSpace(in.EffectiveTo)
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format effectiveTo harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal akhir berlaku harus YYYY-MM-DD.")
 		}
 		if v < effFrom {
-			return nil, shared.BadRequest("effectiveTo tidak boleh lebih awal dari effectiveFrom.")
+			return nil, shared.BadRequest("Tanggal akhir berlaku tidak boleh lebih awal dari tanggal mulai berlaku.")
 		}
 		effTo = &v
 	}
@@ -748,19 +748,19 @@ func (s *Service) UpdatePriceList(ctx context.Context, actor *auth.Actor, id str
 	if strings.TrimSpace(in.EffectiveFrom) != "" {
 		effFrom = strings.TrimSpace(in.EffectiveFrom)
 		if !validDate(effFrom) {
-			return nil, shared.BadRequest("Format effectiveFrom harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal mulai berlaku harus YYYY-MM-DD.")
 		}
 	}
 	effTo := before.EffectiveTo
 	if in.EffectiveTo != "" {
 		v := strings.TrimSpace(in.EffectiveTo)
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format effectiveTo harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal akhir berlaku harus YYYY-MM-DD.")
 		}
 		effTo = &v
 	}
 	if effTo != nil && *effTo < effFrom {
-		return nil, shared.BadRequest("effectiveTo tidak boleh lebih awal dari effectiveFrom.")
+		return nil, shared.BadRequest("Tanggal akhir berlaku tidak boleh lebih awal dari tanggal mulai berlaku.")
 	}
 	currency := strings.TrimSpace(in.Currency)
 	if currency == "" {
@@ -914,12 +914,12 @@ func (s *Service) ResolvePrice(ctx context.Context, actor *auth.Actor, customerI
 		return nil, err
 	}
 	if strings.TrimSpace(itemID) == "" || strings.TrimSpace(uomID) == "" {
-		return nil, shared.BadRequest("itemId dan uomId wajib diisi.")
+		return nil, shared.BadRequest("Barang dan satuan wajib diisi.")
 	}
 	qty := decimal.NewFromInt(1)
 	if strings.TrimSpace(qtyRaw) != "" {
 		var err error
-		qty, err = parseStrictQty(qtyRaw, "qty")
+		qty, err = parseStrictQty(qtyRaw, "jumlah")
 		if err != nil {
 			return nil, err
 		}

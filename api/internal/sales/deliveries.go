@@ -205,16 +205,16 @@ func (s *Service) SuggestBatches(ctx context.Context, actor *auth.Actor, itemID,
 		return nil, err
 	}
 	if strings.TrimSpace(itemID) == "" || strings.TrimSpace(warehouseID) == "" {
-		return nil, shared.BadRequest("itemId dan warehouseId wajib diisi.")
+		return nil, shared.BadRequest("Barang dan gudang wajib diisi.")
 	}
 	postingDate = defaultDate(postingDate)
 	if !validDate(postingDate) {
-		return nil, shared.BadRequest("Format postingDate harus YYYY-MM-DD.")
+		return nil, shared.BadRequest("Format tanggal posting harus YYYY-MM-DD.")
 	}
 	need := decimal.Zero
 	if strings.TrimSpace(qtyRaw) != "" {
 		var err error
-		need, err = parseStrictQty(qtyRaw, "qty")
+		need, err = parseStrictQty(qtyRaw, "jumlah")
 		if err != nil {
 			return nil, err
 		}
@@ -604,7 +604,7 @@ func insertDeliveryLinesTx(ctx context.Context, tx pgx.Tx, dnID string, lines []
 		itemID := strings.TrimSpace(in.ItemID)
 		whID := strings.TrimSpace(in.WarehouseID)
 		if itemID == "" || whID == "" {
-			return shared.BadRequest(fmt.Sprintf("itemId dan warehouseId wajib diisi pada baris %d.", i+1))
+			return shared.BadRequest(fmt.Sprintf("Barang dan gudang wajib diisi pada baris %d.", i+1))
 		}
 		var dnBranchID string
 		if err := tx.QueryRow(ctx, `SELECT branch_id FROM delivery_note WHERE id = $1`, dnID).Scan(&dnBranchID); err == nil {
@@ -616,9 +616,9 @@ func insertDeliveryLinesTx(ctx context.Context, tx pgx.Tx, dnID string, lines []
 		if uomID == "" {
 			_ = tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, itemID).Scan(&uomID)
 		}
-		qty, err := parseStrictQty(in.Qty, fmt.Sprintf("qty baris %d", i+1))
+		qty, err := parseStrictQty(in.Qty, fmt.Sprintf("Jumlah pada baris %d", i+1))
 		if err != nil || !qty.IsPositive() {
-			return shared.BadRequest(fmt.Sprintf("qty baris %d harus lebih dari 0.", i+1))
+			return shared.BadRequest(fmt.Sprintf("Jumlah pada baris %d harus lebih dari 0.", i+1))
 		}
 		factor, err := resolveUomFactorTx(ctx, tx, itemID, uomID)
 		if err != nil {
@@ -641,9 +641,9 @@ func insertDeliveryLinesTx(ctx context.Context, tx pgx.Tx, dnID string, lines []
 			return shared.Internal("Gagal menyimpan baris surat jalan.", err)
 		}
 		for _, a := range in.Allocations {
-			aq, err := parseStrictQty(a.BaseQty, "baseQty alokasi")
+			aq, err := parseStrictQty(a.BaseQty, "Jumlah alokasi")
 			if err != nil || !aq.IsPositive() {
-				return shared.BadRequest("baseQty alokasi harus lebih dari 0.")
+				return shared.BadRequest("Jumlah alokasi harus lebih dari 0.")
 			}
 			var batchID *string
 			var batchNo *string
@@ -678,12 +678,12 @@ func (s *Service) CreateDeliveryNote(ctx context.Context, actor *auth.Actor, in 
 		return nil, err
 	}
 	if strings.TrimSpace(in.CustomerID) == "" {
-		return nil, shared.BadRequest("customerId wajib diisi.")
+		return nil, shared.BadRequest("Pelanggan wajib dipilih.")
 	}
 	docDate := defaultDate(in.DocDate)
 	postingDate := defaultDate(in.PostingDate)
 	if !validDate(docDate) || !validDate(postingDate) {
-		return nil, shared.BadRequest("Format docDate/postingDate harus YYYY-MM-DD.")
+		return nil, shared.BadRequest("Format tanggal dokumen atau tanggal posting harus YYYY-MM-DD.")
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -758,14 +758,14 @@ func (s *Service) UpdateDeliveryNote(ctx context.Context, actor *auth.Actor, id 
 	docDate := before.DocDate
 	if v := strings.TrimSpace(in.DocDate); v != "" {
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format docDate harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal dokumen harus YYYY-MM-DD.")
 		}
 		docDate = v
 	}
 	postingDate := before.PostingDate
 	if v := strings.TrimSpace(in.PostingDate); v != "" {
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format postingDate harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal posting harus YYYY-MM-DD.")
 		}
 		postingDate = v
 	}
@@ -1457,7 +1457,7 @@ func (s *Service) MarkDeliveryNoteReceived(ctx context.Context, actor *auth.Acto
 	}
 	receiverName := strings.TrimSpace(in.ReceiverName)
 	if receiverName == "" {
-		return nil, shared.BadRequest("receiverName wajib diisi.")
+		return nil, shared.BadRequest("Nama penerima wajib diisi.")
 	}
 	receivedAt := time.Now().UTC()
 	if strings.TrimSpace(in.ReceivedAt) != "" {
@@ -1465,7 +1465,7 @@ func (s *Service) MarkDeliveryNoteReceived(ctx context.Context, actor *auth.Acto
 		if err != nil {
 			t2, err2 := time.Parse("2006-01-02", strings.TrimSpace(in.ReceivedAt))
 			if err2 != nil {
-				return nil, shared.BadRequest("Format receivedAt harus RFC3339 atau YYYY-MM-DD.")
+				return nil, shared.BadRequest("Format waktu diterima harus RFC3339 atau YYYY-MM-DD.")
 			}
 			receivedAt = t2.UTC()
 		} else {

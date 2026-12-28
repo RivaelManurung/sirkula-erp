@@ -86,18 +86,18 @@ func computeSalesLinesTx(ctx context.Context, tx pgx.Tx, refDate string, docDisc
 		itemID := strings.TrimSpace(in.ItemID)
 		uomID := strings.TrimSpace(in.UomID)
 		if itemID == "" {
-			return nil, shared.BadRequest(fmt.Sprintf("itemId wajib diisi pada baris %d.", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Barang wajib dipilih pada baris %d.", i+1))
 		}
 		if uomID == "" {
 			_ = tx.QueryRow(ctx, `SELECT base_uom_id FROM item WHERE id = $1`, itemID).Scan(&uomID)
 		}
-		qty, err := parseStrictQty(in.Qty, fmt.Sprintf("qty baris %d", i+1))
+		qty, err := parseStrictQty(in.Qty, fmt.Sprintf("Jumlah pada baris %d", i+1))
 		if err != nil || !qty.IsPositive() {
-			return nil, shared.BadRequest(fmt.Sprintf("qty baris %d harus lebih dari 0.", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Jumlah pada baris %d harus lebih dari 0.", i+1))
 		}
 		price, err := decimal.NewFromString(strings.TrimSpace(in.UnitPrice))
 		if err != nil || price.IsNegative() {
-			return nil, shared.BadRequest(fmt.Sprintf("unitPrice baris %d harus berupa angka desimal >= 0.", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Harga satuan pada baris %d harus berupa angka desimal >= 0.", i+1))
 		}
 		factor, err := resolveUomFactorTx(ctx, tx, itemID, uomID)
 		if err != nil {
@@ -110,14 +110,14 @@ func computeSalesLinesTx(ctx context.Context, tx pgx.Tx, refDate string, docDisc
 		if strings.TrimSpace(in.DiscountPercent) != "" {
 			discPct, err = decimal.NewFromString(strings.TrimSpace(in.DiscountPercent))
 			if err != nil || discPct.IsNegative() || discPct.GreaterThan(decimal.NewFromInt(100)) {
-				return nil, shared.BadRequest(fmt.Sprintf("discountPercent baris %d harus antara 0 dan 100.", i+1))
+				return nil, shared.BadRequest(fmt.Sprintf("Persen diskon pada baris %d harus antara 0 dan 100.", i+1))
 			}
 		}
 		discAmt := decimal.Zero
 		if strings.TrimSpace(in.DiscountAmount) != "" {
 			discAmt, err = shared.ParseMoney(in.DiscountAmount)
 			if err != nil || discAmt.IsNegative() {
-				return nil, shared.BadRequest(fmt.Sprintf("discountAmount baris %d harus >= 0.", i+1))
+				return nil, shared.BadRequest(fmt.Sprintf("Nominal diskon pada baris %d harus >= 0.", i+1))
 			}
 		}
 		// Persen menentukan nominal; nominal kiriman hanya dipakai bila persen nol.
@@ -138,7 +138,7 @@ func computeSalesLinesTx(ctx context.Context, tx pgx.Tx, refDate string, docDisc
 		var delivDate *string
 		if d := strings.TrimSpace(in.DeliveryDate); d != "" {
 			if !validDate(d) {
-				return nil, shared.BadRequest(fmt.Sprintf("Format deliveryDate baris %d harus YYYY-MM-DD.", i+1))
+				return nil, shared.BadRequest(fmt.Sprintf("Format tanggal kirim pada baris %d harus YYYY-MM-DD.", i+1))
 			}
 			delivDate = &d
 		}
@@ -166,7 +166,7 @@ func computeSalesLinesTx(ctx context.Context, tx pgx.Tx, refDate string, docDisc
 	if strings.TrimSpace(docDiscPctStr) != "" {
 		d, err := decimal.NewFromString(strings.TrimSpace(docDiscPctStr))
 		if err != nil || d.IsNegative() || d.GreaterThan(decimal.NewFromInt(100)) {
-			return nil, shared.BadRequest("docDiscountPercent harus antara 0 dan 100.")
+			return nil, shared.BadRequest("Persen diskon dokumen harus antara 0 dan 100.")
 		}
 		docDiscPct = d
 	}
@@ -174,7 +174,7 @@ func computeSalesLinesTx(ctx context.Context, tx pgx.Tx, refDate string, docDisc
 	if strings.TrimSpace(docDiscAmtStr) != "" {
 		d, err := shared.ParseMoney(docDiscAmtStr)
 		if err != nil || d.IsNegative() {
-			return nil, shared.BadRequest("docDiscountAmount harus >= 0.")
+			return nil, shared.BadRequest("Nominal diskon dokumen harus >= 0.")
 		}
 		docDiscAmt = d
 	}
@@ -863,16 +863,16 @@ func (s *Service) CreateQuotation(ctx context.Context, actor *auth.Actor, in Quo
 		return nil, err
 	}
 	if strings.TrimSpace(in.CustomerID) == "" {
-		return nil, shared.BadRequest("customerId wajib diisi.")
+		return nil, shared.BadRequest("Pelanggan wajib dipilih.")
 	}
 	docDate := defaultDate(in.DocDate)
 	if !validDate(docDate) {
-		return nil, shared.BadRequest("Format docDate harus YYYY-MM-DD.")
+		return nil, shared.BadRequest("Format tanggal dokumen harus YYYY-MM-DD.")
 	}
 	var validUntil *string
 	if v := strings.TrimSpace(in.ValidUntil); v != "" {
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format validUntil harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal berlaku sampai harus YYYY-MM-DD.")
 		}
 		if v < docDate {
 			return nil, shared.BadRequest("Tanggal berlaku sampai tidak boleh lebih awal dari tanggal dokumen.")
@@ -999,13 +999,13 @@ func (s *Service) UpdateQuotation(ctx context.Context, actor *auth.Actor, id str
 	if strings.TrimSpace(in.DocDate) != "" {
 		docDate = strings.TrimSpace(in.DocDate)
 		if !validDate(docDate) {
-			return nil, shared.BadRequest("Format docDate harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal dokumen harus YYYY-MM-DD.")
 		}
 	}
 	validUntil := before.ValidUntil
 	if v := strings.TrimSpace(in.ValidUntil); v != "" {
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format validUntil harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal berlaku sampai harus YYYY-MM-DD.")
 		}
 		validUntil = &v
 	}
@@ -1693,16 +1693,16 @@ func createSalesOrderTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in Sa
 		return nil, err
 	}
 	if strings.TrimSpace(in.CustomerID) == "" {
-		return nil, shared.BadRequest("customerId wajib diisi.")
+		return nil, shared.BadRequest("Pelanggan wajib dipilih.")
 	}
 	docDate := defaultDate(in.DocDate)
 	if !validDate(docDate) {
-		return nil, shared.BadRequest("Format docDate harus YYYY-MM-DD.")
+		return nil, shared.BadRequest("Format tanggal dokumen harus YYYY-MM-DD.")
 	}
 	var delivDate *string
 	if v := strings.TrimSpace(in.DeliveryDate); v != "" {
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format deliveryDate harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal kirim harus YYYY-MM-DD.")
 		}
 		delivDate = &v
 	}
@@ -1995,14 +1995,14 @@ func (s *Service) UpdateSalesOrder(ctx context.Context, actor *auth.Actor, id st
 	docDate := before.DocDate
 	if v := strings.TrimSpace(in.DocDate); v != "" {
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format docDate harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal dokumen harus YYYY-MM-DD.")
 		}
 		docDate = v
 	}
 	delivDate := before.DeliveryDate
 	if v := strings.TrimSpace(in.DeliveryDate); v != "" {
 		if !validDate(v) {
-			return nil, shared.BadRequest("Format deliveryDate harus YYYY-MM-DD.")
+			return nil, shared.BadRequest("Format tanggal kirim harus YYYY-MM-DD.")
 		}
 		delivDate = &v
 	}
@@ -2951,9 +2951,9 @@ func (s *Service) ReleaseSalesOrderReservations(ctx context.Context, actor *auth
 
 		toRelease := decimal.Zero
 		if strings.TrimSpace(in.Qty) != "" {
-			toRelease, err = parseStrictQty(in.Qty, "qty")
+			toRelease, err = parseStrictQty(in.Qty, "Jumlah")
 			if err != nil || !toRelease.IsPositive() {
-				return nil, shared.BadRequest("qty harus lebih dari 0.")
+				return nil, shared.BadRequest("Jumlah harus lebih dari 0.")
 			}
 		}
 		for _, r := range list {

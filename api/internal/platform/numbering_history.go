@@ -93,10 +93,10 @@ func (s *Service) PreviewNumbering(ctx context.Context, actor *auth.Actor, docTy
 		return nil, err
 	}
 	if docType == "" || branchID == "" || period == "" {
-		return nil, shared.BadRequest("docType, branchId, dan period wajib diisi.")
+		return nil, shared.BadRequest("Jenis dokumen, cabang, dan periode wajib diisi.")
 	}
 	if lastNumber < 0 {
-		return nil, shared.BadRequest("lastNumber tidak boleh negatif.")
+		return nil, shared.BadRequest("Nomor terakhir tidak boleh negatif.")
 	}
 
 	var series string
@@ -158,10 +158,10 @@ func (s *Service) MigrateNumbering(ctx context.Context, actor *auth.Actor, in Mi
 		return nil, shared.BadRequest("Alasan migrasi penomoran wajib diisi.")
 	}
 	if in.DocType == "" || in.BranchID == "" || in.Period == "" {
-		return nil, shared.BadRequest("docType, branchId, dan period wajib diisi.")
+		return nil, shared.BadRequest("Jenis dokumen, cabang, dan periode wajib diisi.")
 	}
 	if in.LastSeq < 0 {
-		return nil, shared.BadRequest("lastSeq tidak boleh negatif.")
+		return nil, shared.BadRequest("Urutan terakhir tidak boleh negatif.")
 	}
 	if in.Prefix == "" {
 		in.Prefix = strings.ToUpper(in.DocType)
@@ -282,7 +282,7 @@ func (s *Service) GetEntityHistory(ctx context.Context, actor *auth.Actor, entit
 	entity = strings.TrimSpace(entity)
 	entityID = strings.TrimSpace(entityID)
 	if entity == "" || entityID == "" {
-		return nil, shared.BadRequest("entity dan entityId wajib diisi.")
+		return nil, shared.BadRequest("Entitas dan dokumen wajib diisi.")
 	}
 	limit := 50
 	if len(limitOpt) > 0 && limitOpt[0] > 0 {

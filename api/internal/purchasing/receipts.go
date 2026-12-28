@@ -405,17 +405,17 @@ func saveGRLinesTx(ctx context.Context, tx pgx.Tx, receiptID, branchID, warehous
 		lineNo := i + 1
 		qtyRecv, err := shared.ParseQty(in.QtyReceived)
 		if err != nil || qtyRecv.IsNegative() {
-			return shared.BadRequest("Baris " + itoa(lineNo) + ": qty diterima tidak valid.")
+			return shared.BadRequest("Jumlah diterima pada baris " + itoa(lineNo) + " tidak valid.")
 		}
 		qtyRej := decimal.Zero
 		if strings.TrimSpace(in.QtyRejected) != "" {
 			qtyRej, err = shared.ParseQty(in.QtyRejected)
 			if err != nil || qtyRej.IsNegative() {
-				return shared.BadRequest("Baris " + itoa(lineNo) + ": qty ditolak tidak valid.")
+				return shared.BadRequest("Jumlah ditolak pada baris " + itoa(lineNo) + " tidak valid.")
 			}
 		}
 		if !qtyRecv.IsPositive() && !qtyRej.IsPositive() {
-			return shared.BadRequest("Baris " + itoa(lineNo) + ": qty diterima atau ditolak harus lebih dari 0.")
+			return shared.BadRequest("Jumlah diterima atau ditolak pada baris " + itoa(lineNo) + " harus lebih dari 0.")
 		}
 		itemID := strings.TrimSpace(in.ItemID)
 		var poLine *POLine

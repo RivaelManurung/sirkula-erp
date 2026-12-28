@@ -192,7 +192,7 @@ func (s *Service) ListEFaktur(ctx context.Context, filter EFakturFilter) ([]EFak
 func (s *Service) UpdateEFakturStatus(ctx context.Context, actorID, invoiceID string, input UpdateEFakturStatusInput, allowedBranchIDs []string) (*EFakturRow, error) {
 	invID := strings.TrimSpace(invoiceID)
 	if invID == "" {
-		return nil, shared.BadRequest("invoiceId wajib diisi")
+		return nil, shared.BadRequest("Faktur wajib dipilih")
 	}
 	targetStatus := strings.TrimSpace(input.Status)
 	if !validEFakturTransitions[targetStatus] {
@@ -434,7 +434,7 @@ func (s *Service) ExportCoretaxXML(ctx context.Context, actorID string, input Co
 			}
 		}
 		if len(cleanIDs) == 0 {
-			return nil, shared.BadRequest("invoiceIds tidak valid")
+			return nil, shared.BadRequest("Daftar faktur tidak valid")
 		}
 		where = append(where, fmt.Sprintf("si.id = ANY($%d)", idx))
 		args = append(args, cleanIDs)

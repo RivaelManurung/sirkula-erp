@@ -184,7 +184,7 @@ func (s *Service) AssignTag(ctx context.Context, actor *auth.Actor, in AssignTag
 		}
 	}
 	if entity == "" || len(ids) == 0 {
-		return nil, shared.BadRequest("entity dan entityId/entityIds wajib diisi.")
+		return nil, shared.BadRequest("Entitas dan dokumen wajib diisi.")
 	}
 	if len(ids) > 100 {
 		return nil, shared.BadRequest("Maksimal 100 dokumen per permintaan penandaan.")
@@ -255,7 +255,7 @@ func (s *Service) UnassignTag(ctx context.Context, actor *auth.Actor, entity, en
 	}
 	tagID = strings.TrimSpace(tagID)
 	if tagID == "" {
-		return shared.BadRequest("tagId wajib diisi.")
+		return shared.BadRequest("Label wajib dipilih.")
 	}
 	_, err := s.pool.Exec(ctx, `
 		DELETE FROM doc_tag_link WHERE entity = $1 AND entity_id = $2 AND tag_id = $3

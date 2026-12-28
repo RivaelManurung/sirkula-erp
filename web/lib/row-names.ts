@@ -33,7 +33,7 @@ export async function completeRows(rows: Row[], branches: { id: string; name: st
   const needs = (id: string, name: string) => rows.some((row) => row[id] && !row[name]);
   const none = new Map<string, Named>();
   const [warehouses, items, accounts] = await Promise.all([
-    needs("warehouseId", "warehouseCode") || needs("sourceWarehouseId", "fromWarehouseCode") ? lookup("warehouses") : none,
+    needs("warehouseId", "warehouseCode") || needs("sourceWarehouseId", "fromWarehouseCode") || needs("sourceWarehouseId", "fromWarehouseName") || needs("destWarehouseId", "toWarehouseName") ? lookup("warehouses") : none,
     needs("itemId", "sku") ? lookup("items") : none,
     needs("accountId", "accountCode") ? lookup("accounts") : none,
   ]);
@@ -48,8 +48,11 @@ export async function completeRows(rows: Row[], branches: { id: string; name: st
       itemName: item?.name,
       branchName: branchNames.get(text("branchId") ?? ""),
       warehouseCode: warehouses.get(text("warehouseId") ?? "")?.code,
+      warehouseName: warehouses.get(text("warehouseId") ?? "")?.name,
       fromWarehouseCode: warehouses.get(text("sourceWarehouseId") ?? "")?.code,
       toWarehouseCode: warehouses.get(text("destWarehouseId") ?? "")?.code,
+      fromWarehouseName: warehouses.get(text("sourceWarehouseId") ?? "")?.name,
+      toWarehouseName: warehouses.get(text("destWarehouseId") ?? "")?.name,
       accountCode: account?.code,
       accountName: account?.name,
       docNumber: text("docNumber") ?? sourceTypes[text("sourceType") ?? text("targetType") ?? ""],

@@ -274,7 +274,7 @@ func (s *Service) CreateReminder(ctx context.Context, actor *auth.Actor, input C
 	}
 	invoiceID := strings.TrimSpace(input.InvoiceID)
 	if invoiceID == "" {
-		return nil, shared.BadRequest("invoiceId wajib diisi.")
+		return nil, shared.BadRequest("Faktur wajib dipilih.")
 	}
 	stage := input.Stage
 	if stage < 1 || stage > 3 {
@@ -313,10 +313,10 @@ func (s *Service) CreateReminder(ctx context.Context, actor *auth.Actor, input C
 		return nil, err
 	}
 	if reqBranch := strings.TrimSpace(input.BranchID); reqBranch != "" && reqBranch != invBranchID {
-		return nil, shared.BadRequest("branchId tidak sesuai dengan cabang faktur.")
+		return nil, shared.BadRequest("Cabang tidak sesuai dengan cabang faktur.")
 	}
 	if reqCust := strings.TrimSpace(input.CustomerID); reqCust != "" && reqCust != invCustomerID {
-		return nil, shared.BadRequest("customerId tidak sesuai dengan pelanggan faktur.")
+		return nil, shared.BadRequest("Pelanggan tidak sesuai dengan pelanggan faktur.")
 	}
 
 	id := shared.NewID("rem")
@@ -412,7 +412,7 @@ func (s *Service) CreatePromise(ctx context.Context, actor *auth.Actor, input Cr
 	}
 	invoiceID := strings.TrimSpace(input.InvoiceID)
 	if invoiceID == "" {
-		return nil, shared.BadRequest("invoiceId wajib diisi.")
+		return nil, shared.BadRequest("Faktur wajib dipilih.")
 	}
 	promisedDate, err := parseDate(input.PromisedDate)
 	if err != nil {
@@ -423,7 +423,7 @@ func (s *Service) CreatePromise(ctx context.Context, actor *auth.Actor, input Cr
 		return nil, err
 	}
 	if !amount.IsPositive() {
-		return nil, shared.BadRequest("promisedAmount harus lebih dari 0.")
+		return nil, shared.BadRequest("Nominal janji bayar harus lebih dari 0.")
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -448,10 +448,10 @@ func (s *Service) CreatePromise(ctx context.Context, actor *auth.Actor, input Cr
 		return nil, err
 	}
 	if reqBranch := strings.TrimSpace(input.BranchID); reqBranch != "" && reqBranch != invBranchID {
-		return nil, shared.BadRequest("branchId tidak sesuai dengan cabang faktur.")
+		return nil, shared.BadRequest("Cabang tidak sesuai dengan cabang faktur.")
 	}
 	if reqCust := strings.TrimSpace(input.CustomerID); reqCust != "" && reqCust != invCustomerID {
-		return nil, shared.BadRequest("customerId tidak sesuai dengan pelanggan faktur.")
+		return nil, shared.BadRequest("Pelanggan tidak sesuai dengan pelanggan faktur.")
 	}
 
 	id := shared.NewID("prm")
@@ -550,7 +550,7 @@ func (s *Service) UpdatePromise(ctx context.Context, actor *auth.Actor, id strin
 			return nil, err
 		}
 		if !dec.IsPositive() {
-			return nil, shared.BadRequest("promisedAmount harus lebih dari 0.")
+			return nil, shared.BadRequest("Nominal janji bayar harus lebih dari 0.")
 		}
 		newAmount = shared.FormatMoney(dec)
 	}

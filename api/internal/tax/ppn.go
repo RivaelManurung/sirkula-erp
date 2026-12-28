@@ -477,7 +477,7 @@ func (s *Service) ImportInputVATMatches(ctx context.Context, actorID, period str
 	for i, r := range rows {
 		invNo := strings.TrimSpace(r.InvoiceNumber)
 		if invNo == "" {
-			return nil, shared.BadRequest(fmt.Sprintf("baris %d: invoiceNumber wajib diisi", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("baris %d: nomor faktur wajib diisi", i+1))
 		}
 		dppDec, err := parseDecimalStrict(r.DPP, fmt.Sprintf("baris %d dpp", i+1))
 		if err != nil {

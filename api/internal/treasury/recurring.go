@@ -253,7 +253,7 @@ func (s *Service) CreateRecurringTemplate(ctx context.Context, actor *auth.Actor
 		return nil, shared.BadRequest("Frekuensi harus monthly, quarterly, atau yearly.")
 	}
 	if !validDate(in.NextRunDate) {
-		return nil, shared.BadRequest("Format nextRunDate tidak valid (gunakan YYYY-MM-DD).")
+		return nil, shared.BadRequest("Format tanggal jalan berikutnya tidak valid (gunakan YYYY-MM-DD).")
 	}
 	if strings.TrimSpace(in.EndDate) != "" && (!validDate(in.EndDate) || in.EndDate < in.NextRunDate) {
 		return nil, shared.BadRequest("Tanggal akhir tidak valid atau sebelum tanggal jalan berikutnya.")
@@ -342,7 +342,7 @@ func (s *Service) UpdateRecurringTemplate(ctx context.Context, actor *auth.Actor
 	if in.NextRunDate != nil && strings.TrimSpace(*in.NextRunDate) != "" {
 		nextRunDate = strings.TrimSpace(*in.NextRunDate)
 		if !validDate(nextRunDate) {
-			return nil, shared.BadRequest("Format nextRunDate tidak valid (gunakan YYYY-MM-DD).")
+			return nil, shared.BadRequest("Format tanggal jalan berikutnya tidak valid (gunakan YYYY-MM-DD).")
 		}
 	}
 	var endDate *string = before.EndDate
@@ -352,7 +352,7 @@ func (s *Service) UpdateRecurringTemplate(ctx context.Context, actor *auth.Actor
 			endDate = nil
 		} else {
 			if !validDate(trimmed) || trimmed < nextRunDate {
-				return nil, shared.BadRequest("Tanggal akhir tidak valid atau sebelum nextRunDate.")
+				return nil, shared.BadRequest("Tanggal akhir tidak valid atau sebelum tanggal jalan berikutnya.")
 			}
 			endDate = &trimmed
 		}
@@ -419,7 +419,7 @@ func (s *Service) RunRecurringTemplates(ctx context.Context, actor *auth.Actor, 
 		asOfDate = shared.TodayDate(shared.DefaultTimezone)
 	}
 	if !validDate(asOfDate) {
-		return nil, shared.BadRequest("Format asOfDate tidak valid (gunakan YYYY-MM-DD).")
+		return nil, shared.BadRequest("Format tanggal acuan tidak valid (gunakan YYYY-MM-DD).")
 	}
 	var w where
 	w.add("t.next_run_date <= ?::date", asOfDate)

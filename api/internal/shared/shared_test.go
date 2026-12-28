@@ -104,3 +104,18 @@ func TestRedactValueRemovesSecrets(t *testing.T) {
 		t.Fatalf("expected note untouched, got %v", nested["note"])
 	}
 }
+
+func TestParseQtyUserFriendlyErrorMessages(t *testing.T) {
+	for _, input := range []string{"", "abc", "1e2"} {
+		_, err := ParseQty(input)
+		if err == nil {
+			t.Fatalf("ParseQty(%q) expected error, got nil", input)
+		}
+		if strings.Contains(strings.ToLower(err.Error()), "qty") {
+			t.Fatalf("ParseQty(%q) error should not expose technical 'qty': %s", input, err.Error())
+		}
+		if !strings.Contains(strings.ToLower(err.Error()), "jumlah") {
+			t.Fatalf("ParseQty(%q) error should use user-facing 'jumlah': %s", input, err.Error())
+		}
+	}
+}

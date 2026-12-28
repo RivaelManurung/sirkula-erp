@@ -5,7 +5,7 @@ import { today } from "@/lib/business-date";
 import { apiAll, has, isSalesRole, type SessionUser } from "@/lib/api";
 import type { Field } from "@/components/document-form";
 import type { Option } from "@/components/filter-bar";
-import { keptFields, parseJson, paymentLines, paymentRows, receiptAllocations } from "@/lib/purchasing";
+import { formatBillOptionLabel, keptFields, parseJson, paymentLines, paymentRows, receiptAllocations } from "@/lib/purchasing";
 
 export type Dict = Record<string, string>;
 export type Row = Record<string, unknown>;
@@ -31,7 +31,7 @@ export type Opts = {
   items: ItemOpt[];
   prs: Option[];
   pos: (Option & { branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string; onHold?: boolean })[];
-  receipts: Option[];
+  receipts: (Option & { vendorId?: string; branchId?: string })[];
   bills: Option[];
   billInfo: Record<string, { vendorId: string; outstandingAmount: string }>;
   branchName: Record<string, string>;
@@ -116,7 +116,7 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     list<{ id: string; sku: string; name: string; itemType: string; baseUomId: string; hasBatch: boolean; hasSerial: boolean }>("/items").catch(() => []),
     list<{ id: string; number?: string }>("/purchase-requests?status=posted").catch(() => []),
     scoped<{ id: string; number?: string; vendorName?: string; branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string; onHold?: boolean }>("/purchase-orders?status=posted", allowPurchaseOrders),
-    list<{ id: string; number?: string; vendorName?: string }>("/goods-receipts?status=posted").catch(() => []),
+    list<{ id: string; number?: string; vendorName?: string; vendorId?: string; branchId?: string }>("/goods-receipts?status=posted").catch(() => []),
     scoped<{ id: string; number?: string; vendorBillNo?: string; vendorName?: string; vendorId: string; outstandingAmount: string }>("/vendor-bills?status=posted", !isSalesRole(user) && allow("invoices_payments:view")),
   ]);
   const branches = branchRes;
@@ -136,8 +136,8 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     items: itemOpts,
     prs: prs.map((p) => ({ value: p.id, label: p.number ?? "Belum bernomor" })),
     pos: pos.map((p) => ({ value: p.id, branchId: p.branchId, vendorId: p.vendorId, receiveStatus: p.receiveStatus, billStatus: p.billStatus, onHold: p.onHold, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
-    receipts: receipts.map((p) => ({ value: p.id, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
-    bills: bills.map((p) => ({ value: p.id, label: `${p.number ?? p.vendorBillNo ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    receipts: receipts.map((p) => ({ value: p.id, vendorId: p.vendorId, branchId: p.branchId, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    bills: bills.map((p) => ({ value: p.id, label: formatBillOptionLabel(p) })),
     billInfo: Object.fromEntries(bills.map((b) => [b.id, { vendorId: b.vendorId, outstandingAmount: b.outstandingAmount }])),
     branchName: Object.fromEntries(branches.map((b) => [b.id, b.name])),
     vendorName: Object.fromEntries(vendorRows.map((v) => [v.id, v.name])),

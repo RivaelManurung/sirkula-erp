@@ -98,15 +98,15 @@ func (s *Service) ListMinStock(ctx context.Context, branchIDs []string, branchID
 func (s *Service) UpdateItemMinStock(ctx context.Context, actorID, itemID, minStockQty, reorderQty string) (*MinStockRow, error) {
 	itemID = strings.TrimSpace(itemID)
 	if itemID == "" {
-		return nil, shared.BadRequest("itemID wajib diisi.")
+		return nil, shared.BadRequest("Barang wajib dipilih.")
 	}
 	minD, err := shared.ParseQty(minStockQty)
 	if err != nil || minD.IsNegative() {
-		return nil, shared.BadRequest("minStockQty harus berupa desimal >= 0.")
+		return nil, shared.BadRequest("Stok minimum harus berupa angka >= 0.")
 	}
 	reorderD, err := shared.ParseQty(reorderQty)
 	if err != nil || reorderD.IsNegative() {
-		return nil, shared.BadRequest("reorderQty harus berupa desimal >= 0.")
+		return nil, shared.BadRequest("Jumlah pesan ulang harus berupa angka >= 0.")
 	}
 
 	tx, err := s.pool.Begin(ctx)

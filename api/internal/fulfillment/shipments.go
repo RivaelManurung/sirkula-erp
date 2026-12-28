@@ -384,7 +384,7 @@ func (s *Service) DispatchShipment(ctx context.Context, actor *auth.Actor, id st
 func (s *Service) DeliverShipment(ctx context.Context, actor *auth.Actor, id string, in DeliverShipmentInput, meta system.AuditMeta) (*Shipment, error) {
 	receiver := strings.TrimSpace(in.ReceiverName)
 	if receiver == "" {
-		return nil, shared.BadRequest("Nama penerima (receiverName) wajib diisi.")
+		return nil, shared.BadRequest("Nama penerima wajib diisi.")
 	}
 
 	deliveredAt := time.Now().UTC()
@@ -394,7 +394,7 @@ func (s *Service) DeliverShipment(ctx context.Context, actor *auth.Actor, id str
 		} else if t, err := time.Parse("2006-01-02", raw); err == nil {
 			deliveredAt = t
 		} else {
-			return nil, shared.BadRequest("Format deliveredAt tidak valid (gunakan RFC3339 atau YYYY-MM-DD).")
+			return nil, shared.BadRequest("Format waktu diterima tidak valid (gunakan RFC3339 atau YYYY-MM-DD).")
 		}
 	}
 
@@ -463,7 +463,7 @@ func (s *Service) AddShipmentEvent(ctx context.Context, actor *auth.Actor, id st
 		} else if t, err := time.Parse("2006-01-02", raw); err == nil {
 			eventAt = t
 		} else {
-			return nil, shared.BadRequest("Format eventAt tidak valid.")
+			return nil, shared.BadRequest("Format waktu kejadian tidak valid.")
 		}
 	}
 

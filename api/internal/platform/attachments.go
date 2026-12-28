@@ -133,7 +133,7 @@ func (s *Service) UploadAttachment(ctx context.Context, actor *auth.Actor, entit
 		if branchID == "" {
 			branchID = access.BranchIDs[0]
 		} else if !slices.Contains(access.BranchIDs, branchID) {
-			return nil, shared.BadRequest("branchId tidak sesuai dengan cabang data induk.")
+			return nil, shared.BadRequest("Cabang tidak sesuai dengan cabang data induk.")
 		}
 	}
 	if len(content) == 0 {

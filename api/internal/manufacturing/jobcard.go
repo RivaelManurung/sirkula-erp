@@ -677,7 +677,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID, ba
 			`, batchNo).Scan(&b.ID, &b.ItemID, &b.ItemSKU, &b.BatchNo, &b.QualityStatus)
 		}
 	} else {
-		return nil, shared.BadRequest("batchId atau batchNo wajib diisi.")
+		return nil, shared.BadRequest("Batch atau nomor batch wajib diisi.")
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("Batch tidak ditemukan.")

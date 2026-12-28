@@ -166,11 +166,11 @@ func (s *Service) ListRules(ctx context.Context, docType, triggerKind string) ([
 func (s *Service) UpsertRule(ctx context.Context, actorID string, input UpsertRuleInput) (*ApprovalRule, error) {
 	docType := strings.TrimSpace(input.DocType)
 	if docType == "" {
-		return nil, shared.BadRequest("docType wajib diisi.")
+		return nil, shared.BadRequest("Jenis dokumen wajib diisi.")
 	}
 	roleID := strings.TrimSpace(input.RoleID)
 	if roleID == "" {
-		return nil, shared.BadRequest("roleId wajib diisi.")
+		return nil, shared.BadRequest("Peran wajib dipilih.")
 	}
 	level := input.Level
 	if level == 0 {
@@ -184,7 +184,7 @@ func (s *Service) UpsertRule(ctx context.Context, actorID string, input UpsertRu
 		triggerKind = "amount"
 	}
 	if !validTriggerKinds[triggerKind] {
-		return nil, shared.BadRequest("triggerKind tidak valid.")
+		return nil, shared.BadRequest("Jenis pemicu tidak valid.")
 	}
 
 	minAmtStr := strings.TrimSpace(input.MinAmount)
@@ -193,14 +193,14 @@ func (s *Service) UpsertRule(ctx context.Context, actorID string, input UpsertRu
 	}
 	minAmt, err := shared.ParseMoney(minAmtStr)
 	if err != nil || minAmt.IsNegative() {
-		return nil, shared.BadRequest("minAmount tidak valid.")
+		return nil, shared.BadRequest("Nominal minimum tidak valid.")
 	}
 
 	var thresholdPtr *string
 	if strings.TrimSpace(input.ThresholdValue) != "" {
 		tv, err := parseThresholdValue(input.ThresholdValue)
 		if err != nil || tv.IsNegative() {
-			return nil, shared.BadRequest("thresholdValue tidak valid.")
+			return nil, shared.BadRequest("Nilai ambang batas tidak valid.")
 		}
 		formatted := tv.StringFixed(4)
 		thresholdPtr = &formatted
@@ -308,14 +308,14 @@ func (s *Service) CreateMultiLevelRequest(ctx context.Context, tx pgx.Tx, input 
 	branchID := strings.TrimSpace(input.BranchID)
 	requestedBy := strings.TrimSpace(input.RequestedBy)
 	if docType == "" || docID == "" || branchID == "" || requestedBy == "" {
-		return nil, shared.BadRequest("docType, docId, branchId, dan requestedBy wajib diisi.")
+		return nil, shared.BadRequest("Jenis dokumen, ID dokumen, cabang, dan pemohon wajib diisi.")
 	}
 	triggerKind := strings.TrimSpace(input.TriggerKind)
 	if triggerKind == "" {
 		triggerKind = "amount"
 	}
 	if !validTriggerKinds[triggerKind] {
-		return nil, shared.BadRequest("triggerKind tidak valid.")
+		return nil, shared.BadRequest("Jenis pemicu tidak valid.")
 	}
 	amtStr := strings.TrimSpace(input.Amount)
 	if amtStr == "" {
@@ -330,7 +330,7 @@ func (s *Service) CreateMultiLevelRequest(ctx context.Context, tx pgx.Tx, input 
 	if strings.TrimSpace(input.TriggerValue) != "" {
 		tv, tErr := parseThresholdValue(input.TriggerValue)
 		if tErr != nil || tv.IsNegative() {
-			return nil, shared.BadRequest("triggerValue tidak valid.")
+			return nil, shared.BadRequest("Nilai pemicu tidak valid.")
 		}
 		triggerVal = tv
 	}

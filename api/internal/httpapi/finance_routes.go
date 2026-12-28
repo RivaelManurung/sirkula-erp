@@ -1093,7 +1093,7 @@ func (s *Server) registerFinanceRoutes(prot *gin.RouterGroup) {
 		}
 		// The comment inherits the record's branch.
 		if in.BranchID != "" && !slices.Contains(access.BranchIDs, in.BranchID) {
-			writeErr(c, shared.BadRequest("branchId tidak sesuai dengan cabang data."))
+			writeErr(c, shared.BadRequest("Cabang tidak sesuai dengan cabang data."))
 			return
 		}
 		if in.BranchID == "" && len(access.BranchIDs) > 0 {

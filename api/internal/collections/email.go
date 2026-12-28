@@ -225,7 +225,7 @@ func (s *Service) UpdateEmailSettings(ctx context.Context, actor *auth.Actor, in
 		trimmed := strings.TrimSpace(*input.FromEmail)
 		if trimmed != "" {
 			if _, perr := mail.ParseAddress(trimmed); perr != nil {
-				return nil, shared.BadRequest("fromEmail tidak valid.")
+				return nil, shared.BadRequest("Email pengirim tidak valid.")
 			}
 		}
 		fromEmail = trimmed
@@ -382,7 +382,7 @@ func (s *Service) SendDocumentEmail(ctx context.Context, actor *auth.Actor, inpu
 	entity := strings.ToLower(strings.TrimSpace(input.Entity))
 	entityID := strings.TrimSpace(input.EntityID)
 	if entity == "" || entityID == "" {
-		return nil, shared.BadRequest("entity dan entityId wajib diisi.")
+		return nil, shared.BadRequest("Entitas dan dokumen wajib diisi.")
 	}
 
 	recipients := make([]string, 0, len(input.To))
@@ -419,7 +419,7 @@ func (s *Service) SendDocumentEmail(ctx context.Context, actor *auth.Actor, inpu
 		return nil, err
 	}
 	if reqBranch := strings.TrimSpace(input.BranchID); reqBranch != "" && reqBranch != doc.BranchID {
-		return nil, shared.BadRequest("branchId tidak sesuai dengan cabang dokumen.")
+		return nil, shared.BadRequest("Cabang tidak sesuai dengan cabang dokumen.")
 	}
 
 	subject := strings.TrimSpace(input.Subject)

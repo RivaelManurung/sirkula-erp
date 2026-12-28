@@ -437,7 +437,7 @@ func (s *Service) CreateWorkOrder(ctx context.Context, actor *auth.Actor, in Wor
 		return nil, err
 	}
 	if in.BranchID == "" || in.BomID == "" || in.SourceWarehouseID == "" || in.TargetWarehouseID == "" {
-		return nil, shared.BadRequest("branchId, bomId, sourceWarehouseId, dan targetWarehouseId wajib diisi.")
+		return nil, shared.BadRequest("Cabang, BOM, gudang asal, dan gudang tujuan wajib diisi.")
 	}
 	plannedQty, err := parsePosDec(in.PlannedQty, "plannedQty")
 	if err != nil {
@@ -454,7 +454,7 @@ func (s *Service) CreateWorkOrder(ctx context.Context, actor *auth.Actor, in Wor
 	// D-18: validasi format postingDate jika diisi.
 	if pd := strings.TrimSpace(in.PostingDate); pd != "" {
 		if _, err := time.Parse("2006-01-02", pd); err != nil {
-			return nil, shared.BadRequest("Format postingDate tidak valid (gunakan YYYY-MM-DD).")
+			return nil, shared.BadRequest("Format tanggal posting tidak valid (gunakan YYYY-MM-DD).")
 		}
 	}
 	mode := strings.TrimSpace(in.ConsumptionMode)

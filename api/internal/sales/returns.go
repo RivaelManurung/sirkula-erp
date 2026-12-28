@@ -448,9 +448,9 @@ func (s *Service) CreateSalesReturn(ctx context.Context, actor *auth.Actor, in S
 
 	asked := map[string]decimal.Decimal{}
 	for i, l := range in.Lines {
-		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Baris %d qty", i+1))
+		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Jumlah pada baris %d", i+1))
 		if err != nil || !qty.IsPositive() {
-			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty harus lebih dari 0.", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Jumlah pada baris %d harus lebih dari 0.", i+1))
 		}
 		var dnBaseStr, dnRetStr, dnCostStr, dnItemID, dnUomID string
 		err = tx.QueryRow(ctx, `
@@ -554,9 +554,9 @@ func (s *Service) UpdateSalesReturn(ctx context.Context, actor *auth.Actor, id s
 	_, _ = tx.Exec(ctx, `DELETE FROM sales_return_line WHERE sales_return_id = $1`, id)
 	asked := map[string]decimal.Decimal{}
 	for i, l := range in.Lines {
-		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Baris %d qty", i+1))
+		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Jumlah pada baris %d", i+1))
 		if err != nil || !qty.IsPositive() {
-			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty harus lebih dari 0.", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Jumlah pada baris %d harus lebih dari 0.", i+1))
 		}
 		var dnBaseStr, dnRetStr, dnCostStr, dnItemID string
 		err = tx.QueryRow(ctx, `SELECT item_id, base_qty::text, qty_returned_base::text, unit_cost_out::text FROM delivery_note_line WHERE id = $1 AND delivery_note_id = $2`,
@@ -1245,9 +1245,9 @@ func (s *Service) CreateCreditNote(ctx context.Context, actor *auth.Actor, in Cr
 	}
 	var clines []compLine
 	for i, l := range in.Lines {
-		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Baris %d qty", i+1))
+		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Jumlah pada baris %d", i+1))
 		if err != nil || !qty.IsPositive() {
-			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty harus lebih dari 0.", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Jumlah pada baris %d harus lebih dari 0.", i+1))
 		}
 		up, err := shared.ParseMoney(l.UnitPrice)
 		if err != nil || up.IsNegative() {

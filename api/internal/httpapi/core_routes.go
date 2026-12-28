@@ -454,7 +454,7 @@ func (s *Server) handlePreviewNumbering(c *gin.Context) {
 	if raw := strings.TrimSpace(c.Query("lastNumber")); raw != "" {
 		v, err := strconv.Atoi(raw)
 		if err != nil || v < 0 {
-			writeErr(c, shared.BadRequest("lastNumber harus angka non-negatif."))
+			writeErr(c, shared.BadRequest("Nomor terakhir harus angka non-negatif."))
 			return
 		}
 		lastNum = v
