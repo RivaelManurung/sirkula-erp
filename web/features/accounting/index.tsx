@@ -18,7 +18,7 @@ function findScreen(path: string) {
   return screens.find((item) => item.path === path)!;
 }
 
-const journalStatuses = { draft: "Draft", posted: "Terposting", reversed: "Dibalik", cancelled: "Dibatalkan" };
+const journalStatuses = { draft: "Draf", posted: "Terposting", reversed: "Dibalik", cancelled: "Dibatalkan" };
 const lineKinds: Record<string, string> = { receivable: "Piutang", payable: "Utang", advance: "Uang muka", gl: "Buku besar" };
 
 type Line = Record<string, string | number | null | undefined> & { id?: string };
@@ -202,12 +202,12 @@ export function JournalTemplatesScreen() {
       };
     } : undefined,
     actions: (row) => canCreate ? [{
-      label: "Buat draft dari template",
+      label: "Buat draf dari template",
       edit: () => {
         // Urutan `amounts` mengikuti urutan baris template.
         const lines = (row.lines ?? []) as { side: string; accountCode?: string; accountName?: string }[];
         return {
-          title: `Buat draft — ${str(row, "name")}`,
+          title: `Buat draf — ${str(row, "name")}`,
           path: `${idPath("/journal-templates", row)}/create-draft`,
           description: "Isi nominal setiap baris. Total debit dan kredit harus sama saat jurnal diposting.",
           fields: [

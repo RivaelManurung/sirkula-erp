@@ -24,7 +24,7 @@ const txt = (r: Rec, k: string, fallback = "—") => {
 
 const abs = (value: unknown) => String(value ?? "0").replace(/^-/, "");
 
-const statusLabels: Record<string, string> = { draft: "Draft", reconciling: "Sedang dicocokkan", finalized: "Selesai" };
+const statusLabels: Record<string, string> = { draft: "Draf", reconciling: "Sedang dicocokkan", finalized: "Selesai" };
 
 function findScreen(path: string) {
   return screens.find((item) => item.path === path);

@@ -207,7 +207,7 @@ export function PipelineScreen({ path }: { path: string }) {
       }}
     />}
 
-    {form?.kind === "quote" && <QuoteForm opportunity={form.row} onClose={() => setForm(null)} onSaved={() => done("Draft penawaran dibuat.")} />}
+    {form?.kind === "quote" && <QuoteForm opportunity={form.row} onClose={() => setForm(null)} onSaved={() => done("Draf penawaran dibuat.")} />}
 
     {form?.kind === "activity" && <ActivityForm link={{ opportunityId: form.row.id }} linkName={form.row.title} branches={branches} owners={owners}
       onClose={() => setForm(null)} onSaved={() => done("Aktivitas dicatat.")} />}

@@ -19,7 +19,7 @@ export function QuoteForm({ opportunity, onClose, onSaved }: { opportunity: Oppo
   return <DocumentForm
     title="Buat penawaran"
     description={`${opportunity.subjectName} · ${opportunity.title}`}
-    submitLabel="Simpan draft penawaran"
+    submitLabel="Simpan draf penawaran"
     fields={[
       { name: "docDate", label: "Tanggal", kind: "date", required: true, value: localToday() },
       { name: "validUntil", label: "Berlaku sampai", kind: "date" },

@@ -17,14 +17,14 @@ type AuditEvent = {
 type ActivityEntry = { key: string; title: string; at: string; actor?: string | null; reason?: string | null };
 
 const actions: Record<string, string> = {
-  doc_create: "Draft dibuat",
-  doc_update: "Draft diubah",
+  doc_create: "Draf dibuat",
+  doc_update: "Draf diubah",
   doc_submit: "Diajukan untuk persetujuan",
   doc_approve: "Disetujui",
   doc_reject: "Ditolak",
   doc_post: "Diposting",
   doc_cancel: "Dibatalkan",
-  doc_amend: "Draft revisi dibuat",
+  doc_amend: "Draf revisi dibuat",
 };
 
 export function DocumentActivity({ doc, user }: { doc: FoundationDocument; user: SessionUser }) {
@@ -63,7 +63,7 @@ export function DocumentActivity({ doc, user }: { doc: FoundationDocument; user:
   if (doc.updatedAt && doc.version > 1 && !fallback.some(({ at }) => at === doc.updatedAt)) {
     fallback.unshift({ key: "update", title: doc.status === "pending_approval" ? "Diajukan untuk persetujuan" : "Dokumen diperbarui", at: doc.updatedAt });
   }
-  if (doc.createdAt) fallback.push({ key: "create", title: doc.amendedFromId ? "Draft revisi dibuat" : "Draft dibuat", at: doc.createdAt, actor: nameFor(doc.createdBy) });
+  if (doc.createdAt) fallback.push({ key: "create", title: doc.amendedFromId ? "Draf revisi dibuat" : "Draf dibuat", at: doc.createdAt, actor: nameFor(doc.createdBy) });
   const entries = audit?.events.length ? audit.events.map((event) => ({
     key: event.id, title: actions[event.action] ?? "Dokumen diperbarui", at: event.at,
     actor: event.actorId || event.actorEmail ? actorName(event.actorId, event.actorEmail) : undefined, reason: event.reason,

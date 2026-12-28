@@ -44,7 +44,7 @@ export const picks = (rows: Row[], label: (row: Row) => string = named): Option[
   rows.flatMap((row) => label(row) ? [{ value: row.id, label: label(row) }] : []);
 export const byBranch = (rows: Row[], branchId: string) =>
   rows.filter((row) => !branchId || !row.branchId || row.branchId === branchId);
-export const docLabel = (row: Row) => str(row, "docNo") || str(row, "number") || str(row, "itemSku") || "Draft";
+export const docLabel = (row: Row) => str(row, "docNo") || str(row, "number") || str(row, "itemSku") || "Draf";
 export const itemLabel = (row: Row) => [str(row, "itemSku"), str(row, "itemName")].filter(Boolean).join(" — ");
 export const itemOptions = () => list("/items?active=true").then((rows) => rows.filter((row) => row.itemType !== "service"));
 export const warehouseOptions = () => list("/warehouses?active=true");

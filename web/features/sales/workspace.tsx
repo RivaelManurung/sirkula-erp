@@ -435,7 +435,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         setDoc(res.data);
         setEditing(false);
         custom.reload();
-        setNotice("Draft tersimpan.");
+        setNotice("Draf tersimpan.");
       }
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Gagal menyimpan dokumen.");
@@ -669,7 +669,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             <strong>Terkait:</strong>{" "}
             {chain.map((c, idx) => {
               const href = salesChainTypeToHref(String(c.type ?? ""), String(c.id ?? ""));
-              const label = `${String(c.relation || "terkait")}: ${String(c.number || "Draft")}`;
+              const label = `${String(c.relation || "terkait")}: ${String(c.number || "Draf")}`;
               return (
                 <span key={`${String(c.type)}-${String(c.id)}-${idx}`} style={{ marginRight: 12 }}>
                   {href ? <Link href={href}>{label}</Link> : label}
@@ -1153,7 +1153,7 @@ function ReceiptAllocationsPanel({ doc, opts, onDone }: { doc: Row; opts: SalesO
           title="Alokasi pembayaran pelanggan"
           rows={allocs.map((a) => ({ ...a, id: String(a.id) }))}
           columns={[
-            { key: "invoiceNumber", label: "Faktur", render: (a) => String(a.invoiceNumber || (a.invoiceId ? "Draft" : "Uang muka")) },
+            { key: "invoiceNumber", label: "Faktur", render: (a) => String(a.invoiceNumber || (a.invoiceId ? "Draf" : "Uang muka")) },
             { key: "amount", label: "Jumlah", numeric: true, render: (a) => formatDecimal(String(a.amount ?? "0")) },
             {
               key: "status",

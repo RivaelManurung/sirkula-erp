@@ -73,7 +73,7 @@ export function RepacksScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat dokumen repack…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada rakit/pecah" description="Ubah bahan menjadi paket atau pecah paket tanpa work order." />
         : <DataTable rows={rows} title="Daftar rakit/pecah" columns={[
-          { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
+          { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draf") },
           { key: "postingDate", label: "Tanggal", render: (r) => String(r.postingDate ?? "—") },
           { key: "branchId", label: "Cabang", render: (r) => branches.find((b) => b.id === r.branchId)?.name ?? "—" },
           { key: "notes", label: "Catatan", render: (r) => String(r.notes ?? "—") },
@@ -96,7 +96,7 @@ export function RepacksScreen({ path }: { path: string }) {
     {showCreate && (
       <DocumentForm
         title="Buat Rakit/Pecah (Repack)"
-        submitLabel="Simpan Draft"
+        submitLabel="Simpan Draf"
         fields={[
           { name: "warehouseId", label: "Gudang (menentukan cabang)", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: [w.name, branches.find((b) => b.id === w.branchId)?.name].filter(Boolean).join(" — ") })) },
           { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: today() },
@@ -113,7 +113,7 @@ export function RepacksScreen({ path }: { path: string }) {
             body: JSON.stringify(repackBody(v, items, warehouses)),
           });
           setShowCreate(false);
-          setNotice("Draft repack berhasil dibuat.");
+          setNotice("Draf repack berhasil dibuat.");
           setRevision((x) => x + 1);
         }}
       />

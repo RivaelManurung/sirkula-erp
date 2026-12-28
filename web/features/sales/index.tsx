@@ -42,7 +42,7 @@ const docStatus = statusColumn(
   "status",
   "Status",
   {
-    draft: "Draft",
+    draft: "Draf",
     pending_approval: "Menunggu persetujuan",
     approved: "Disetujui",
     posted: "Diposting",
@@ -72,7 +72,7 @@ const payStatus = statusColumn(
   ["sebagian"],
 );
 
-const docNumberColumn: Pair = { key: "docNumber", label: "Nomor", render: (r) => str(r, "docNumber") || "Draft" };
+const docNumberColumn: Pair = { key: "docNumber", label: "Nomor", render: (r) => str(r, "docNumber") || "Draf" };
 
 const findScreen = (path: string) => screens.find((s) => s.path === path);
 
@@ -95,7 +95,7 @@ export function SalesListScreen({ path }: { path: string }) {
     key: "status",
     label: "Status",
     options: [
-      { value: "draft", label: "Draft" },
+      { value: "draft", label: "Draf" },
       { value: "pending_approval", label: "Menunggu persetujuan" },
       { value: "approved", label: "Disetujui" },
       { value: "posted", label: "Diposting" },
@@ -313,7 +313,7 @@ export function TaxWithholdingSlipsScreen({ path }: { path: string }) {
       .then((r) => setTypes((r.data ?? []).map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` }))))
       .catch(() => undefined);
     loadAll<{ id: string; docNumber?: string; customerName?: string }>("/sales-invoices?status=posted")
-      .then((r) => setInvoices(r.map((i) => ({ value: i.id, label: [i.docNumber || "Draft", i.customerName].filter(Boolean).join(" — ") }))))
+      .then((r) => setInvoices(r.map((i) => ({ value: i.id, label: [i.docNumber || "Draf", i.customerName].filter(Boolean).join(" — ") }))))
       .catch(() => undefined);
   }, []);
 

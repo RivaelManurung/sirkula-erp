@@ -28,7 +28,7 @@ const docTypeLabels: Record<string, string> = {
   customer_receipt: "Penerimaan", sales_return: "Retur", credit_note: "Nota kredit",
 };
 const statusLabels: Record<string, string> = {
-  draft: "Draft", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Terposting", cancelled: "Dibatalkan",
+  draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Terposting", cancelled: "Dibatalkan",
 };
 const communicationLabels: Record<string, string> = { reminder: "Pengingat tagihan", promise: "Janji bayar", email: "Email" };
 const tabs = [
@@ -89,7 +89,7 @@ export function Customer360Screen({ path }: { path: string }) {
           : tab === "documents" ? <DataTable rows={data.documents} title="Dokumen" columns={[
             { key: "docDate", label: "Tanggal", render: (r) => showDate(r.docDate) },
             { key: "docType", label: "Jenis", render: (r) => docTypeLabels[r.docType] ?? r.docType },
-            { key: "docNumber", label: "Nomor", render: (r) => r.docNumber || "Draft" },
+            { key: "docNumber", label: "Nomor", render: (r) => r.docNumber || "Draf" },
             { key: "amount", label: "Nilai", numeric: true, render: (r) => money(r.amount) },
             { key: "status", label: "Status", render: (r) => statusLabels[r.status] ?? r.status },
           ]} />

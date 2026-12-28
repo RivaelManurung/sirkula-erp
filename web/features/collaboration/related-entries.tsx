@@ -13,7 +13,7 @@ type Rec = Record<string, unknown> & { id: string };
 const txt = (r: Rec, k: string, fallback = "—") => (r[k] == null || r[k] === "" ? fallback : String(r[k]));
 
 const statusLabels: Record<string, string> = {
-  draft: "Draft", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting",
+  draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting",
   cancelled: "Dibatalkan", reversed: "Dibalik", open: "Terbuka", closed: "Ditutup",
 };
 const kindLabel = (value: unknown) => documentKinds.find((kind) => kind.entity === value)?.label

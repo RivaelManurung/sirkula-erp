@@ -78,7 +78,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
             rows={rows}
             title="Daftar landed cost"
             columns={[
-              { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
+              { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draf") },
               { key: "postingDate", label: "Tanggal posting", render: (r) => String(r.postingDate ?? "—") },
               { key: "branchCode", label: "Cabang", render: (r) => branches.find((b) => b.id === r.branchId)?.name ?? String(r.branchCode ?? "—") },
               { key: "allocationMethod", label: "Metode alokasi", render: (r) => landedAllocationLabels[String(r.allocationMethod ?? "value")] ?? String(r.allocationMethod ?? "—") },
@@ -103,7 +103,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
     {showCreate && (
       <DocumentForm
         title="Buat Landed Cost"
-        submitLabel="Simpan Draft"
+        submitLabel="Simpan Draf"
         fields={[
           { name: "branchId", label: "Cabang", kind: "select", required: true, value: branches[0]?.id ?? "", options: branches.map((b) => ({ value: b.id, label: b.name ?? b.code ?? "" })) },
           { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: today() },
@@ -115,7 +115,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
             value: "value",
             options: Object.entries(landedAllocationLabels).map(([value, label]) => ({ value, label })),
           },
-          { name: "receiptId", label: "Penerimaan barang", kind: "select", required: true, value: receipts[0]?.id ?? "", options: receipts.map((gr) => ({ value: gr.id, label: String(gr.number || "Draft") })) },
+          { name: "receiptId", label: "Penerimaan barang", kind: "select", required: true, value: receipts[0]?.id ?? "", options: receipts.map((gr) => ({ value: gr.id, label: String(gr.number || "Draf") })) },
           { name: "chargeDescription", label: "Keterangan biaya", required: true, value: "Ongkir / Bea masuk" },
           { name: "expenseAccountId", label: "Akun biaya landed", kind: "select", required: true, value: accounts[0]?.id ?? "", options: accounts.map((a) => ({ value: a.id, label: a.code ? `${a.code} — ${a.name}` : String(a.name ?? "") })) },
           { name: "chargeAmount", label: "Nominal biaya", kind: "decimal", required: true, value: "0.00" },
@@ -135,7 +135,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
             }),
           });
           setShowCreate(false);
-          setNotice("Draft landed cost berhasil dibuat.");
+          setNotice("Draf landed cost berhasil dibuat.");
           setRevision((x) => x + 1);
         }}
       />

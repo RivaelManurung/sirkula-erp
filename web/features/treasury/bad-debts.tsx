@@ -59,7 +59,7 @@ export function BadDebtWriteoffsScreen({ path }: { path: string }) {
           </div> },
         ]} />}
 
-    {form === "create" && <DocumentForm title="Ajukan penghapusan piutang" submitLabel="Simpan draft"
+    {form === "create" && <DocumentForm title="Ajukan penghapusan piutang" submitLabel="Simpan draf"
       fields={[
         { name: "salesInvoiceId", label: "Faktur", kind: "select", required: true,
           options: open.map((i) => ({ value: i.id, label: `${text(i.docNumber)} · ${text(i.customerName)} (sisa ${formatDecimal(String(i.outstandingAmount))})` })) },
@@ -69,7 +69,7 @@ export function BadDebtWriteoffsScreen({ path }: { path: string }) {
         { name: "reason", label: "Alasan", kind: "textarea", required: true },
       ]}
       onClose={() => setForm(null)}
-      onSave={async (values) => { await post("/bad-debt-writeoffs", values); done("Draft penghapusan dibuat."); }} />}
+      onSave={async (values) => { await post("/bad-debt-writeoffs", values); done("Draf penghapusan dibuat."); }} />}
 
     {form && typeof form === "object" && <DocumentForm title={`Batalkan ${text(form.number)}`} submitLabel="Batalkan dokumen"
       fields={[{ name: "reason", label: "Alasan pembatalan", kind: "textarea", required: true }]}

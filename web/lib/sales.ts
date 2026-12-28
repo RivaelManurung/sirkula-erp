@@ -107,7 +107,7 @@ export function salesChainTypeToHref(type: string, id: string): string | undefin
 }
 
 export const salesStatusLabels: Record<string, string> = {
-  draft: "Draft",
+  draft: "Draf",
   pending_approval: "Menunggu persetujuan",
   approved: "Disetujui",
   posted: "Diposting",

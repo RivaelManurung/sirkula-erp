@@ -117,8 +117,8 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
 
     {showPrModal && rows && (
       <DocumentForm
-        title="Buat Draft Permintaan Pembelian"
-        submitLabel="Buat Draft"
+        title="Buat Draf Permintaan Pembelian"
+        submitLabel="Buat Draf"
         fields={[
           {
             name: "branchId",
@@ -151,7 +151,7 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
             }),
           });
           setShowPrModal(false);
-          setNotice("Draft permintaan pembelian berhasil dibuat.");
+          setNotice("Draf permintaan pembelian berhasil dibuat.");
           setRevision((x) => x + 1);
         }}
       />

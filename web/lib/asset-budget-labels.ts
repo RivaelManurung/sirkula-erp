@@ -1,7 +1,7 @@
 // Helper murni Fase F6 — bebas impor relatif agar dapat diuji langsung oleh node --test.
 
 export const assetStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   active: { label: "Aktif", tone: "good" },
   disposed: { label: "Dilepas", tone: "bad" },
 };
@@ -43,7 +43,7 @@ export const budgetControlModeLabels: Record<string, { label: string; tone?: "go
 };
 
 export const writeoffStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   pending_approval: { label: "Menunggu persetujuan", tone: "warn" },
   approved: { label: "Disetujui", tone: "warn" },
   posted: { label: "Terposting", tone: "good" },
@@ -58,14 +58,14 @@ export const chequeStatusLabels: Record<string, { label: string; tone?: "good" |
 };
 
 export const dropShipStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   dispatched: { label: "Dikirim pemasok", tone: "warn" },
   delivered: { label: "Diterima pelanggan", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
 
 export const settlementStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   reconciled: { label: "Terekonsiliasi", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };

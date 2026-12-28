@@ -200,13 +200,13 @@ export function SubcontractScreen() {
         ? [{ label: "Kembalikan bahan", edit: () => returnMaterials(row, remaining) }] : []),
       ...(canCancelReceipt && compareDecimal(str(row, "receivedOutputQty"), "0") > 0 ? [{ label: "Batalkan penerimaan", edit: () => cancelReceipt(row, latest) }] : []),
       ...(canCancel && row.status === "draft" ? [{ label: "Batalkan", edit: () => cancel("Batalkan order subkontrak",
-        rowPath(endpoint, row.id) + "/cancel", "Order draft akan ditandai batal.", false, row.version) }] : []),
+        rowPath(endpoint, row.id) + "/cancel", "Order draf akan ditandai batal.", false, row.version) }] : []),
     ];
   };
 
   return <ProductionList path="/production/subcontract-orders" config={{
     endpoint, item: "order subkontrak", columns, filters: [q("Cari nomor atau pemasok"), { key: "status", label: "Status",
-      options: choices({ draft: "Draft", sent: "Dikirim", partial: "Sebagian", received: "Diterima", closed: "Ditutup", cancelled: "Dibatalkan" }) }],
+      options: choices({ draft: "Draf", sent: "Dikirim", partial: "Sebagian", received: "Diterima", closed: "Ditutup", cancelled: "Dibatalkan" }) }],
     details: [...columns, ...pairs({ branchName: "Cabang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"),
       ...(canCost ? [money("serviceFee", "Biaya jasa"), money("materialCostSent", "Biaya bahan dikirim"), money("totalReceivedCost", "Nilai hasil diterima")] : []),
       arrayTable("Bahan", "materials", [...pairs({ itemSku: "SKU", itemName: "Bahan" }), qty("plannedQty", "Rencana"), qty("sentQty", "Dikirim"), qty("consumedQty", "Dikonsumsi"), qty("returnedQty", "Dikembalikan"),

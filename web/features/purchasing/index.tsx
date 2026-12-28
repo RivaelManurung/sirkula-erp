@@ -24,7 +24,7 @@ type Rec = Record<string, unknown> & { id: string };
 
 const money = (key: string, label: string): Pair => ({ key, label, numeric: true, render: (r) => str(r, key) ? formatDecimal(sumDecimals([str(r, key)])) : "—" });
 const docStatus = statusColumn("status", "Status", {
-  draft: "Draft", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting", cancelled: "Dibatalkan",
+  draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting", cancelled: "Dibatalkan",
 }, ["posted"], ["cancelled"], ["pending_approval", "approved"]);
 const payStatus = statusColumn("paymentStatus", "Pembayaran", { belum: "Belum", sebagian: "Sebagian", lunas: "Lunas" }, ["lunas"], [], ["sebagian"]);
 const matchStatus = statusColumn("matchStatus", "Cocok 3 arah", { cocok: "Cocok", selisih: "Selisih", tidak_berlaku: "Tidak berlaku" }, ["cocok"], ["selisih"]);
@@ -59,7 +59,7 @@ export function PurchaseListScreen({ path }: { path: string }) {
     "requests": listConfig("requests", "/purchase-requests", [
       { key: "number", label: "Nomor", render: (row) => str(row, "number") || "Belum bernomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "status", label: "Status", render: docStatus.render },
       statusColumn("orderStatus", "Dipesan", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
-    ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
+    ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draf" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "orders": listConfig("orders", "/purchase-orders", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) },
       { key: "neededDate", label: "Dibutuhkan", render: (r: Row) => str(r, "neededDate") ? showDate(str(r, "neededDate")) : "—" }, { ...docStatus, render: (r: Row) => r.onHold === true ? <Status tone="warn">Ditahan</Status> : docStatus.render?.(r) },
@@ -73,7 +73,7 @@ export function PurchaseListScreen({ path }: { path: string }) {
       filters: [
         { key: "q", label: "Cari nomor / pemasok", server: true },
         { key: "status", label: "Status", server: true, options: [
-          { value: "draft", label: "Draft" }, { value: "pending_approval", label: "Menunggu persetujuan" },
+          { value: "draft", label: "Draf" }, { value: "pending_approval", label: "Menunggu persetujuan" },
           { value: "approved", label: "Disetujui" }, { value: "posted", label: "Diposting" }, { value: "cancelled", label: "Dibatalkan" },
         ] },
         { key: "vendorId", label: "Pemasok", server: true, advanced: true, options: vendors },
@@ -86,7 +86,7 @@ export function PurchaseListScreen({ path }: { path: string }) {
     "bills": listConfig("bills", "/vendor-bills", [
       { key: "vendorBillNo", label: "Nomor tagihan" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus, matchStatus,
       money("amountPayable", "Jumlah dibayar"), money("outstandingAmount", "Sisa utang"), payStatus,
-    ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
+    ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draf" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "payments": listConfig("payments", "/payments", [
       { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       { key: "kind", label: "Jenis", render: (r) => r.kind === "advance" ? "Uang muka" : "Pembayaran" },
@@ -288,6 +288,7 @@ export function ApprovalRulesScreen({ path }: { path: string }) {
   });
   const config: ListConfig = {
     endpoint: "/approval-rules/multi-level", item: "aturan persetujuan",
+    titleOf: (r) => approvalDocLabel(str(r, "docType")),
     columns: [
       { key: "docType", label: "Jenis dokumen", render: (r) => approvalDocLabel(str(r, "docType")) },
       { key: "level", label: "Level", numeric: true },

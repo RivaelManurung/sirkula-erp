@@ -30,7 +30,7 @@ const money = (key: string, label: string): Pair => ({
 });
 
 const claimStatus = statusColumn("status", "Status", {
-  draft: "Draft", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting", cancelled: "Dibatalkan",
+  draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting", cancelled: "Dibatalkan",
 }, ["posted"], ["cancelled"], ["pending_approval", "approved"]);
 
 function findScreen(path: string) {
@@ -182,7 +182,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
         lines: kind === "petty_cash_count" ? [] : lines.filter((l) => l.expenseAccountId && l.amount).map((l) => ({ ...l, amount: money(l.amount) })),
       };
       await api("/expense-claims", { method: "POST", body: JSON.stringify(payload) });
-      setNotice("Draft klaim beban / kas kecil berhasil disimpan.");
+      setNotice("Draf klaim beban / kas kecil berhasil disimpan.");
       setCreating(false);
       setLines([{ expenseAccountId: "", description: "", amount: "", departmentId: "", projectId: "", taxCodeId: "" }]);
       setNotes("");
@@ -286,7 +286,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
           </div>
         )}
         <div className="inline-actions" style={{ marginTop: 12 }}>
-          <button type="submit" className="button primary">Simpan draft</button>
+          <button type="submit" className="button primary">Simpan draf</button>
           <button type="button" className="button" onClick={() => setCreating(false)}>Batal</button>
         </div>
       </form>
@@ -303,7 +303,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada klaim beban" description="Buat klaim beban, pengisian kas kecil, hitung fisik, atau reimbursement." />
         : <DataTable rows={rows} title="Daftar beban, kas kecil & reimbursement" columns={[
-          { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Draft") },
+          { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Draf") },
           { key: "kind", label: "Jenis", render: (r) => expenseKindLabels[txt(r, "kind", "")] ?? txt(r, "kind") },
           { key: "postingDate", label: "Tanggal", render: (r) => showDate(txt(r, "postingDate", "")) },
           { key: "branchName", label: "Cabang", render: (r) => branches.find((b) => b.value === r.branchId)?.label ?? txt(r, "branchCode") },

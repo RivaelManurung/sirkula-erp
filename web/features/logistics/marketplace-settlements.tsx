@@ -93,7 +93,7 @@ export function MarketplaceSettlementsScreen({ path }: { path: string }) {
     {showCreate && <DocumentForm
       title="Input settlement marketplace"
       description="Total potongan dihitung dari baris laporan. Isi dana cair sesuai mutasi bank."
-      submitLabel="Simpan draft"
+      submitLabel="Simpan draf"
       fields={[
         { name: "branchId", label: "Cabang", kind: "select", required: true, options: options(branches) },
         { name: "customerId", label: "Pelanggan marketplace", kind: "select", required: true, options: options(customers) },
@@ -112,7 +112,7 @@ export function MarketplaceSettlementsScreen({ path }: { path: string }) {
         if (!check.balanced) throw new Error(`Dana cair tidak seimbang. Seharusnya ${formatDecimal(check.expectedNet)} (selisih ${formatDecimal(check.variance)}).`);
         await api("/marketplace-settlements", { method: "POST", body: JSON.stringify({ ...values, ...totals, lines }) });
         setShowCreate(false);
-        setNotice("Draft settlement disimpan.");
+        setNotice("Draf settlement disimpan.");
         setRevision((x) => x + 1);
       }}
     />}

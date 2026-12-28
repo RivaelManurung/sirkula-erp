@@ -71,7 +71,7 @@ export function PickListsScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat daftar ambil…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada daftar ambil" description="Buat daftar ambil (picking) dari pesanan penjualan, lalu kemas (packing) dan cetak label koli." />
         : <DataTable rows={rows} title="Daftar ambil dan kemas" columns={[
-          { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
+          { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draf") },
           { key: "salesOrderNumber", label: "Pesanan penjualan", render: (r) => String(r.salesOrderNumber ?? "—") },
           { key: "warehouseName", label: "Gudang", render: (r) => String(r.warehouseName ?? "—") },
           { key: "status", label: "Status", render: (r) => {
@@ -98,7 +98,7 @@ export function PickListsScreen({ path }: { path: string }) {
         title="Buat Daftar Ambil (Pick List)"
         submitLabel="Simpan"
         fields={[
-          { name: "salesOrderId", label: "Pesanan penjualan", kind: "select", required: true, value: orders[0]?.id ?? "", options: orders.map((o) => ({ value: o.id, label: [o.docNumber || "Draft", o.customerName].filter(Boolean).join(" — ") })) },
+          { name: "salesOrderId", label: "Pesanan penjualan", kind: "select", required: true, value: orders[0]?.id ?? "", options: orders.map((o) => ({ value: o.id, label: [o.docNumber || "Draf", o.customerName].filter(Boolean).join(" — ") })) },
           { name: "warehouseId", label: "Gudang", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: String(w.name ?? w.code ?? "") })) },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}

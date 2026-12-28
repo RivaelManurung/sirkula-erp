@@ -76,7 +76,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat pengiriman…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada pengiriman" description="Catat ekspedisi, sopir, kendaraan, nomor resi, dan bukti terima surat jalan." />
         : <DataTable rows={rows} title="Daftar pengiriman dan ekspedisi" columns={[
-          { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draft") },
+          { key: "number", label: "Nomor", render: (r) => String(r.number ?? "Draf") },
           { key: "deliveryNoteNumber", label: "Surat jalan", render: (r) => String(r.deliveryNoteNumber ?? "—") },
           { key: "courierName", label: "Ekspedisi", render: (r) => String(r.courierName ?? "—") },
           { key: "driverName", label: "Sopir", render: (r) => String(r.driverName ?? "—") },
@@ -107,7 +107,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
         title="Catat Pengiriman & Ekspedisi"
         submitLabel="Simpan"
         fields={[
-          { name: "deliveryNoteId", label: "Surat jalan", kind: "select", required: true, value: deliveries[0]?.id ?? "", options: deliveries.map((d) => ({ value: d.id, label: [d.docNumber || "Draft", d.customerName].filter(Boolean).join(" — ") })) },
+          { name: "deliveryNoteId", label: "Surat jalan", kind: "select", required: true, value: deliveries[0]?.id ?? "", options: deliveries.map((d) => ({ value: d.id, label: [d.docNumber || "Draf", d.customerName].filter(Boolean).join(" — ") })) },
           { name: "courierName", label: "Nama ekspedisi", required: true, value: "Armada Sendiri" },
           { name: "driverName", label: "Nama sopir", value: "" },
           { name: "vehicleNo", label: "Nomor polisi kendaraan", value: "" },

@@ -1,14 +1,14 @@
 // Helper murni Fase F5 — bebas impor relatif agar dapat diuji langsung oleh node --test.
 
 export const rfqStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   sent: { label: "Terkirim", tone: "warn" },
   awarded: { label: "Dipilih", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
 
 export const landedCostStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   posted: { label: "Terposting", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
@@ -27,13 +27,13 @@ export const promoTypeLabels: Record<string, string> = {
 };
 
 export const repackStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   posted: { label: "Terposting", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
 
 export const pickListStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   confirmed: { label: "Diambil", tone: "warn" },
   packed: { label: "Dikemas", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
@@ -52,7 +52,7 @@ export const posSessionStatusLabels: Record<string, { label: string; tone?: "goo
 };
 
 export const posSaleStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
-  draft: { label: "Draft" },
+  draft: { label: "Draf" },
   posted: { label: "Lunas / Terposting", tone: "good" },
   returned: { label: "Retur", tone: "warn" },
   voided: { label: "Void", tone: "bad" },

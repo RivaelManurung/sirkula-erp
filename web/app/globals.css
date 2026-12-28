@@ -320,7 +320,7 @@ input.control-native, select.control-native { position: absolute; left: 0; botto
 .sidebar-group > div { gap: 2px; margin-left: 15px; padding: 2px 0 0 9px; border-left: 1px solid var(--border); }
 .filters > details.menu { margin-left: auto; }
 .table-region { border: 0; border-radius: 0; }
-.table-region th { background: var(--surface); border-bottom: 0; }
+.table-region th { background: var(--surface); border-bottom: 0; white-space: nowrap; }
 .table-region th:first-child { border-radius: 8px 0 0 8px; }
 .table-region th:last-child { border-radius: 0 8px 8px 0; }
 .table-region tbody tr:last-child td { border-bottom: 1px solid var(--border); }

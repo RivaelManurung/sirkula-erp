@@ -427,7 +427,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
       {!sales ? <EmptyState icon={CircleAlert} title="Memuat riwayat…" />
         : sales.length === 0 ? <EmptyState icon={ShieldAlert} title={draftSessionId ? "Belum ada draf pada sesi ini" : "Belum ada transaksi POS"} />
           : <DataTable rows={sales} title="Riwayat struk POS" columns={[
-            { key: "number", label: "No. struk", render: (r) => String(r.number ?? "Draft") },
+            { key: "number", label: "No. struk", render: (r) => String(r.number ?? "Draf") },
             { key: "docDate", label: "Tanggal", render: (r) => showDate(String(r.docDate ?? r.createdAt ?? "")) },
             { key: "isReturn", label: "Jenis", render: (r) => isReturn(r) ? "Retur" : "Penjualan" },
             { key: "grandTotal", label: "Total", numeric: true, render: (r) => formatDecimal(String(r.grandTotal ?? "0")) },

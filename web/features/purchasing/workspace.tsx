@@ -417,7 +417,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       return;
     }
     if (action.key === "create-transfer") {
-      setNotice(`Transfer stok ${String(data?.number ?? "")} dibuat sebagai draft.`);
+      setNotice(`Transfer stok ${String(data?.number ?? "")} dibuat sebagai draf.`);
       return;
     }
     setDoc(data);

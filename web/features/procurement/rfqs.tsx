@@ -102,7 +102,7 @@ export function RfqsScreen({ path }: { path: string }) {
         body: JSON.stringify({ version: current.data.version, vendorId }),
       });
       setCompareData(null);
-      setNotice("Penawaran dipilih dan draft pesanan pembelian telah dibuat.");
+      setNotice("Penawaran dipilih dan draf pesanan pembelian telah dibuat.");
       setRevision((x) => x + 1);
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memilih pemenang RFQ.");
@@ -135,7 +135,7 @@ export function RfqsScreen({ path }: { path: string }) {
             rows={rows}
             title="Daftar RFQ"
             columns={[
-              { key: "number", label: "Nomor", render: (r) => String(r.number ?? r.docNo ?? "Draft") },
+              { key: "number", label: "Nomor", render: (r) => String(r.number ?? r.docNo ?? "Draf") },
               { key: "docDate", label: "Tanggal", render: (r) => showDate(String(r.docDate ?? "")) },
               { key: "branchCode", label: "Cabang", render: (r) => branches.find((b) => b.id === r.branchId)?.name ?? String(r.branchCode ?? "—") },
               { key: "notes", label: "Catatan", render: (r) => String(r.notes ?? "—") },

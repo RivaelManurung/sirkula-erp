@@ -82,7 +82,7 @@ export function DocumentHistory({ entity, id }: { entity: string; id: string }) 
       : <ul>{result.data.map((entry) => <li key={entry.id}>
         <strong>{auditActionLabel(entry.action)}</strong>
         <span className="muted"> · {entry.actorName || entry.actorEmail || "Sistem"} · {displayTime(entry.at)}</span>
-        {entry.reason && <p>{entry.reason}</p>}
+        {entry.reason && <p>{entry.reason.replace(/\bdraft\b/g, "draf")}</p>}
         {safeChanges(entry.changes).map((change) => <p key={change.field}>{change.label} · {change.from} → {change.to}</p>)}
       </li>)}</ul>}
   </section>;

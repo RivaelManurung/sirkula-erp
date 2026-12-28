@@ -202,7 +202,7 @@ export const docConfigs: Record<string, DocConfig> = {
     chargeColumns: chargeCols,
     chargeToApi,
     actions: (doc) => doc.status === "posted" ? [
-      { key: "copy", label: "Salin ke draft baru", path: "/purchase-orders/" + String(doc.id) + "/copy" },
+      { key: "copy", label: "Salin ke draf baru", path: "/purchase-orders/" + String(doc.id) + "/copy" },
       { key: "short-close", label: "Tutup sisa", needsReason: true, path: "/purchase-orders/" + String(doc.id) + "/short-close" },
       ...(doc.shortClosed ? [{ key: "reopen", label: "Buka kembali", needsReason: true, path: "/purchase-orders/" + String(doc.id) + "/reopen" }] : []),
     ] : [],

@@ -226,12 +226,12 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
     return item;
   });
 
-  // ID database tidak pernah ditampilkan: dokumen tanpa nomor disebut Draft.
+  // ID database tidak pernah ditampilkan: dokumen tanpa nomor disebut Draf.
   const docOpt = (r: Row, noKey = "docNumber"): SalesReference => ({
     value: String(r.id ?? ""),
     branchId: r.branchId ? String(r.branchId) : undefined,
     customerId: r.customerId ? String(r.customerId) : undefined,
-    label: [String(r[noKey] || r.number || "Draft"), String(r.customerName ?? "")].filter(Boolean).join(" — "),
+    label: [String(r[noKey] || r.number || "Draf"), String(r.customerName ?? "")].filter(Boolean).join(" — "),
   });
 
   return {
@@ -258,7 +258,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
     deliveryRows: deliveries,
     invoices: invoices.map((i) => ({
       ...docOpt(i),
-      label: `${String(i.docNumber || "Draft")}${i.outstandingAmount ? ` (sisa ${formatDecimal(String(i.outstandingAmount))})` : ""}`,
+      label: `${String(i.docNumber || "Draf")}${i.outstandingAmount ? ` (sisa ${formatDecimal(String(i.outstandingAmount))})` : ""}`,
     })),
     bills: bills.map((b) => docOpt(b, "vendorBillNo")),
     branchName,
@@ -448,7 +448,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       },
       {
         key: "copy",
-        label: "Salin jadi draft baru",
+        label: "Salin jadi draf baru",
         perm: "create",
         path: "/copy",
         idempotent: true,

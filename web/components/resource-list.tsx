@@ -55,6 +55,7 @@ export type ListConfig = {
   detailEndpoint?: (row: Row) => string;
   detailHref?: (row: Row) => string;
   wideDetail?: boolean;
+  titleOf?: (row: Row) => string;
   linkableDetail?: boolean;
   filters?: Filter[];
   searchKeys?: string[];
@@ -412,7 +413,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const canCsv = !config.exportEntity;
   const visibleColumns = columns.filter((column, index) => index === 0 || !prefs.hidden.includes(column.key));
   const visibleFilters = filters;
-  const detailPage = shown && <DetailLayout key={shown.id} list={{ label: screen.title, href: pathname }} title={labelOf(shown)}
+  const detailPage = shown && <DetailLayout key={shown.id} list={{ label: screen.title, href: pathname }} title={config.titleOf?.(shown) ?? labelOf(shown)}
     href={entity ? documentHref(entity, shown.id) ?? `${pathname}?document=${encodeURIComponent(shown.id)}` : undefined}
     onBack={config.single ? undefined : closeDetail} editing={!!edit}
     identity={entity && !shown.id.startsWith("baris-") ? { entity: entity === "journal_entry" && shown.status === "draft" ? "journal_draft" : entity,

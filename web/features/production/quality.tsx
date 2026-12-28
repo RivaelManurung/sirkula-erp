@@ -203,7 +203,7 @@ export function QualityScreen() {
   return <ProductionList path="/production/quality-inspections" config={{
     endpoint, item: "inspeksi mutu", columns, filters: [
       { key: "sourceType", label: "Sumber", options: choices(sourceTypes) },
-      { key: "status", label: "Status", options: choices({ draft: "Draft", passed: "Lulus", failed: "Gagal", returned: "Diretur" }) },
+      { key: "status", label: "Status", options: choices({ draft: "Draf", passed: "Lulus", failed: "Gagal", returned: "Diretur" }) },
     ],
     details: [...columns, ...pairs({ branchName: "Cabang", warehouseCode: "Gudang pemeriksaan", inspectorName: "Pemeriksa", decisionReason: "Alasan keputusan", notes: "Catatan" }),
       dateColumn("inspectionDate", "Tanggal inspeksi"),

@@ -58,7 +58,7 @@ export function DropShipsScreen({ path }: { path: string }) {
   const canProcess = has(user, ["sales_orders:create", "purchase_orders:create", "sales_orders:post", "purchase_orders:post"]);
   const canCancel = has(user, ["sales_orders:cancel", "purchase_orders:cancel"]);
   const options = (list: Named[]) => list.map((x) => ({ value: x.id, label: x.name }));
-  const orderOptions = (list: Order[]) => list.map((o) => ({ value: o.id, label: `${o.number ?? o.docNumber ?? "Draft"} · ${o.vendorName ?? o.customerName ?? ""}` }));
+  const orderOptions = (list: Order[]) => list.map((o) => ({ value: o.id, label: `${o.number ?? o.docNumber ?? "Draf"} · ${o.vendorName ?? o.customerName ?? ""}` }));
 
   const patch = (key: number, part: Partial<Line>) => setLines((all) => all.map((l) => l.key === key ? { ...l, ...part } : l));
   const lineEditor: Field = {
@@ -106,7 +106,7 @@ export function DropShipsScreen({ path }: { path: string }) {
 
     {showCreate && <DocumentForm
       title="Buat drop-ship"
-      submitLabel="Simpan draft"
+      submitLabel="Simpan draf"
       fields={[
         { name: "branchId", label: "Cabang", kind: "select", required: true, options: options(branches) },
         { name: "docDate", label: "Tanggal", kind: "date", required: true },
@@ -125,7 +125,7 @@ export function DropShipsScreen({ path }: { path: string }) {
           return { itemId: l.itemId, qty };
         });
         await api("/drop-ships", { method: "POST", body: JSON.stringify({ ...values, lines: payload }) });
-        done("Draft drop-ship dibuat.");
+        done("Draf drop-ship dibuat.");
       }}
     />}
 
