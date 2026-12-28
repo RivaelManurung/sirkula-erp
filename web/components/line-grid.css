@@ -65,6 +65,14 @@
   width: 112px;
 }
 
+/* Nama kode pajak bisa panjang: di mode baca dibungkus, bukan melebarkan tabel. */
+.line-grid td.col-tax > span {
+  display: block;
+  max-width: 160px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .line-grid .col-subtotal {
   width: 132px;
   padding-inline: 8px;

@@ -89,7 +89,7 @@ export function BalanceSheetScreen({ path }: { path: string }) {
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data neraca" />
         : <><Totals items={[["Total aset", data.totalAssets], ["Total liabilitas", data.totalLiabilities], ["Total ekuitas", data.totalEquity], ["Liabilitas + ekuitas", data.totalLiabilitiesAndEquity],
           ...(compareAsOf ? [["Total aset pembanding", data.compareTotalAssets], ["Total liabilitas pembanding", data.compareTotalLiabilities], ["Total ekuitas pembanding", data.compareTotalEquity]] as [string, unknown][] : [])]} />
-        <DataTable rows={rows} title="Neraca" columns={[
+        <DataTable grid paginate={false} rows={rows} title="Neraca" columns={[
           { key: "section", label: "Kategori", render: (r) => String(r.section) },
           { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
           { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },
@@ -150,7 +150,7 @@ export function IncomeStatementScreen({ path }: { path: string }) {
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data laba rugi" />
         : <><Totals items={[["Total pendapatan", data.totalRevenue], ["Total beban", data.totalExpense], ["Laba bersih", data.netIncome],
           ...(compareFrom && compareTo ? [["Pendapatan pembanding", data.compareTotalRevenue], ["Beban pembanding", data.compareTotalExpense], ["Laba bersih pembanding", data.compareNetIncome]] as [string, unknown][] : [])]} />
-        <DataTable rows={rows} title="Laba rugi" columns={[
+        <DataTable grid paginate={false} rows={rows} title="Laba rugi" columns={[
           { key: "section", label: "Kategori", render: (r) => String(r.section) },
           { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
           { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },
@@ -215,7 +215,7 @@ export function CashFlowScreen({ path }: { path: string }) {
     )}
     {!data ? <EmptyState icon={CircleAlert} title="Memuat arus kas…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data arus kas" />
-        : <DataTable rows={rows} title="Arus kas" columns={[
+        : <DataTable grid paginate={false} rows={rows} title="Arus kas" columns={[
           { key: "section", label: "Aktivitas", render: (r) => String(r.section) },
           { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
           { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },

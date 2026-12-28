@@ -301,6 +301,7 @@ export function GeneralLedgerReportScreen() {
   const screen = findScreen("/finance/general-ledger");
   return <ResourceList screen={screen} config={{
     endpoint: "/reports/general-ledger",
+    report: true,
     item: "Buku besar",
     read: (result) => {
       const payload = result as { data?: Row[] | { rows?: Row[] }; rows?: Row[] };
@@ -338,6 +339,7 @@ export function TrialBalanceReportScreen() {
   const screen = findScreen("/finance/trial-balance");
   return <ResourceList screen={screen} config={{
     endpoint: "/reports/trial-balance",
+    report: true,
     item: "Neraca saldo",
     read: (result) => {
       const payload = result as { data?: Row[] | { rows?: Row[] }; rows?: Row[] };

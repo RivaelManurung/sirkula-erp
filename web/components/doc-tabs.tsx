@@ -63,10 +63,11 @@ export function DocTabs({ fields, values, onChange, decimal, children, readOnly,
   }
 
   return <>
-    {tabs.length > 1 && <div className="tabs doc-tabs" role="tablist">
+    {/* Mode baca sudah berada di bawah tab halaman rincian, jadi semua bagian ditumpuk tanpa baris tab kedua. */}
+    {!readOnly && tabs.length > 1 && <div className="tabs doc-tabs" role="tablist">
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>)}
     </div>}
-    {tabs.map(([key]) => <div key={key} hidden={tab !== key}>
+    {tabs.map(([key]) => <div key={key} hidden={!readOnly && tab !== key}>
       {fields.some((field) => tabOf(field) === key) && <details className="detail-section" open>
         <summary>{key === "main" ? "Informasi dokumen" : tabs.find(([value]) => value === key)?.[1]}</summary>
         <div className="form-fields">{fields.filter((field) => tabOf(field) === key).map(input)}</div>

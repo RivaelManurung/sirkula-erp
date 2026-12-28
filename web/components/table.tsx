@@ -26,6 +26,18 @@ function tableValue(value: ReactNode) {
   return typeof value === "string" ? displayDateValue(value) : value;
 }
 
+/** Teks yang dicari saringan kolom: nilai asli, tanggal tampilan, angka berformat, dan teks yang dirender. */
+function searchText<T>(row: T, column: Column<T>) {
+  const raw = (row as Record<string, unknown>)[column.key];
+  const rendered = column.render(row);
+  const parts = typeof rendered === "string" || typeof rendered === "number" ? [String(tableValue(String(rendered)))] : [];
+  if (typeof raw === "string" || typeof raw === "number") {
+    parts.push(String(raw), displayDateValue(String(raw)));
+    if (column.numeric) parts.push(formatDecimal(String(raw)));
+  }
+  return parts.join(" ").toLocaleLowerCase("id");
+}
+
 function rowName(row: object) {
   const data = row as Record<string, unknown>;
   for (const key of ["name", "number", "docNumber", "targetDocNumber", "docNo", "code", "accountName", "itemName"]) {
@@ -68,6 +80,7 @@ export function DataTable<T extends { id: string }>({
   onSelectionChange,
   bulkActions,
   detailHref,
+  grid = false,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -88,6 +101,8 @@ export function DataTable<T extends { id: string }>({
   onSelectionChange?: (ids: string[]) => void;
   bulkActions?: ReactNode;
   detailHref?: (row: T) => string | undefined;
+  /** Tampilan laporan: garis kotak, nomor baris, dan saringan di tiap kolom. */
+  grid?: boolean;
 }) {
   const selectAllRef = useRef<HTMLInputElement>(null);
   // Klik baris: pakai tautan/tombol di sel pertama bila ada, selain itu tampilkan rincian baris ini.
@@ -96,6 +111,14 @@ export function DataTable<T extends { id: string }>({
   const [localOffset, setLocalOffset] = useState(0);
   const [localSize, setLocalSize] = useState(pageSizes[0]);
   const local = !onPage;
+  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
+  const needles = grid ? Object.entries(columnFilters).filter(([, value]) => value.trim()) : [];
+  if (needles.length) {
+    rows = rows.filter((row) => needles.every(([key, value]) => {
+      const column = columns.find((entry) => entry.key === key);
+      return !column || searchText(row, column).includes(value.trim().toLocaleLowerCase("id"));
+    }));
+  }
   const allRows = rows;
   const totals = local && allRows.length > 0 && columns.some((column) => column.sum);
   if (local && paginate) {
@@ -175,7 +198,7 @@ export function DataTable<T extends { id: string }>({
         </div>
       </div>
     )}
-    <div className={compact ? "table-region compact" : "table-region"} tabIndex={0} role="region" aria-label={title}>
+    <div className={["table-region", compact && "compact", grid && "grid-report"].filter(Boolean).join(" ")} tabIndex={0} role="region" aria-label={title}>
       <table aria-label={title}>
         <thead>
           <tr>
@@ -190,6 +213,7 @@ export function DataTable<T extends { id: string }>({
                 />
               </th>
             )}
+            {grid && <th scope="col" className="col-number" aria-label="Nomor baris" />}
             {shownColumns.map((column) => {
               const isSorted = sortKey === column.key && (sortDir === "asc" || sortDir === "desc");
               const ariaSort = column.sortable && onSortChange
@@ -216,9 +240,18 @@ export function DataTable<T extends { id: string }>({
               );
             })}
           </tr>
+          {grid && <tr className="filter-row">
+            {selectable && <th />}
+            <th className="col-number" />
+            {shownColumns.map((column) => <th key={column.key} className={cellClass(column)}>
+              {column.label !== "Aksi" && <input type="search" value={columnFilters[column.key] ?? ""}
+                aria-label={`Saring ${column.label}${local ? "" : " di halaman ini"}`} title={local ? undefined : "Menyaring baris di halaman ini saja"}
+                onChange={(event) => { setColumnFilters({ ...columnFilters, [column.key]: event.target.value }); setLocalOffset(0); }} />}
+            </th>)}
+          </tr>}
         </thead>
         <tbody>
-          {!rows.length && <tr><td className="muted" colSpan={Math.max(1, shownColumns.length + (selectable ? 1 : 0))}>Belum ada data</td></tr>}
+          {!rows.length && <tr><td className="muted" colSpan={Math.max(1, shownColumns.length + (selectable ? 1 : 0) + (grid ? 1 : 0))}>{needles.length ? "Tidak ada baris yang cocok" : "Belum ada data"}</td></tr>}
           {rows.map((row, index) => (
             <tr key={row.id} className={selectable && selected.has(row.id) ? "row-selected clickable" : "clickable"} tabIndex={0}
               onClick={(event) => openRow(row, event)}
@@ -233,6 +266,7 @@ export function DataTable<T extends { id: string }>({
                   />
                 </td>
               )}
+              {grid && <td className="col-number">{(offset ?? 0) + index + 1}</td>}
               {shownColumns.map((column) => (
                 <td key={column.key} className={cellClass(column)}>
                   {tableValue(column.render(row))}
@@ -244,10 +278,11 @@ export function DataTable<T extends { id: string }>({
         {totals && <tfoot>
           <tr>
             {selectable && <td />}
+            {grid && <td />}
             {shownColumns.map((column, index) => (
               <td key={column.key} className={cellClass(column)}>
                 {column.sum ? formatDecimal(sumDecimals(allRows.map((row) => String((row as Record<string, unknown>)[column.key] ?? "0"))))
-                  : index === 0 ? "Total" : ""}
+                  : index === 0 ? (needles.length ? "Total tersaring" : "Total") : ""}
               </td>
             ))}
           </tr>

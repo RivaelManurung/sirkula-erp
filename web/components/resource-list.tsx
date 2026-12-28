@@ -61,6 +61,8 @@ export type ListConfig = {
   searchKeys?: string[];
   paged?: boolean;
   single?: boolean;
+  /** Laporan: tabel berkotak dengan saringan per kolom, tanpa kotak pilih. */
+  report?: boolean;
   read?: (result: unknown) => { rows: Row[]; total?: number };
   /** Lengkapi atau gabungkan baris dengan data yang tidak dikirim endpoint daftar. */
   enrich?: (rows: Row[]) => Promise<Row[]>;
@@ -506,7 +508,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
             {!!data?.commentCount && <span className="inline-actions" aria-label={`${data.commentCount} komentar`}><MessageSquare size={14} />{data.commentCount}</span>}</span>;
         },
       }] : [])]} title={screen.title} compact={compact}
-        selectable selectedIds={selectedIds} onSelectionChange={setPicked}
+        grid={config.report} selectable={!config.report} selectedIds={selectedIds} onSelectionChange={setPicked}
         bulkActions={<ActionMenu label="Aksi">
           <button type="button" onClick={() => downloadCsv(screen.title, visibleColumns, pickedRows)}>Ekspor terpilih</button>
           <button type="button" onClick={() => void navigator.clipboard.writeText(pickedRows.map(labelOf).join("\n"))
