@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { api } from "@/lib/api";
 
 export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [reveal, setReveal] = useState(false);
   return (
     <form onSubmit={async (event) => {
       event.preventDefault();
@@ -28,9 +29,17 @@ export function LoginForm() {
       <label className="form-field">Email
         <input name="email" type="email" autoComplete="username" required placeholder="nama@perusahaan.id" />
       </label>
-      <label className="form-field">Kata sandi
-        <input name="password" type="password" autoComplete="current-password" required />
-      </label>
+      <div className="form-field">
+        <label htmlFor="login-password">Kata sandi</label>
+        <div className="password-field">
+          <input id="login-password" name="password" type={reveal ? "text" : "password"} autoComplete="current-password" required />
+          <button type="button" className="button icon-button ghost" aria-pressed={reveal}
+            aria-label="Tampilkan kata sandi" title={reveal ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+            onClick={() => setReveal(!reveal)}>
+            {reveal ? <EyeOff /> : <Eye />}
+          </button>
+        </div>
+      </div>
       <button className="button primary" disabled={busy}>{busy ? "Memproses…" : "Masuk"} <ArrowRight /></button>
     </form>
   );
