@@ -29,8 +29,8 @@ type QuoteLinePreview struct {
 	UOMName           string  `json:"uomName"`
 	ConversionFactor  string  `json:"conversionFactor"`
 	Qty               string  `json:"qty"`
-	UnitPrice         string  `json:"unitPrice"`
-	LineTotal         string  `json:"lineTotal"`
+	UnitPrice         string  `json:"unitPrice,omitempty"`
+	LineTotal         string  `json:"lineTotal,omitempty"`
 	WarehouseID       *string `json:"warehouseId"`
 	Notes             *string `json:"notes"`
 }
@@ -44,7 +44,7 @@ type QuotePreview struct {
 	VendorName   string             `json:"vendorName"`
 	QuoteDate    string             `json:"quoteDate"`
 	PaymentTerms *string            `json:"paymentTerms"`
-	TotalAmount  string             `json:"totalAmount"`
+	TotalAmount  string             `json:"totalAmount,omitempty"`
 	Notes        *string            `json:"notes"`
 	Lines        []QuoteLinePreview `json:"lines"`
 }
@@ -71,6 +71,10 @@ func (s *Service) GetQuoteLinesForPO(ctx context.Context, actor *auth.Actor, quo
 	}
 	if err := auth.Authorize(actor, "purchase_orders:view", q.BranchID); err != nil {
 		return nil, err
+	}
+	hideCost := actor.ShouldHideCostForBranch("purchase_orders:view", q.BranchID)
+	if hideCost {
+		q.TotalAmount = ""
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT rql.id, rl.id, rl.item_id, COALESCE(i.sku, ''), COALESCE(i.name, ''),
@@ -106,6 +110,10 @@ func (s *Service) GetQuoteLinesForPO(ctx context.Context, actor *auth.Actor, quo
 			l.ConversionFactor = "1.000000000"
 		} else {
 			l.ConversionFactor = shared.FormatFactor(factor)
+		}
+		if hideCost {
+			l.UnitPrice = ""
+			l.LineTotal = ""
 		}
 		q.Lines = append(q.Lines, l)
 	}

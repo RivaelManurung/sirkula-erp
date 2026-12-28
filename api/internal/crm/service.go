@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,12 +65,20 @@ func need(actor *auth.Actor, perms ...string) error {
 	return nil
 }
 
-// access memeriksa cabang dan kepemilikan satu catatan.
+// ownerScopedFor checks role-based owner scoping plus per-branch ownOnly constraints on sales_orders:view.
+func ownerScopedFor(actor *auth.Actor, branchID string) bool {
+	if ownerScoped(actor) {
+		return true
+	}
+	return actor.RequiresOwnerScope("sales_orders:view") && !slices.Contains(actor.OtherOwnerBranchIDs("sales_orders:view"), branchID)
+}
+
+// access memeriksa cabang (termasuk batasan branchIds pada sales_orders:view) dan kepemilikan satu catatan.
 func access(actor *auth.Actor, branchID, ownerID string) error {
-	if !actor.HasBranch(branchID) {
+	if !actor.HasBranchFor("sales_orders:view", branchID) {
 		return shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
-	if ownerScoped(actor) && ownerID != actor.ID {
+	if ownerScopedFor(actor, branchID) && ownerID != actor.ID {
 		return shared.Forbidden("Data ini milik sales lain.")
 	}
 	return nil
@@ -93,19 +102,33 @@ func (f *filter) sql() string {
 	return strings.Join(f.where, " AND ")
 }
 
-// scope membatasi ke cabang actor (dan pemilik bila peran sales). ownerCol boleh kosong.
+func (f *filter) addOwnerScope(actor *auth.Actor, branchCol, ownerCol string) {
+	other := actor.OtherOwnerBranchIDs("sales_orders:view")
+	if len(other) == 0 {
+		f.add(ownerCol+" = ?", actor.ID)
+		return
+	}
+	f.args = append(f.args, actor.ID, other)
+	f.where = append(f.where, fmt.Sprintf("(%s = $%d OR %s = ANY($%d))", ownerCol, len(f.args)-1, branchCol, len(f.args)))
+}
+
+// scope membatasi ke cabang actor (menghormati batasan branchIds dan ownOnly pada sales_orders:view). ownerCol boleh kosong.
 func scope(actor *auth.Actor, branchID, branchCol, ownerCol string) (*filter, error) {
 	f := &filter{}
 	if branchID != "" {
-		if !actor.HasBranch(branchID) {
+		if !actor.HasBranchFor("sales_orders:view", branchID) {
 			return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 		}
 		f.add(branchCol+" = ?", branchID)
 	} else {
-		f.add(branchCol+" = ANY(?)", append([]string{}, actor.BranchIDs...))
+		f.add(branchCol+" = ANY(?)", actor.AllowedBranchIDs("sales_orders:view"))
 	}
-	if ownerCol != "" && ownerScoped(actor) {
-		f.add(ownerCol+" = ?", actor.ID)
+	if ownerCol != "" {
+		if ownerScoped(actor) {
+			f.add(ownerCol+" = ?", actor.ID)
+		} else if actor.RequiresOwnerScope("sales_orders:view") {
+			f.addOwnerScope(actor, branchCol, ownerCol)
+		}
 	}
 	return f, nil
 }
@@ -116,7 +139,7 @@ func resolveOwner(ctx context.Context, q querier, actor *auth.Actor, ownerID, br
 	if ownerID == "" || ownerID == actor.ID {
 		return actor.ID, nil
 	}
-	if ownerScoped(actor) {
+	if ownerScopedFor(actor, branchID) {
 		return "", shared.Forbidden("Anda hanya dapat memakai nama sendiri sebagai pemilik.")
 	}
 	var ok bool

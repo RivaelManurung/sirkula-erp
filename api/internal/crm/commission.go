@@ -70,8 +70,8 @@ const paidInvoicesSQL = `
 	ORDER BY x.paid_date, si.doc_number`
 
 // seesAllTargets: manajer (approve) atau akuntansi; selain itu hanya target sendiri.
-func seesAllTargets(actor *auth.Actor) bool {
-	return !ownerScoped(actor) && actor.HasAnyPermission("sales_orders:approve", "accounting:view")
+func seesAllTargets(actor *auth.Actor, branchID string) bool {
+	return !ownerScopedFor(actor, branchID) && actor.HasAnyPermission("sales_orders:approve", "accounting:view")
 }
 
 func paidInvoices(ctx context.Context, q querier, t *Target) ([]CommissionInvoice, error) {
@@ -115,8 +115,10 @@ func (s *Service) ListTargets(ctx context.Context, actor *auth.Actor, branchID s
 	if err != nil {
 		return nil, err
 	}
-	if !seesAllTargets(actor) {
+	if !actor.HasAnyPermission("sales_orders:approve", "accounting:view") || ownerScoped(actor) {
 		f.add("t.user_id = ?", actor.ID)
+	} else if actor.RequiresOwnerScope("sales_orders:view") {
+		f.addOwnerScope(actor, "t.branch_id", "t.user_id")
 	}
 	rows, err := s.pool.Query(ctx, targetSelect+` WHERE `+f.sql()+` ORDER BY t.period_start DESC, u.name`, f.args...)
 	if err != nil {
@@ -145,7 +147,7 @@ func (s *Service) TargetInvoices(ctx context.Context, actor *auth.Actor, id stri
 	if err := scanTarget(s.pool.QueryRow(ctx, targetSelect+` WHERE t.id = $1`, id), &t); err != nil {
 		return nil, loadErr(err, "Target")
 	}
-	if !actor.HasBranch(t.BranchID) || (!seesAllTargets(actor) && t.UserID != actor.ID) {
+	if !actor.HasBranchFor("sales_orders:view", t.BranchID) || (!seesAllTargets(actor, t.BranchID) && t.UserID != actor.ID) {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke target ini.")
 	}
 	return paidInvoices(ctx, s.pool, &t)

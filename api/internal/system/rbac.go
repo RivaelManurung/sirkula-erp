@@ -415,6 +415,42 @@ func (s *Service) ListRoleAudit(ctx context.Context, actor *auth.Actor, roleID s
 	return out, rows.Err()
 }
 
+// PermissionGrantDetail describes one role's grant and its own constraints without merging across roles.
+type PermissionGrantDetail struct {
+	RoleID      string                     `json:"roleId"`
+	RoleCode    string                     `json:"roleCode"`
+	RoleName    string                     `json:"roleName"`
+	Constraints *auth.PermissionConstraint `json:"constraints,omitempty"`
+	Summary     string                     `json:"summary"`
+}
+
+func summarizePermissionGrants(def auth.PermissionDef, grants []PermissionGrantDetail, rawConstraints []auth.PermissionConstraint, branchNames map[string]string) (*auth.PermissionConstraint, string) {
+	if len(grants) == 0 || len(rawConstraints) == 0 {
+		return nil, auth.DescribeGrantID(def, auth.PermissionConstraint{}, branchNames)
+	}
+	allEqual := true
+	first := rawConstraints[0]
+	for _, c := range rawConstraints[1:] {
+		if !first.Equal(c) {
+			allEqual = false
+			break
+		}
+	}
+	if allEqual {
+		var cPtr *auth.PermissionConstraint
+		if !first.IsEmpty() {
+			cc := first.Clone()
+			cPtr = &cc
+		}
+		return cPtr, auth.DescribeGrantID(def, first, branchNames)
+	}
+	parts := make([]string, 0, len(grants))
+	for _, g := range grants {
+		parts = append(parts, g.RoleName+": "+g.Summary)
+	}
+	return nil, strings.Join(parts, "; ")
+}
+
 // WhoCanEntry describes a single active user who holds the queried permission.
 type WhoCanEntry struct {
 	UserID      string                     `json:"userId"`
@@ -423,6 +459,7 @@ type WhoCanEntry struct {
 	Roles       []auth.RoleRef             `json:"roles"`
 	Branches    []auth.BranchRef           `json:"branches"`
 	Constraints *auth.PermissionConstraint `json:"constraints,omitempty"`
+	Grants      []PermissionGrantDetail    `json:"grants"`
 	Summary     string                     `json:"summary"`
 }
 
@@ -473,6 +510,7 @@ func (s *Service) WhoCan(ctx context.Context, actor *auth.Actor, permKey, branch
 		entry       WhoCanEntry
 		roleSeen    map[string]bool
 		constraints []auth.PermissionConstraint
+		grants      []PermissionGrantDetail
 	}
 	byUser := map[string]*agg{}
 	order := []string{}
@@ -496,6 +534,7 @@ func (s *Service) WhoCan(ctx context.Context, actor *auth.Actor, permKey, branch
 					Email:    uemail,
 					Roles:    []auth.RoleRef{},
 					Branches: []auth.BranchRef{},
+					Grants:   []PermissionGrantDetail{},
 				},
 				roleSeen: map[string]bool{},
 			}
@@ -506,7 +545,20 @@ func (s *Service) WhoCan(ctx context.Context, actor *auth.Actor, permKey, branch
 			a.roleSeen[rid] = true
 			a.entry.Roles = append(a.entry.Roles, auth.RoleRef{ID: rid, Code: rcode, Name: rname})
 		}
-		a.constraints = append(a.constraints, parseConstraintJSON(rawC))
+		c := parseConstraintJSON(rawC)
+		var cPtr *auth.PermissionConstraint
+		if !c.IsEmpty() {
+			cc := c.Clone()
+			cPtr = &cc
+		}
+		a.constraints = append(a.constraints, c)
+		a.grants = append(a.grants, PermissionGrantDetail{
+			RoleID:      rid,
+			RoleCode:    rcode,
+			RoleName:    rname,
+			Constraints: cPtr,
+			Summary:     auth.DescribeGrantID(def, c, branchNames),
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, shared.Internal("Gagal membaca baris pengguna.", err)
@@ -545,7 +597,8 @@ func (s *Service) WhoCan(ctx context.Context, actor *auth.Actor, permKey, branch
 	branchFilter = strings.TrimSpace(branchFilter)
 	for _, uid := range order {
 		a := byUser[uid]
-		combined := auth.CombineConstraints(a.constraints)
+		matchingGrants := a.grants
+		matchingConstraints := a.constraints
 		if branchFilter != "" {
 			hasBranch := false
 			for _, b := range a.entry.Branches {
@@ -557,30 +610,36 @@ func (s *Service) WhoCan(ctx context.Context, actor *auth.Actor, permKey, branch
 			if !hasBranch {
 				continue
 			}
-			if len(combined.BranchIDs) > 0 {
-				allowed := false
-				for _, bid := range combined.BranchIDs {
+			matchingGrants = []PermissionGrantDetail{}
+			matchingConstraints = []auth.PermissionConstraint{}
+			for i, c := range a.constraints {
+				if len(c.BranchIDs) == 0 {
+					matchingGrants = append(matchingGrants, a.grants[i])
+					matchingConstraints = append(matchingConstraints, c)
+					continue
+				}
+				for _, bid := range c.BranchIDs {
 					if bid == branchFilter {
-						allowed = true
+						matchingGrants = append(matchingGrants, a.grants[i])
+						matchingConstraints = append(matchingConstraints, c)
 						break
 					}
 				}
-				if !allowed {
-					continue
-				}
+			}
+			if len(matchingGrants) == 0 {
+				continue
 			}
 		}
-		if !combined.IsEmpty() {
-			cc := combined.Clone()
-			a.entry.Constraints = &cc
-		}
-		a.entry.Summary = auth.DescribeGrantID(def, combined, branchNames)
+		cPtr, summary := summarizePermissionGrants(def, matchingGrants, matchingConstraints, branchNames)
+		a.entry.Constraints = cPtr
+		a.entry.Grants = matchingGrants
+		a.entry.Summary = summary
 		result.Data = append(result.Data, a.entry)
 	}
 	return result, nil
 }
 
-// EffectivePermissionEntry describes one merged effective permission for a user.
+// EffectivePermissionEntry describes one effective permission for a user with per-role grants preserved.
 type EffectivePermissionEntry struct {
 	Key           string                     `json:"key"`
 	Module        string                     `json:"module"`
@@ -593,6 +652,7 @@ type EffectivePermissionEntry struct {
 	Sensitive     bool                       `json:"sensitive"`
 	SourceRoles   []string                   `json:"sourceRoles"`
 	Constraints   *auth.PermissionConstraint `json:"constraints,omitempty"`
+	Grants        []PermissionGrantDetail    `json:"grants"`
 	Summary       string                     `json:"summary"`
 }
 
@@ -634,7 +694,7 @@ func (s *Service) GetUserEffectivePermissions(ctx context.Context, actor *auth.A
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT r.name, rp.resource, rp.action, COALESCE(rp.constraints, '{}'::jsonb)
+		SELECT r.id, r.code, r.name, rp.resource, rp.action, COALESCE(rp.constraints, '{}'::jsonb)
 		FROM user_role ur
 		JOIN role r ON r.id = ur.role_id
 		JOIN role_permission rp ON rp.role_id = r.id
@@ -646,21 +706,27 @@ func (s *Service) GetUserEffectivePermissions(ctx context.Context, actor *auth.A
 	}
 	defer rows.Close()
 
+	type rawGrant struct {
+		roleID   string
+		roleCode string
+		roleName string
+		c        auth.PermissionConstraint
+	}
 	type agg struct {
-		res         string
-		act         string
-		roles       []string
-		roleSeen    map[string]bool
-		constraints []auth.PermissionConstraint
+		res      string
+		act      string
+		roles    []string
+		roleSeen map[string]bool
+		grants   []rawGrant
 	}
 	byKey := map[string]*agg{}
 	keys := []string{}
 	pairs := []auth.PermissionPair{}
 
 	for rows.Next() {
-		var rname, res, act string
+		var rid, rcode, rname, res, act string
 		var rawC []byte
-		if err := rows.Scan(&rname, &res, &act, &rawC); err != nil {
+		if err := rows.Scan(&rid, &rcode, &rname, &res, &act, &rawC); err != nil {
 			return nil, shared.Internal("Gagal memindai izin efektif.", err)
 		}
 		key := res + ":" + act
@@ -675,7 +741,12 @@ func (s *Service) GetUserEffectivePermissions(ctx context.Context, actor *auth.A
 			a.roleSeen[rname] = true
 			a.roles = append(a.roles, rname)
 		}
-		a.constraints = append(a.constraints, parseConstraintJSON(rawC))
+		a.grants = append(a.grants, rawGrant{
+			roleID:   rid,
+			roleCode: rcode,
+			roleName: rname,
+			c:        parseConstraintJSON(rawC),
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, shared.Internal("Gagal membaca baris izin efektif.", err)
@@ -702,12 +773,24 @@ func (s *Service) GetUserEffectivePermissions(ctx context.Context, actor *auth.A
 		if !ok {
 			def = auth.PermissionDef{Key: key, Resource: a.res, Action: a.act, Label: key}
 		}
-		combined := auth.CombineConstraints(a.constraints)
-		var cPtr *auth.PermissionConstraint
-		if !combined.IsEmpty() {
-			cc := combined.Clone()
-			cPtr = &cc
+		grantDetails := make([]PermissionGrantDetail, 0, len(a.grants))
+		rawConstraints := make([]auth.PermissionConstraint, 0, len(a.grants))
+		for _, g := range a.grants {
+			var cPtr *auth.PermissionConstraint
+			if !g.c.IsEmpty() {
+				cc := g.c.Clone()
+				cPtr = &cc
+			}
+			grantDetails = append(grantDetails, PermissionGrantDetail{
+				RoleID:      g.roleID,
+				RoleCode:    g.roleCode,
+				RoleName:    g.roleName,
+				Constraints: cPtr,
+				Summary:     auth.DescribeGrantID(def, g.c, branchNames),
+			})
+			rawConstraints = append(rawConstraints, g.c)
 		}
+		cPtr, summary := summarizePermissionGrants(def, grantDetails, rawConstraints, branchNames)
 		out.Permissions = append(out.Permissions, EffectivePermissionEntry{
 			Key:           key,
 			Module:        def.Module,
@@ -720,7 +803,8 @@ func (s *Service) GetUserEffectivePermissions(ctx context.Context, actor *auth.A
 			Sensitive:     def.Sensitive,
 			SourceRoles:   a.roles,
 			Constraints:   cPtr,
-			Summary:       auth.DescribeGrantID(def, combined, branchNames),
+			Grants:        grantDetails,
+			Summary:       summary,
 		})
 	}
 	return out, nil

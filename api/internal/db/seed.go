@@ -82,6 +82,16 @@ func SeedCore(ctx context.Context, connStr string, opts SeedOptions) error {
 				}
 			}
 		}
+		for _, ep := range r.ExtraPermissions {
+			permID := fmt.Sprintf("perm-%s-%s-%s", r.Code, ep.Resource, ep.Action)
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO role_permission (id, role_id, resource, action)
+				VALUES ($1, $2, $3, $4)
+				ON CONFLICT (role_id, resource, action) DO NOTHING
+			`, permID, roleID, ep.Resource, ep.Action); err != nil {
+				return fmt.Errorf("seed extra permission %s:%s: %w", ep.Resource, ep.Action, err)
+			}
+		}
 	}
 
 	// 4. Accounting periods (ADM-08)

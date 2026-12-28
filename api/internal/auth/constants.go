@@ -57,10 +57,11 @@ var Resources = []ResourceDef{
 }
 
 type DefaultRoleDef struct {
-	Code        string
-	Name        string
-	Description string
-	Permissions map[string]string
+	Code             string
+	Name             string
+	Description      string
+	Permissions      map[string]string
+	ExtraPermissions []PermissionPair
 }
 
 // DefaultRoles matches the PRD section 2 permission matrix.
@@ -98,7 +99,7 @@ var DefaultRoles = []DefaultRoleDef{
 			"deliveries":        "L",
 			"purchase_orders":   "LSE",
 			"goods_receipts":    "L",
-			"inventory":         "LSE",
+			"inventory":         "LSCE",
 			"invoices_payments": "LSE",
 			"pos":               "L",
 			"accounting":        "LE",
@@ -111,6 +112,10 @@ var DefaultRoles = []DefaultRoleDef{
 			"audit_log":         "L",
 			"branches":          "L",
 			"documents":         "LBSPCE",
+		},
+		ExtraPermissions: []PermissionPair{
+			{Resource: "sales", Action: "override_price"},
+			{Resource: "pos", Action: "override_price"},
 		},
 	},
 	{
@@ -130,6 +135,10 @@ var DefaultRoles = []DefaultRoleDef{
 			"costing":           "L",
 			"branches":          "L",
 			"documents":         "LBPSCE",
+		},
+		ExtraPermissions: []PermissionPair{
+			{Resource: "sales", Action: "override_price"},
+			{Resource: "pos", Action: "override_price"},
 		},
 	},
 	{
@@ -177,7 +186,7 @@ var DefaultRoles = []DefaultRoleDef{
 			"deliveries":      "LBPC",
 			"purchase_orders": "L",
 			"goods_receipts":  "LBPC",
-			"inventory":       "LBPE",
+			"inventory":       "LBPCE",
 			"production":      "LB",
 			"branches":        "L",
 		},

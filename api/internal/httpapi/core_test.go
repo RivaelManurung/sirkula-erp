@@ -860,11 +860,12 @@ func TestCoreEndToEndAndAcceptance(t *testing.T) {
 		}, spv, nil), http.StatusCreated)
 		mustDataMap(t, doCoreReq(t, env.router, http.MethodPost, "/api/stock-adjustments/"+adj["id"].(string)+"/post", map[string]any{"version": 1}, spv, nil), http.StatusOK)
 
-		// gudang (no inventory:cancel) denied 403
+		// sales (no inventory:cancel) denied 403; gudang now holds inventory:cancel per A-06 / migration 0076.
+		salesNoCancel := loginCookie(t, env.router, "sales.f1@sirkula.local", "SalesPass123!")
 		if deny := doCoreReq(t, env.router, http.MethodPost, "/api/stock-openings/"+opAID+"/cancel", map[string]any{
 			"version": opAPosted["version"], "reason": "batal A",
-		}, gudang, nil); deny.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 for gudang cancel, got %d", deny.Code)
+		}, salesNoCancel, nil); deny.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for sales cancel without inventory:cancel, got %d", deny.Code)
 		}
 
 		// Cancel A with supervisor => qty 0, value 0 (50 variance to inventory variance account)

@@ -153,6 +153,7 @@ var baselineEffectiveRolePermissions = map[string][]string{
 		"goods_receipts:create",
 		"goods_receipts:post",
 		"goods_receipts:view",
+		"inventory:cancel",
 		"inventory:create",
 		"inventory:export",
 		"inventory:post",
@@ -199,12 +200,14 @@ var baselineEffectiveRolePermissions = map[string][]string{
 		"inventory:view",
 		"invoices_payments:view",
 		"items:view",
+		"pos:override_price",
 		"pos:view",
 		"pricing:approve",
 		"pricing:create",
 		"pricing:post",
 		"pricing:view",
 		"purchase_orders:view",
+		"sales:override_price",
 		"sales_orders:approve",
 		"sales_orders:cancel",
 		"sales_orders:create",
@@ -255,6 +258,7 @@ var baselineEffectiveRolePermissions = map[string][]string{
 		"hr_payroll:approve",
 		"hr_payroll:view",
 		"inventory:approve",
+		"inventory:cancel",
 		"inventory:export",
 		"inventory:view",
 		"invoices_payments:approve",
@@ -262,6 +266,7 @@ var baselineEffectiveRolePermissions = map[string][]string{
 		"invoices_payments:view",
 		"items:export",
 		"items:view",
+		"pos:override_price",
 		"pos:view",
 		"pricing:approve",
 		"pricing:view",
@@ -270,6 +275,7 @@ var baselineEffectiveRolePermissions = map[string][]string{
 		"purchase_orders:approve",
 		"purchase_orders:export",
 		"purchase_orders:view",
+		"sales:override_price",
 		"sales_orders:approve",
 		"sales_orders:export",
 		"sales_orders:view",
@@ -387,5 +393,73 @@ func TestRBACBaselineEffectiveAccess(t *testing.T) {
 		if !reflect.DeepEqual(gotPerms, wantPerms) {
 			t.Errorf("effective access mismatch for role %q:\n got: %v\nwant: %v", roleCode, gotPerms, wantPerms)
 		}
+	}
+}
+
+func TestFreshAndUpgradedRolePermissionsMatch(t *testing.T) {
+	// Fresh DB: all migrations (0001..0076) then SeedCore.
+	freshEnv := setupTestEnv(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	freshPool, err := db.OpenPool(ctx, freshEnv.migConn)
+	if err != nil {
+		t.Fatalf("open fresh pool: %v", err)
+	}
+	defer freshPool.Close()
+
+	readPerms := func(connStr string) map[string][]string {
+		t.Helper()
+		p, err := db.OpenPool(ctx, connStr)
+		if err != nil {
+			t.Fatalf("open pool: %v", err)
+		}
+		defer p.Close()
+		rows, err := p.Query(ctx, `
+			SELECT r.code, rp.resource || ':' || rp.action AS perm_key
+			FROM role r
+			JOIN role_permission rp ON rp.role_id = r.id
+			ORDER BY r.code, perm_key
+		`)
+		if err != nil {
+			t.Fatalf("query perms: %v", err)
+		}
+		defer rows.Close()
+		out := map[string][]string{}
+		for rows.Next() {
+			var code, key string
+			if err := rows.Scan(&code, &key); err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+			out[code] = append(out[code], key)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("rows err: %v", err)
+		}
+		return out
+	}
+
+	freshPerms := readPerms(freshEnv.migConn)
+
+	// Simulate an upgraded legacy DB: delete the 6 permissions that 0007/0069 missed when
+	// role table was empty, roll back version to 75, then re-run migrations up to 76.
+	if _, err := freshPool.Exec(ctx, `
+		DELETE FROM role_permission
+		WHERE (role_id = 'role-gudang' AND resource = 'inventory' AND action = 'cancel')
+		   OR (role_id = 'role-pemilik' AND resource = 'inventory' AND action = 'cancel')
+		   OR (role_id IN ('role-pemilik', 'role-manajer_penjualan') AND resource IN ('sales', 'pos') AND action = 'override_price')
+	`); err != nil {
+		t.Fatalf("simulate legacy db: %v", err)
+	}
+	if _, err := freshPool.Exec(ctx, `DELETE FROM goose_db_version WHERE version_id = 76`); err != nil {
+		t.Fatalf("reset goose version: %v", err)
+	}
+	if err := db.RunMigrations(ctx, freshEnv.migConn); err != nil {
+		t.Fatalf("run upgrade migration 0076: %v", err)
+	}
+
+	upgradedPerms := readPerms(freshEnv.migConn)
+	if !reflect.DeepEqual(freshPerms, upgradedPerms) {
+		t.Fatalf("fresh DB and upgraded DB role permissions differ:\n   fresh: %v\nupgraded: %v", freshPerms, upgradedPerms)
 	}
 }
