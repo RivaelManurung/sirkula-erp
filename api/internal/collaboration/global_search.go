@@ -262,15 +262,23 @@ func (s *Service) GlobalSearch(ctx context.Context, actor *auth.Actor, q string,
 		if !wantType(sp.typ) || !actorHasAnyPerm(actor, sp.perms) {
 			continue
 		}
-		if sp.branchReq && len(branches) == 0 {
-			continue
-		}
 		query := sp.sql
-		args := sp.args
-		if sp.ownerCol != "" && isOwnerScoped {
-			cond := " AND (" + sp.ownerCol + " IS NULL OR " + sp.ownerCol + " = $5)"
+		args := append([]any{}, sp.args...)
+		if sp.branchReq {
+			allowed := actor.AllowedBranchIDsForAny(sp.perms...)
+			if len(allowed) == 0 {
+				continue
+			}
+			args[0] = allowed
+		}
+		ownOnly := len(sp.perms) == 1 && actor.RequiresOwnerScope(sp.perms[0])
+		if sp.ownerCol != "" && (isOwnerScoped || ownOnly) {
+			cond := " AND " + sp.ownerCol + " = $5"
+			if !ownOnly {
+				cond = " AND (" + sp.ownerCol + " IS NULL OR " + sp.ownerCol + " = $5)"
+			}
 			query = strings.Replace(query, " ORDER BY ", cond+" ORDER BY ", 1)
-			args = append(append([]any{}, args...), actor.ID)
+			args = append(args, actor.ID)
 		}
 
 		rows, err := s.pool.Query(ctx, query, args...)

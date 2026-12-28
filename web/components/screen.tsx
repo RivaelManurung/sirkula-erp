@@ -5,7 +5,8 @@ import { ShieldAlert } from "lucide-react";
 import { canAccessScreen, screens } from "@/lib/navigation";
 import { AuditScreen, BranchesScreen, CompanyScreen, NumberingScreen, UsersScreen } from "@/features/admin";
 import { AppearanceScreen } from "@/features/admin/appearance";
-import { AppSettingsScreen, EffectiveAccessScreen, ImportsScreen, UserDefaultsScreen } from "@/features/admin/access-import";
+import { AppSettingsScreen, ImportsScreen, UserDefaultsScreen } from "@/features/admin/access-import";
+import { EffectiveAccessScreen, WhoCanScreen } from "@/features/admin/access-review";
 import { DocumentsScreen } from "@/features/documents";
 import { PeriodsScreen, SystemScreen } from "@/features/system";
 import {
@@ -241,6 +242,7 @@ const content = {
   "/settings/branches": BranchesScreen,
   "/settings/users": UsersScreen,
   "/settings/effective-permissions": EffectiveAccessScreen,
+  "/settings/who-can": WhoCanScreen,
   "/settings/my-defaults": UserDefaultsScreen,
   "/settings/numbering": NumberingScreen,
   "/settings/import": ImportsScreen,

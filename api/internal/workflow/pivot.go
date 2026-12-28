@@ -119,7 +119,8 @@ func (s *Service) Pivot(ctx context.Context, actor *auth.Actor, q PivotQuery) (*
 	if !rowOK || !colOK || !metricOK || q.RowDim == q.ColDim {
 		return nil, shared.BadRequest("Kombinasi dimensi atau ukuran tidak tersedia untuk sumber ini.")
 	}
-	if q.Source == "stock" && q.Metric == "amount" && !actor.HasPermission("costing:view") {
+	if q.Metric == "amount" && ((q.Source == "stock" && (auth.Authorize(actor, "costing:view", "") != nil || actor.ShouldHideCost("inventory:view"))) ||
+		(q.Source == "purchases" && actor.ShouldHideCost("purchase_orders:view"))) {
 		return nil, shared.Forbidden("Nilai persediaan memerlukan izin harga pokok.")
 	}
 	now := time.Now()
@@ -132,16 +133,16 @@ func (s *Service) Pivot(ctx context.Context, actor *auth.Actor, q PivotQuery) (*
 	if !isDate(q.From) || !isDate(q.To) || q.To < q.From {
 		return nil, shared.BadRequest("Rentang tanggal tidak valid.")
 	}
-	if q.BranchID != "" && !actor.HasBranch(q.BranchID) {
-		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
+	if err := auth.AuthorizeAny(actor, src.perms, q.BranchID); err != nil {
+		return nil, err
 	}
-	args := []any{actor.BranchIDs, q.From, q.To}
+	args := []any{actor.AllowedBranchIDsForAny(src.perms...), q.From, q.To}
 	where := src.where + " AND " + src.branch + " = ANY($1) AND " + src.date + " BETWEEN $2::date AND $3::date"
 	if q.BranchID != "" {
 		args = append(args, q.BranchID)
 		where += fmt.Sprintf(" AND %s = $%d", src.branch, len(args))
 	}
-	if q.Source == "sales" && platform.IsOwnerScoped(actor) {
+	if q.Source == "sales" && (platform.IsOwnerScoped(actor) || actor.RequiresOwnerScope("sales_orders:view")) {
 		args = append(args, actor.ID)
 		where += fmt.Sprintf(" AND d.owner_id = $%d", len(args))
 	}

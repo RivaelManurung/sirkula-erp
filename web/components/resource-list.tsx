@@ -65,6 +65,7 @@ export type ListConfig = {
   enrich?: (rows: Row[]) => Promise<Row[]>;
   create?: (full?: boolean) => Edit | Promise<Edit>;
   createHref?: string;
+  onCreate?: () => void;
   createLabel?: string;
   createOptions?: { href: string; label: string }[];
   actions?: (row: Row) => Action[];
@@ -382,6 +383,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       "aria-keyshortcuts": "Alt+N",
     } : {};
     if (config.createHref) return <Link className={style} href={config.createHref} {...shortcut}>{label}</Link>;
+    if (config.onCreate) return <button className={style} {...shortcut} type="button" onClick={config.onCreate}>{label}</button>;
     return create && <button className={style} {...shortcut} onClick={() => void openEdit(create)}>{label}</button>;
   };
   const columns: Column<Row>[] = config.columns.map((column, index) => ({

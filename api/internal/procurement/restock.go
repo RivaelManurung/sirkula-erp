@@ -56,19 +56,15 @@ type GeneratePRInput struct {
 
 // GetRestockSuggestions computes restock suggestions for stock items where min_stock_qty > 0 or projectedQty < minStockQty (INV-09).
 func (s *Service) GetRestockSuggestions(ctx context.Context, actor *auth.Actor, branchID, warehouseID string) ([]RestockSuggestion, error) {
-	if err := auth.AuthorizeAny(actor, []string{"inventory:view", "purchase_orders:view"}, branchID); err != nil {
+	branchID = strings.TrimSpace(branchID)
+	permissions := []string{"inventory:view", "purchase_orders:view"}
+	if err := auth.AuthorizeAny(actor, permissions, branchID); err != nil {
 		return nil, err
 	}
-	branchID = strings.TrimSpace(branchID)
 	warehouseID = strings.TrimSpace(warehouseID)
-	if branchID != "" {
-		if err := requireBranchAccess(actor, branchID); err != nil {
-			return nil, err
-		}
-	}
 
 	where := `WHERE w.branch_id = ANY($1) AND i.item_type = 'stock' AND i.active = true AND i.is_template = false AND i.is_bundle = false`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDsForAny(permissions...)}
 	idx := 2
 	if branchID != "" {
 		where += fmt.Sprintf(" AND w.branch_id = $%d", idx)

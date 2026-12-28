@@ -1,4 +1,5 @@
-import { has, isSalesRole, type SessionUser } from "./api";
+import { isSalesRole, type SessionUser } from "./api";
+import { hasScreenPermission } from "./rbac";
 import {
   ArrowLeftRight, BookOpen, Boxes, Building2, CalendarRange, ClipboardCheck,
   ClipboardList, FileSpreadsheet, FileStack, FolderTree, GitBranch, Hash, House,
@@ -19,7 +20,7 @@ export type Screen = {
 };
 
 export function canAccessScreen(user: SessionUser, screen: Screen) {
-  return !(screen.restrictSalesRole && isSalesRole(user)) && (!screen.permissions || has(user, screen.permissions));
+  return !(screen.restrictSalesRole && isSalesRole(user)) && (!screen.permissions || hasScreenPermission(user, screen.permissions));
 }
 
 export const home: Screen = {
@@ -185,6 +186,7 @@ export const settings: Screen[] = [
   { path: "/settings/company", title: "Perusahaan", description: "Kelola identitas dan informasi perpajakan perusahaan.", feature: "ADM-05", icon: Building2 },
   { path: "/settings/branches", title: "Cabang", description: "Kelola cabang perusahaan.", feature: "MD-01", icon: GitBranch, permissions: ["branches:view"] },
   { path: "/settings/users", title: "Pengguna & Peran", description: "Kelola akun, peran, dan cakupan cabang.", feature: "ADM-01–03, 20", icon: Users, permissions: ["admin_settings:view"] },
+  { path: "/settings/who-can", title: "Siapa yang punya izin?", description: "Cari pengguna yang memiliki izin tertentu.", feature: "ADM-22", icon: ShieldCheck, permissions: ["admin_settings:view"] },
   { path: "/settings/effective-permissions", title: "Hak Efektif", description: "Ringkasan izin efektif pengguna per cabang.", feature: "ADM-22", icon: UserCheck },
   { path: "/settings/my-defaults", title: "Default & Sandi", description: "Cabang/gudang bawaan dan ganti kata sandi.", feature: "ADM-20, 23", icon: SlidersHorizontal },
   { path: "/settings/numbering", title: "Penomoran", description: "Atur pola nomor resmi dokumen.", feature: "ADM-06, 25", icon: Hash, permissions: ["admin_settings:view"] },

@@ -56,6 +56,7 @@ func (s *Service) PrintPurchaseOrder(ctx context.Context, actor *auth.Actor, id 
 	if err := auth.Authorize(actor, "purchase_orders:view", po.BranchID); err != nil {
 		return "", err
 	}
+	hideCost := actor.ShouldHideCostForBranch("purchase_orders:view", po.BranchID)
 	lines := []printLine{}
 	for i, l := range po.Lines {
 		desc := strings.TrimSpace(l.ItemName)
@@ -66,7 +67,11 @@ func (s *Service) PrintPurchaseOrder(ctx context.Context, actor *auth.Actor, id 
 				desc = desc + " - " + d
 			}
 		}
-		lines = append(lines, printLine{No: i + 1, Description: desc, Qty: l.Qty, Unit: l.UOMName, Price: l.UnitPrice, Total: l.LineTotal})
+		price, lineTotal := l.UnitPrice, l.LineTotal
+		if hideCost {
+			price, lineTotal = "", ""
+		}
+		lines = append(lines, printLine{No: i + 1, Description: desc, Qty: l.Qty, Unit: l.UOMName, Price: price, Total: lineTotal})
 	}
 	vendorAddr := strings.TrimSpace(deref(po.VendorAddressSnapshot))
 	var payTermName string
@@ -80,19 +85,26 @@ func (s *Service) PrintPurchaseOrder(ctx context.Context, actor *auth.Actor, id 
 	if po.PaymentTermID != nil && *po.PaymentTermID != "" {
 		_ = s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM payment_term WHERE id = $1`, *po.PaymentTermID).Scan(&payTermName)
 	}
-	totals := [][2]string{{"Subtotal", po.Subtotal}, {"Diskon", po.DiscountTotal}}
-	if mustDec(po.HeaderDiscountAmount).IsPositive() {
-		totals = append(totals, [2]string{"Diskon Total", po.HeaderDiscountAmount})
+	totals := [][2]string{}
+	if !hideCost {
+		totals = [][2]string{{"Subtotal", po.Subtotal}, {"Diskon", po.DiscountTotal}}
+		if mustDec(po.HeaderDiscountAmount).IsPositive() {
+			totals = append(totals, [2]string{"Diskon Total", po.HeaderDiscountAmount})
+		}
+		totals = append(totals, [2]string{"Pajak", po.TaxTotal}, [2]string{"Biaya", po.ChargesTotal})
+		if !mustDec(po.RoundingAdjustment).IsZero() {
+			totals = append(totals, [2]string{"Pembulatan", po.RoundingAdjustment})
+		}
+		totals = append(totals, [2]string{"Total", po.GrandTotal})
 	}
-	totals = append(totals, [2]string{"Pajak", po.TaxTotal}, [2]string{"Biaya", po.ChargesTotal})
-	if !mustDec(po.RoundingAdjustment).IsZero() {
-		totals = append(totals, [2]string{"Pembulatan", po.RoundingAdjustment})
+	var paySched []POPaymentScheduleLine
+	if !hideCost {
+		paySched = po.PaymentSchedule
 	}
-	totals = append(totals, [2]string{"Total", po.GrandTotal})
 	d := printDoc{Title: "PESANAN PEMBELIAN", Number: deref(po.Number), DocDate: po.DocDate, PostingDate: po.PostingDate,
 		Party: po.VendorName, PartyAddress: vendorAddr, PartyContact: deref(po.VendorContactSnapshot),
 		ShippingAddress: deref(po.ShippingAddressSnapshot), BillingAddress: deref(po.BillingAddressSnapshot),
-		PaymentTerm: payTermName, PaymentSchedule: po.PaymentSchedule, Warehouse: po.WarehouseName,
+		PaymentTerm: payTermName, PaymentSchedule: paySched, Warehouse: po.WarehouseName,
 		TermsText: deref(po.TermsText), Status: po.Status, Notes: deref(po.Notes), Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: totals}
 	_ = s.bumpPrintCount(ctx, "purchase_order", id)

@@ -190,7 +190,7 @@ func mustDec(s string) decimal.Decimal {
 
 // canSeeCost reports whether actor has costing:view permission (ADM-21, AC-47).
 func canSeeCost(actor *auth.Actor) bool {
-	return actor != nil && actor.HasPermission("costing:view")
+	return auth.Authorize(actor, "costing:view", "") == nil
 }
 
 // isOwnerScoped reports whether actor is limited to their own records (e.g. Sales role only).
@@ -212,6 +212,13 @@ func isOwnerScoped(actor *auth.Actor) bool {
 
 func requireBranch(actor *auth.Actor, branchID string) error {
 	if actor == nil || !actor.HasBranch(branchID) {
+		return shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
+	}
+	return nil
+}
+
+func requireBranchFor(actor *auth.Actor, permission, branchID string) error {
+	if actor == nil || !actor.HasBranchFor(permission, branchID) {
 		return shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
 	return nil

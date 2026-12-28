@@ -61,12 +61,13 @@ type UpdateWarehouseInput struct {
 
 func (s *Service) ListWarehouses(ctx context.Context, actor *auth.Actor, f WarehouseFilter) ([]Warehouse, error) {
 	branchFilter := strings.TrimSpace(f.BranchID)
-	if err := auth.AuthorizeAny(actor, []string{"inventory:view", "items:view", "sales_orders:view", "purchase_orders:view", "deliveries:view", "goods_receipts:view", "pos:view", "admin_settings:view"}, branchFilter); err != nil {
+	permissions := []string{"inventory:view", "items:view", "sales_orders:view", "purchase_orders:view", "deliveries:view", "goods_receipts:view", "pos:view", "admin_settings:view"}
+	if err := auth.AuthorizeAny(actor, permissions, branchFilter); err != nil {
 		return nil, err
 	}
 
 	where := "WHERE branch_id = ANY($1)"
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDsForAny(permissions...)}
 	idx := 2
 
 	if branchFilter != "" {

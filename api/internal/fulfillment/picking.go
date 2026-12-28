@@ -112,10 +112,11 @@ type PackageInput struct {
 
 // ListPickLists returns pick lists scoped to the actor's accessible branches (SAL-17).
 func (s *Service) ListPickLists(ctx context.Context, actor *auth.Actor, f PickListFilter) ([]PickList, int, error) {
-	if err := requireBranchAccess(actor, f.BranchID); err != nil {
+	permissions := []string{"inventory:view", "delivery_notes:view"}
+	if err := auth.AuthorizeAny(actor, permissions, strings.TrimSpace(f.BranchID)); err != nil {
 		return nil, 0, err
 	}
-	allowedBranches := actorBranchIDs(actor)
+	allowedBranches := actor.AllowedBranchIDsForAny(permissions...)
 	if len(allowedBranches) == 0 {
 		return []PickList{}, 0, nil
 	}
@@ -199,6 +200,9 @@ func (s *Service) GetPickList(ctx context.Context, actor *auth.Actor, id string)
 	defer tx.Rollback(ctx)
 	pl, err := s.getPickListTx(ctx, tx, actor, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := auth.AuthorizeAny(actor, []string{"inventory:view", "delivery_notes:view"}, pl.BranchID); err != nil {
 		return nil, err
 	}
 	return pl, nil

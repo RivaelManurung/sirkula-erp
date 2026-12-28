@@ -193,6 +193,7 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	s.registerHRRoutes(prot)
 	s.registerPayrollRoutes(prot)
 	s.registerManufacturingRoutes(prot)
+	s.registerRBACRoutes(prot)
 
 	return r
 }
@@ -543,10 +544,14 @@ func (s *Server) handleListRoleResources(c *gin.Context) {
 		writeErr(c, err)
 		return
 	}
+	modules, permissions := auth.SearchRegistry(c.Query("q"), c.Query("module"))
 	c.JSON(http.StatusOK, gin.H{
-		"resources":  auth.Resources,
-		"actions":    auth.PermissionActions,
-		"riskyPairs": auth.RiskyPermissionPairs,
+		"resources":   auth.Resources,
+		"actions":     auth.PermissionActions,
+		"actionDefs":  auth.AllActionDefs,
+		"riskyPairs":  auth.RiskyPermissionPairs,
+		"modules":     modules,
+		"permissions": permissions,
 	})
 }
 

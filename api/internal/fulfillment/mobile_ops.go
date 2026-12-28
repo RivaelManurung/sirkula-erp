@@ -101,10 +101,13 @@ func (s *Service) MobileLookup(ctx context.Context, actor *auth.Actor, code, bra
 	if code == "" {
 		return nil, shared.BadRequest("Kode scan wajib diisi.")
 	}
-	if err := requireBranchAccess(actor, branchID); err != nil {
+	if err := auth.Authorize(actor, "inventory:view", branchID); err != nil {
 		return nil, err
 	}
-	allowedBranches := actorBranchIDs(actor)
+	allowedBranches := actor.AllowedBranchIDs("inventory:view")
+	if branchID != "" {
+		allowedBranches = []string{branchID}
+	}
 	if len(allowedBranches) == 0 {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang mana pun.")
 	}
@@ -138,8 +141,9 @@ func (s *Service) MobileLookup(ctx context.Context, actor *auth.Actor, code, bra
 			SELECT id, item_id, batch_no, expiry_date::text, quality_status
 			FROM batch
 			WHERE batch_no = $1
+			  AND EXISTS (SELECT 1 FROM stock_ledger sl WHERE sl.batch_id = batch.id AND sl.branch_id = ANY($2::text[]))
 			LIMIT 1
-		`, code).Scan(&b.ID, &itemID, &b.BatchNo, &b.ExpiryDate, &b.QualityStatus)
+		`, code, allowedBranches).Scan(&b.ID, &itemID, &b.BatchNo, &b.ExpiryDate, &b.QualityStatus)
 		if err == nil {
 			matchedBy = "batch"
 			batchInfo = &b
@@ -155,8 +159,13 @@ func (s *Service) MobileLookup(ctx context.Context, actor *auth.Actor, code, bra
 			SELECT id, item_id, serial_no, warehouse_id, status, quality_status
 			FROM serial
 			WHERE serial_no = $1
+			  AND (EXISTS (
+				SELECT 1 FROM warehouse w WHERE w.id = serial.warehouse_id AND w.branch_id = ANY($2::text[])
+			  ) OR (serial.warehouse_id IS NULL AND EXISTS (
+				SELECT 1 FROM stock_ledger sl WHERE sl.serial_id = serial.id AND sl.branch_id = ANY($2::text[])
+			  )))
 			LIMIT 1
-		`, code).Scan(&ser.ID, &itemID, &ser.SerialNo, &ser.WarehouseID, &ser.Status, &ser.QualityStatus)
+		`, code, allowedBranches).Scan(&ser.ID, &itemID, &ser.SerialNo, &ser.WarehouseID, &ser.Status, &ser.QualityStatus)
 		if err == nil {
 			matchedBy = "serial"
 			serialInfo = &ser

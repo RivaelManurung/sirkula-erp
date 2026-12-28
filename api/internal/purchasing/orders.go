@@ -150,7 +150,7 @@ func (s *Service) ListPurchaseRequests(ctx context.Context, actor *auth.Actor, b
 	}
 	limit, offset = normalizePaging(limit, offset)
 	q = "%" + strings.ToLower(strings.TrimSpace(q)) + "%"
-	branches := actor.BranchIDs
+	branches := actor.AllowedBranchIDs("purchase_orders:view")
 	if branches == nil {
 		branches = []string{}
 	}
@@ -177,7 +177,7 @@ func (s *Service) ListPurchaseRequests(ctx context.Context, actor *auth.Actor, b
 			return nil, 0, shared.Internal("Gagal memindai permintaan pembelian.", err)
 		}
 		total = c
-		if actor.HasBranch(p.BranchID) {
+		if actor.HasBranchFor("purchase_orders:view", p.BranchID) {
 			out = append(out, p)
 		}
 	}
@@ -201,6 +201,9 @@ func (s *Service) GetPurchaseRequest(ctx context.Context, actor *auth.Actor, id 
 		return nil, err
 	}
 	p.Approval, _ = latestApprovalTx(ctx, tx, "purchase_request", id)
+	if p.Approval != nil {
+		p.Approval.redactPurchaseAmount(actor)
+	}
 	return p, nil
 }
 
@@ -492,7 +495,7 @@ type POLine struct {
 	QtyReceived             string  `json:"qtyReceived"`
 	QtyBilled               string  `json:"qtyBilled"`
 	QtyReturned             string  `json:"qtyReturned"`
-	UnitPrice               string  `json:"unitPrice"`
+	UnitPrice               string  `json:"unitPrice,omitempty"`
 	DiscountPercent         string  `json:"discountPercent"`
 	TaxCodeID               *string `json:"taxCodeId"`
 	TaxRateID               *string `json:"taxRateId"`
@@ -501,13 +504,13 @@ type POLine struct {
 	TaxRatePercent          string  `json:"taxRatePercent"`
 	DPPNumerator            int     `json:"dppNumerator"`
 	DPPDenominator          int     `json:"dppDenominator"`
-	TaxBase                 string  `json:"taxBase"`
-	TaxAmount               string  `json:"taxAmount"`
-	LineSubtotal            string  `json:"lineSubtotal"`
-	LineDiscount            string  `json:"lineDiscount"`
-	AllocatedHeaderDiscount string  `json:"allocatedHeaderDiscount"`
-	LineNet                 string  `json:"lineNet"`
-	LineTotal               string  `json:"lineTotal"`
+	TaxBase                 string  `json:"taxBase,omitempty"`
+	TaxAmount               string  `json:"taxAmount,omitempty"`
+	LineSubtotal            string  `json:"lineSubtotal,omitempty"`
+	LineDiscount            string  `json:"lineDiscount,omitempty"`
+	AllocatedHeaderDiscount string  `json:"allocatedHeaderDiscount,omitempty"`
+	LineNet                 string  `json:"lineNet,omitempty"`
+	LineTotal               string  `json:"lineTotal,omitempty"`
 	SourceLineID            *string `json:"sourceLineId"`
 	SourceQuoteLineID       *string `json:"sourceQuoteLineId"`
 	WarehouseID             *string `json:"warehouseId"`
@@ -519,7 +522,7 @@ type POCharge struct {
 	ID            string  `json:"id"`
 	LineNo        int     `json:"lineNo"`
 	Description   string  `json:"description"`
-	Amount        string  `json:"amount"`
+	Amount        string  `json:"amount,omitempty"`
 	AddsToStock   bool    `json:"addsToStock"`
 	AddsToPayable bool    `json:"addsToPayable"`
 	AccountID     *string `json:"accountId"`
@@ -546,14 +549,14 @@ type PurchaseOrder struct {
 	Currency                string                  `json:"currency"`
 	ExchangeRate            string                  `json:"exchangeRate"`
 	FXVATWarning            *string                 `json:"fxVatWarning,omitempty"`
-	Subtotal                string                  `json:"subtotal"`
-	DiscountTotal           string                  `json:"discountTotal"`
+	Subtotal                string                  `json:"subtotal,omitempty"`
+	DiscountTotal           string                  `json:"discountTotal,omitempty"`
 	HeaderDiscountPercent   string                  `json:"headerDiscountPercent"`
-	HeaderDiscountAmount    string                  `json:"headerDiscountAmount"`
-	RoundingAdjustment      string                  `json:"roundingAdjustment"`
-	TaxTotal                string                  `json:"taxTotal"`
-	ChargesTotal            string                  `json:"chargesTotal"`
-	GrandTotal              string                  `json:"grandTotal"`
+	HeaderDiscountAmount    string                  `json:"headerDiscountAmount,omitempty"`
+	RoundingAdjustment      string                  `json:"roundingAdjustment,omitempty"`
+	TaxTotal                string                  `json:"taxTotal,omitempty"`
+	ChargesTotal            string                  `json:"chargesTotal,omitempty"`
+	GrandTotal              string                  `json:"grandTotal,omitempty"`
 	ShortClosed             bool                    `json:"shortClosed"`
 	ShortCloseReason        *string                 `json:"shortCloseReason"`
 	OnHold                  bool                    `json:"onHold"`
@@ -837,20 +840,52 @@ func (s *Service) fillPOStatuses(ctx context.Context, orders []PurchaseOrder) er
 	return nil
 }
 
+func scrubPOCost(actor *auth.Actor, p *PurchaseOrder) {
+	if p == nil || !actor.ShouldHideCostForBranch("purchase_orders:view", p.BranchID) {
+		return
+	}
+	p.Subtotal = ""
+	p.DiscountTotal = ""
+	p.HeaderDiscountAmount = ""
+	p.RoundingAdjustment = ""
+	p.TaxTotal = ""
+	p.ChargesTotal = ""
+	p.GrandTotal = ""
+	for i := range p.Lines {
+		p.Lines[i].UnitPrice = ""
+		p.Lines[i].TaxBase = ""
+		p.Lines[i].TaxAmount = ""
+		p.Lines[i].LineSubtotal = ""
+		p.Lines[i].LineDiscount = ""
+		p.Lines[i].AllocatedHeaderDiscount = ""
+		p.Lines[i].LineNet = ""
+		p.Lines[i].LineTotal = ""
+	}
+	for i := range p.Charges {
+		p.Charges[i].Amount = ""
+	}
+	p.PaymentSchedule = nil
+	if p.Approval != nil {
+		p.Approval.redactPurchaseAmount(actor)
+	}
+}
+
 func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, branchID, vendorID, status, q string, limit, offset int, qparams ...shared.ListQueryParams) ([]PurchaseOrder, int, error) {
 	if err := auth.Authorize(actor, "purchase_orders:view", branchID); err != nil {
 		return nil, 0, err
 	}
 	limit, offset = normalizePaging(limit, offset)
 	like := "%" + strings.ToLower(strings.TrimSpace(q)) + "%"
+	allowedBranches := actor.AllowedBranchIDs("purchase_orders:view")
 	where := `WHERE ($1 = '' OR p.branch_id = $1) AND ($2 = '' OR p.vendor_id = $2) AND ($3 = '' OR p.status = $3)
-		  AND ($4 = '%%' OR lower(COALESCE(p.number, '')) LIKE $4 OR lower(COALESCE(v.name, '')) LIKE $4 OR lower(COALESCE(p.notes, '')) LIKE $4)`
-	args := []any{strings.TrimSpace(branchID), strings.TrimSpace(vendorID), strings.TrimSpace(status), like}
-	idx := 5
+		  AND ($4 = '%%' OR lower(COALESCE(p.number, '')) LIKE $4 OR lower(COALESCE(v.name, '')) LIKE $4 OR lower(COALESCE(p.notes, '')) LIKE $4)
+		  AND p.branch_id = ANY($5::text[])`
+	args := []any{strings.TrimSpace(branchID), strings.TrimSpace(vendorID), strings.TrimSpace(status), like, allowedBranches}
+	idx := 6
 	orderSQL := "p.created_at DESC, p.id DESC"
 	if len(qparams) > 0 {
 		qp := qparams[0]
-		extraSQL, extraArgs, nextIdx, err := shared.BuildFilterSQL(qp.Filters, map[string]shared.FilterFieldSpec{
+		filterFields := map[string]shared.FilterFieldSpec{
 			"number":     {Column: "p.number", Type: shared.FieldText},
 			"status":     {Column: "p.status", Type: shared.FieldText},
 			"branchId":   {Column: "p.branch_id", Type: shared.FieldText},
@@ -860,14 +895,18 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 			"grandTotal": {Column: "p.grand_total", Type: shared.FieldNumeric},
 			"createdAt":  {Column: "p.created_at", Type: shared.FieldTimestamp},
 			"updatedAt":  {Column: "p.updated_at", Type: shared.FieldTimestamp},
-		}, idx)
+		}
+		if actor.ShouldHideCost("purchase_orders:view") {
+			delete(filterFields, "grandTotal")
+		}
+		extraSQL, extraArgs, nextIdx, err := shared.BuildFilterSQL(qp.Filters, filterFields, idx)
 		if err != nil {
 			return nil, 0, err
 		}
 		where += extraSQL
 		args = append(args, extraArgs...)
 		idx = nextIdx
-		orderSQL, err = shared.BuildSortSQL(qp.SortBy, qp.SortDir, map[string]string{
+		sortFields := map[string]string{
 			"number":     "p.number",
 			"docDate":    "p.doc_date",
 			"neededDate": "p.needed_date",
@@ -875,7 +914,11 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 			"grandTotal": "p.grand_total",
 			"createdAt":  "p.created_at",
 			"updatedAt":  "p.updated_at",
-		}, orderSQL)
+		}
+		if actor.ShouldHideCost("purchase_orders:view") {
+			delete(sortFields, "grandTotal")
+		}
+		orderSQL, err = shared.BuildSortSQL(qp.SortBy, qp.SortDir, sortFields, orderSQL)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -912,7 +955,8 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 			return nil, 0, shared.Internal("Gagal memindai PO.", err)
 		}
 		total = c
-		if actor.HasBranch(p.BranchID) {
+		if actor.HasBranchFor("purchase_orders:view", p.BranchID) {
+			scrubPOCost(actor, &p)
 			out = append(out, p)
 		}
 	}
@@ -926,6 +970,15 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *auth.Actor, bra
 }
 
 func (s *Service) GetPurchaseOrder(ctx context.Context, actor *auth.Actor, id string) (*PurchaseOrder, error) {
+	p, err := s.getPurchaseOrder(ctx, actor, id)
+	if err != nil {
+		return nil, err
+	}
+	scrubPOCost(actor, p)
+	return p, nil
+}
+
+func (s *Service) getPurchaseOrder(ctx context.Context, actor *auth.Actor, id string) (*PurchaseOrder, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
@@ -974,14 +1027,15 @@ func vendorPriceListPriceTx(ctx context.Context, tx pgx.Tx, vendorID, itemID, uo
 	return d, lineUOM, effFrom, true
 }
 
-func lastPurchasePriceTx(ctx context.Context, tx pgx.Tx, vendorID, itemID string) (decimal.Decimal, string, string, bool) {
+func lastPurchasePriceTx(ctx context.Context, tx pgx.Tx, vendorID, itemID string, branchIDs []string) (decimal.Decimal, string, string, bool) {
 	var price, uomID, docDate string
 	err := tx.QueryRow(ctx, `
 		SELECT l.unit_price::text, l.uom_id, p.posting_date::text
 		FROM purchase_order_line l JOIN purchase_order p ON p.id = l.po_id
 		WHERE p.vendor_id = $1 AND l.item_id = $2 AND p.status = 'posted'
+		  AND ($3::text[] IS NULL OR p.branch_id = ANY($3))
 		ORDER BY p.posting_date DESC, p.created_at DESC LIMIT 1
-	`, vendorID, itemID).Scan(&price, &uomID, &docDate)
+	`, vendorID, itemID, branchIDs).Scan(&price, &uomID, &docDate)
 	if err != nil {
 		return decimal.Zero, "", "", false
 	}
@@ -995,13 +1049,16 @@ func (s *Service) LastPurchasePrice(ctx context.Context, actor *auth.Actor, vend
 	if err := auth.Authorize(actor, "purchase_orders:view", ""); err != nil {
 		return nil, err
 	}
+	if actor.ShouldHideCost("purchase_orders:view") {
+		return nil, shared.Forbidden("Anda tidak memiliki izin untuk melihat harga beli.")
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	source := "last_po"
-	price, srcUOM, docDate, ok := lastPurchasePriceTx(ctx, tx, vendorID, itemID)
+	price, srcUOM, docDate, ok := lastPurchasePriceTx(ctx, tx, vendorID, itemID, actor.AllowedBranchIDs("purchase_orders:view"))
 	if vPrice, vUOM, vDate, vOK := vendorPriceListPriceTx(ctx, tx, vendorID, itemID, uomID, shared.TodayDate(shared.DefaultTimezone), decimal.NewFromInt(1)); vOK {
 		price, srcUOM, docDate, ok = vPrice, vUOM, vDate, true
 		source = "vendor_price_list"
@@ -1108,7 +1165,7 @@ func savePOLinesTx(ctx context.Context, tx pgx.Tx, poID, vendorID, branchID, war
 		} else {
 			last, srcUOM, _, ok := vendorPriceListPriceTx(ctx, tx, vendorID, in.ItemID, uomID, docDate, qty)
 			if !ok {
-				last, srcUOM, _, ok = lastPurchasePriceTx(ctx, tx, vendorID, in.ItemID)
+				last, srcUOM, _, ok = lastPurchasePriceTx(ctx, tx, vendorID, in.ItemID, nil)
 			}
 			if !ok {
 				return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Baris " + itoa(lineNo) + ": harga satuan wajib diisi.")
@@ -1421,6 +1478,7 @@ func (s *Service) CreatePurchaseOrder(ctx context.Context, actor *auth.Actor, in
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit PO.", err)
 	}
+	scrubPOCost(actor, out)
 	return out, nil
 }
 
@@ -1600,25 +1658,26 @@ func (s *Service) UpdatePurchaseOrder(ctx context.Context, actor *auth.Actor, id
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit perubahan PO.", err)
 	}
+	scrubPOCost(actor, out)
 	return out, nil
 }
 
 func (s *Service) SubmitPurchaseOrder(ctx context.Context, actor *auth.Actor, id string, version int, meta system.AuditMeta) (*PurchaseOrder, error) {
-	prev, err := s.GetPurchaseOrder(ctx, actor, id)
+	prev, err := s.getPurchaseOrder(ctx, actor, id)
 	if err != nil {
 		return nil, err
 	}
 	if err := auth.Authorize(actor, "purchase_orders:create", prev.BranchID); err != nil {
 		return nil, err
 	}
-	if err := submitGeneric(ctx, s, actor, "purchase_order", id, version, prev.BranchID, prev.GrandTotal, meta); err != nil {
+	if err := submitGeneric(ctx, s, actor, "purchase_order", id, version, prev.BranchID, "", meta); err != nil {
 		return nil, err
 	}
 	return s.GetPurchaseOrder(ctx, actor, id)
 }
 
 func (s *Service) PostPurchaseOrder(ctx context.Context, actor *auth.Actor, id string, version int, idempotencyKey string, meta system.AuditMeta) (*PurchaseOrder, error) {
-	prev, err := s.GetPurchaseOrder(ctx, actor, id)
+	prev, err := s.getPurchaseOrder(ctx, actor, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1640,6 +1699,7 @@ func (s *Service) PostPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 			if err := json.Unmarshal(cached, &out); err != nil {
 				return nil, shared.Internal("Data respons idempotency rusak.", err)
 			}
+			scrubPOCost(actor, &out)
 			return &out, nil
 		}
 	}
@@ -1656,7 +1716,11 @@ func (s *Service) PostPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 	if d.Status != "draft" && d.Status != "approved" {
 		return nil, shared.Conflict("PO tidak dapat diposting pada status saat ini.")
 	}
-	if err := requireApprovalTx(ctx, tx, "purchase_order", d.BranchID, d.Status, mustDec(d.GrandTotal)); err != nil {
+	amount, err := purchaseOrderApprovalAmount(ctx, tx, id, d.BranchID)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireApprovalTx(ctx, tx, "purchase_order", d.BranchID, d.Status, amount); err != nil {
 		return nil, err
 	}
 	periodID, err := system.RequireOpenPeriodTx(ctx, tx, d.PostingDate)
@@ -1690,11 +1754,12 @@ func (s *Service) PostPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit posting PO.", err)
 	}
+	scrubPOCost(actor, out)
 	return out, nil
 }
 
 func (s *Service) CancelPurchaseOrder(ctx context.Context, actor *auth.Actor, id string, version int, reason string, meta system.AuditMeta) (*PurchaseOrder, error) {
-	prev, err := s.GetPurchaseOrder(ctx, actor, id)
+	prev, err := s.getPurchaseOrder(ctx, actor, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1746,6 +1811,7 @@ func (s *Service) CancelPurchaseOrder(ctx context.Context, actor *auth.Actor, id
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit pembatalan PO.", err)
 	}
+	scrubPOCost(actor, out)
 	return out, nil
 }
 
@@ -1758,7 +1824,7 @@ func (s *Service) ReopenPurchaseOrder(ctx context.Context, actor *auth.Actor, id
 }
 
 func (s *Service) setPOShortClose(ctx context.Context, actor *auth.Actor, id string, version int, close bool, reason string, meta system.AuditMeta) (*PurchaseOrder, error) {
-	prev, err := s.GetPurchaseOrder(ctx, actor, id)
+	prev, err := s.getPurchaseOrder(ctx, actor, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1810,13 +1876,14 @@ func (s *Service) setPOShortClose(ctx context.Context, actor *auth.Actor, id str
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit tutup/buka PO.", err)
 	}
+	scrubPOCost(actor, out)
 	return out, nil
 }
 
 // RevisePurchaseOrderLines implements PUR-14 / AC-41: change lines of a confirmed PO,
 // never below received/billed qty, and re-run approval.
 func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Actor, id string, version int, lines []POLineInput, reason string, meta system.AuditMeta) (*PurchaseOrder, error) {
-	prev, err := s.GetPurchaseOrder(ctx, actor, id)
+	prev, err := s.getPurchaseOrder(ctx, actor, id)
 	if err != nil {
 		return nil, err
 	}
@@ -2034,14 +2101,18 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 	if err := expirePendingApprovalsTx(ctx, tx, "purchase_order", id); err != nil {
 		return nil, err
 	}
-	rule, err := findApprovalRuleTx(ctx, tx, "purchase_order", d.BranchID, grandTotal)
+	amount, err := purchaseOrderApprovalAmount(ctx, tx, id, d.BranchID)
+	if err != nil {
+		return nil, err
+	}
+	rule, err := findApprovalRuleTx(ctx, tx, "purchase_order", d.BranchID, amount)
 	if err != nil {
 		return nil, err
 	}
 	newStatus := "posted"
 	if rule != nil {
 		newStatus = "pending_approval"
-		apr, err := createApprovalRequestTx(ctx, tx, actor, "purchase_order", id, deref(d.Number), d.BranchID, "posted", grandTotal, rule)
+		apr, err := createApprovalRequestTx(ctx, tx, actor, "purchase_order", id, deref(d.Number), d.BranchID, "posted", amount, rule)
 		if err != nil {
 			return nil, err
 		}
@@ -2074,6 +2145,7 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit perubahan baris PO.", err)
 	}
+	scrubPOCost(actor, out)
 	return out, nil
 }
 
@@ -2150,7 +2222,7 @@ func restorePORevisionSnapshotTx(ctx context.Context, tx pgx.Tx, poID string, pa
 
 // CopyPurchaseOrder implements ADM-26: new draft from an existing PO with recomputed prices/taxes.
 func (s *Service) CopyPurchaseOrder(ctx context.Context, actor *auth.Actor, id string, meta system.AuditMeta) (*PurchaseOrder, error) {
-	src, err := s.GetPurchaseOrder(ctx, actor, id)
+	src, err := s.getPurchaseOrder(ctx, actor, id)
 	if err != nil {
 		return nil, err
 	}
@@ -2182,6 +2254,7 @@ func (s *Service) CopyPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 		return nil, shared.Internal("Gagal menandai salinan PO.", err)
 	}
 	out.AmendedFromID = &src.ID
+	scrubPOCost(actor, out)
 	return out, nil
 }
 
@@ -2240,5 +2313,6 @@ func (s *Service) SetPurchaseOrderVendorConfirmation(ctx context.Context, actor 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit konfirmasi pemasok.", err)
 	}
+	scrubPOCost(actor, out)
 	return out, nil
 }

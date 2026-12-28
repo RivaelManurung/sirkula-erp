@@ -54,8 +54,8 @@ type TraceMovementRow struct {
 	SourceID      string    `json:"sourceId"`
 	SourceLineID  string    `json:"sourceLineId"`
 	QtyDelta      string    `json:"qtyDelta"`
-	UnitCost      string    `json:"unitCost"`
-	ValueDelta    string    `json:"valueDelta"`
+	UnitCost      string    `json:"unitCost,omitempty"`
+	ValueDelta    string    `json:"valueDelta,omitempty"`
 	BatchID       *string   `json:"batchId,omitempty"`
 	SerialID      *string   `json:"serialId,omitempty"`
 	SerialNo      *string   `json:"serialNo,omitempty"`
@@ -257,8 +257,12 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 			b.supplier_id, b.source_receipt_id
 		FROM batch b
 		JOIN item i ON i.id = b.item_id
-		WHERE b.id = $1
-	`, batchID).Scan(
+		WHERE b.id = $1 AND (
+			EXISTS (SELECT 1 FROM stock_ledger sl WHERE sl.batch_id = b.id AND sl.branch_id = ANY($2::text[]))
+			OR EXISTS (SELECT 1 FROM stock_batch_balance sb JOIN warehouse w ON w.id = sb.warehouse_id
+				WHERE sb.batch_id = b.id AND w.branch_id = ANY($2::text[]))
+		)
+	`, batchID, actor.AllowedBranchIDs("inventory:view")).Scan(
 		&res.Batch.ID, &res.Batch.ItemID, &res.Batch.SKU, &res.Batch.ItemName, &res.Batch.BatchNo,
 		&res.Batch.MfgDate, &res.Batch.ExpiryDate, &res.Batch.QualityStatus,
 		&supplierID, &sourceReceipt,
@@ -271,13 +275,6 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 	}
 	res.Batch.Qty = "0.000000"
 
-	if supplierID != nil && *supplierID != "" {
-		var sup TraceSupplierInfo
-		if err := s.pool.QueryRow(ctx, `SELECT id, code, name FROM party WHERE id = $1`, *supplierID).Scan(&sup.ID, &sup.Code, &sup.Name); err == nil {
-			res.Supplier = &sup
-		}
-	}
-
 	if sourceReceipt != nil && *sourceReceipt != "" {
 		var gr TraceGoodsReceiptInfo
 		if err := s.pool.QueryRow(ctx, `
@@ -285,10 +282,17 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 			FROM goods_receipt gr
 			JOIN party p ON p.id = gr.vendor_id
 			WHERE gr.id = $1 AND gr.branch_id = ANY($2)
-		`, *sourceReceipt, actor.BranchIDs).Scan(
+		`, *sourceReceipt, actor.AllowedBranchIDs("inventory:view")).Scan(
 			&gr.ID, &gr.Number, &gr.BranchID, &gr.DocDate, &gr.PostingDate, &gr.VendorID, &gr.VendorName, &gr.Status,
 		); err == nil {
 			res.OriginReceipt = &gr
+		}
+	}
+
+	if supplierID != nil && *supplierID != "" && (sourceReceipt == nil || res.OriginReceipt != nil) {
+		var sup TraceSupplierInfo
+		if err := s.pool.QueryRow(ctx, `SELECT id, code, name FROM party WHERE id = $1`, *supplierID).Scan(&sup.ID, &sup.Code, &sup.Name); err == nil {
+			res.Supplier = &sup
 		}
 	}
 
@@ -299,7 +303,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 		JOIN warehouse w ON w.id = sbb.warehouse_id
 		WHERE sbb.batch_id = $1 AND w.branch_id = ANY($2)
 		ORDER BY w.code ASC
-	`, batchID, actor.BranchIDs)
+	`, batchID, actor.AllowedBranchIDs("inventory:view"))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca saldo batch per gudang.", err)
 	}
@@ -331,7 +335,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 		LEFT JOIN serial sr ON sr.id = sl.serial_id
 		WHERE sl.batch_id = $1 AND sl.branch_id = ANY($2)
 		ORDER BY sl.posting_at ASC, sl.seq ASC
-	`, batchID, actor.BranchIDs)
+	`, batchID, actor.AllowedBranchIDs("inventory:view"))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca histori pergerakan batch.", err)
 	}
@@ -347,6 +351,9 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 			&m.BatchID, &m.SerialID, &m.SerialNo, &m.ReversesID, &m.CreatedBy,
 		); err != nil {
 			return nil, shared.Internal("Gagal memindai pergerakan batch.", err)
+		}
+		if actor.ShouldHideCost("inventory:view") {
+			m.UnitCost, m.ValueDelta = "", ""
 		}
 		res.Movements = append(res.Movements, m)
 	}
@@ -366,7 +373,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 		  AND (st.branch_id = ANY($2) OR st.to_branch_id = ANY($2))
 		GROUP BY st.id, st.number, st.branch_id, st.to_branch_id, st.source_warehouse_id, st.dest_warehouse_id, st.doc_date, st.posting_date, st.status
 		ORDER BY st.posting_date DESC, st.id DESC
-	`, batchID, actor.BranchIDs)
+	`, batchID, actor.AllowedBranchIDs("inventory:view"))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca transfer batch.", err)
 	}
@@ -399,7 +406,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 		  AND dn.branch_id = ANY($2)
 		GROUP BY dn.id, dn.doc_number, dn.branch_id, dn.customer_id, p.name, dn.doc_date, dn.posting_date, dn.status
 		ORDER BY dn.posting_date DESC, dn.id DESC
-	`, batchID, actor.BranchIDs)
+	`, batchID, actor.AllowedBranchIDs("inventory:view"))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca surat jalan batch.", err)
 	}
@@ -431,7 +438,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 		  AND sr.branch_id = ANY($2)
 		GROUP BY sr.id, sr.doc_number, sr.branch_id, sr.customer_id, p.name, sr.doc_date, sr.posting_date, sr.status
 		ORDER BY sr.posting_date DESC, sr.id DESC
-	`, batchID, actor.BranchIDs)
+	`, batchID, actor.AllowedBranchIDs("inventory:view"))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca retur penjualan batch.", err)
 	}
@@ -448,7 +455,7 @@ func (s *Service) TraceBatch(ctx context.Context, actor *auth.Actor, batchID str
 		res.SalesReturns = append(res.SalesReturns, r)
 	}
 
-	affected, err := queryAffectedCustomersByBatch(ctx, s.pool, batchID, actor.BranchIDs)
+	affected, err := queryAffectedCustomersByBatch(ctx, s.pool, batchID, actor.AllowedBranchIDs("inventory:view"))
 	if err != nil {
 		return nil, err
 	}
@@ -468,8 +475,13 @@ func (s *Service) TraceSerial(ctx context.Context, actor *auth.Actor, serialID s
 		SELECT sr.id, sr.item_id, i.sku, i.name, sr.serial_no, sr.batch_id, sr.warehouse_id, sr.status, sr.quality_status, sr.warranty_until::text
 		FROM serial sr
 		JOIN item i ON i.id = sr.item_id
-		WHERE sr.id = $1
-	`, serialID).Scan(
+		LEFT JOIN warehouse w ON w.id = sr.warehouse_id
+		WHERE sr.id = $1 AND (w.branch_id = ANY($2::text[]) OR (
+			sr.warehouse_id IS NULL AND EXISTS (
+				SELECT 1 FROM stock_ledger sl WHERE sl.serial_id = sr.id AND sl.branch_id = ANY($2::text[])
+			)
+		))
+	`, serialID, actor.AllowedBranchIDs("inventory:view")).Scan(
 		&res.Serial.ID, &res.Serial.ItemID, &res.Serial.SKU, &res.Serial.ItemName,
 		&res.Serial.SerialNo, &res.Serial.BatchID, &res.Serial.WarehouseID,
 		&res.Serial.Status, &res.Serial.QualityStatus, &res.Serial.WarrantyUntil,
@@ -512,7 +524,7 @@ func (s *Service) TraceSerial(ctx context.Context, actor *auth.Actor, serialID s
 		LEFT JOIN serial sr ON sr.id = sl.serial_id
 		WHERE sl.serial_id = $1 AND sl.branch_id = ANY($2)
 		ORDER BY sl.posting_at ASC, sl.seq ASC
-	`, serialID, actor.BranchIDs)
+	`, serialID, actor.AllowedBranchIDs("inventory:view"))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca histori pergerakan serial.", err)
 	}
@@ -528,6 +540,9 @@ func (s *Service) TraceSerial(ctx context.Context, actor *auth.Actor, serialID s
 			&m.BatchID, &m.SerialID, &m.SerialNo, &m.ReversesID, &m.CreatedBy,
 		); err != nil {
 			return nil, shared.Internal("Gagal memindai pergerakan serial.", err)
+		}
+		if actor.ShouldHideCost("inventory:view") {
+			m.UnitCost, m.ValueDelta = "", ""
 		}
 		res.Movements = append(res.Movements, m)
 	}
@@ -581,7 +596,7 @@ func (s *Service) RecallHoldBatch(ctx context.Context, actor *auth.Actor, batchI
 		return nil, shared.Internal("Gagal membaca data batch.", err)
 	}
 
-	affected, err := queryAffectedCustomersByBatch(ctx, tx, batchID, actor.BranchIDs)
+	affected, err := queryAffectedCustomersByBatch(ctx, tx, batchID, actor.AllowedBranchIDs("inventory:view"))
 	if err != nil {
 		return nil, err
 	}
@@ -774,8 +789,8 @@ type StockDisposalLine struct {
 	ConversionFactor string            `json:"conversionFactor"`
 	Qty              string            `json:"qty"`
 	BaseQty          string            `json:"baseQty"`
-	UnitCostOut      string            `json:"unitCostOut"`
-	TotalCostOut     string            `json:"totalCostOut"`
+	UnitCostOut      string            `json:"unitCostOut,omitempty"`
+	TotalCostOut     string            `json:"totalCostOut,omitempty"`
 	Reason           *string           `json:"reason"`
 	Allocations      []StockAllocation `json:"allocations,omitempty"`
 }
@@ -788,7 +803,7 @@ type StockDisposal struct {
 	PostingDate            string              `json:"postingDate"`
 	ExpenseAccountID       *string             `json:"expenseAccountId"`
 	Reason                 string              `json:"reason"`
-	TotalValue             string              `json:"totalValue"`
+	TotalValue             string              `json:"totalValue,omitempty"`
 	JournalEntryID         *string             `json:"journalEntryId"`
 	ReversalJournalEntryID *string             `json:"reversalJournalEntryId"`
 	Status                 string              `json:"status"`
@@ -1014,7 +1029,7 @@ func (s *Service) ListStockDisposals(ctx context.Context, actor *auth.Actor, f D
 	}
 	limit, offset := normalizePaging(f.Limit, f.Offset)
 	where := `WHERE branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND branch_id = $%d", idx)
@@ -1042,6 +1057,9 @@ func (s *Service) ListStockDisposals(ctx context.Context, actor *auth.Actor, f D
 		if err != nil {
 			return nil, 0, err
 		}
+		if actor.ShouldHideCost("inventory:view") {
+			d.TotalValue = ""
+		}
 		out = append(out, d)
 	}
 	return out, total, nil
@@ -1060,6 +1078,12 @@ func (s *Service) GetStockDisposal(ctx context.Context, actor *auth.Actor, id st
 	}
 	if err := auth.Authorize(actor, "inventory:view", d.BranchID); err != nil {
 		return nil, err
+	}
+	if actor.ShouldHideCost("inventory:view") {
+		d.TotalValue = ""
+		for i := range d.Lines {
+			d.Lines[i].UnitCostOut, d.Lines[i].TotalCostOut = "", ""
+		}
 	}
 	return d, nil
 }

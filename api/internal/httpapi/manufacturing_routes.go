@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"sirkula/api/internal/auth"
 	"strconv"
 	"strings"
 
@@ -58,7 +59,7 @@ func (w *costStripWriter) Write(b []byte) (int, error) {
 func mfgCostStripMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		actor := currentActor(c)
-		if actor != nil && actor.HasPermission("costing:view") {
+		if auth.Authorize(actor, "costing:view", "") == nil {
 			c.Next()
 			return
 		}

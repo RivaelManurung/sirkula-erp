@@ -1,45 +1,18 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Check, Minus } from "lucide-react";
-import { ResourceList, str, type Edit, type Row } from "@/components/resource-list";
-import { api, type Named } from "@/lib/api";
+import { useState, type ReactNode } from "react";
+import { ResourceList, type Row } from "@/components/resource-list";
+import { DetailSection } from "@/components/detail-layout";
+import { Dialog } from "@/components/dialog";
+import { useSession } from "@/components/session";
+import { DataTable } from "@/components/table";
+import { auditActionLabel } from "@/lib/audit-actions";
+import { has, type Named } from "@/lib/api";
+import { showDate } from "@/lib/business-date";
 import type { Screen } from "@/lib/navigation";
-import { choices, field, pairs, q, reason } from "@/lib/screen-fields";
-
-type Permission = { resource: string; action: string };
-type RiskPair = { id: string; label: string; left: Permission; right: Permission };
-export type Role = Named & {
-  permissions: Permission[];
-};
-export type RoleCatalog = {
-  resources: { key: string; label: string }[];
-  actions: string[];
-  riskyPairs: RiskPair[];
-};
-
-const actionLabels: Record<string, string> = {
-  view: "Lihat", create: "Buat atau ubah", post: "Posting", approve: "Setujui", cancel: "Batalkan", export: "Ekspor",
-};
-
-function permissionKey(permission: Permission) {
-  return `${permission.resource}:${permission.action}`;
-}
-
-function selectedRisks(selected: Set<string>, pairs: RiskPair[]) {
-  return pairs.filter((pair) => selected.has(permissionKey(pair.left)) && selected.has(permissionKey(pair.right)));
-}
-
-export function RiskWarnings({ pairs, empty = true }: { pairs: unknown; empty?: boolean }) {
-  const list = Array.isArray(pairs) ? pairs as RiskPair[] : [];
-  return list.length ? <ul className="plain-list" aria-label="Pasangan hak berisiko">
-    {list.map((pair) => <li key={pair.id}>{pair.label}</li>)}
-  </ul> : empty ? <span className="muted">Tidak ada pasangan hak berisiko.</span> : null;
-}
-
-function RiskNotice({ pairs }: { pairs: RiskPair[] }) {
-  return <div className="role-risk" role="status">
-    {!!pairs.length && <><strong>Pasangan hak berisiko</strong><RiskWarnings pairs={pairs} empty={false} /></>}
-  </div>;
-}
+import { permissionKey, type Role, type RoleCatalog } from "@/lib/rbac";
+import { choices, pairs, q } from "@/lib/screen-fields";
+import { PermissionText, RiskWarnings } from "./permission-display";
+import { useRbacData } from "./rbac-data";
+import { RoleEditor, type RoleEdit } from "./role-editor";
 
 export function AccessSelection({ roles, catalog, assigned }: { roles: Role[]; catalog: RoleCatalog; assigned: string[] }) {
   const [selected, setSelected] = useState(assigned);
@@ -57,116 +30,124 @@ export function AccessSelection({ roles, catalog, assigned }: { roles: Role[]; c
         {role.name}
       </label>) : <span className="muted">Belum ada peran.</span>}
     </div>
-    <RiskNotice pairs={selectedRisks(effective, catalog.riskyPairs ?? [])} />
+    <RiskWarnings pairs={(catalog.riskyPairs ?? []).filter((pair) =>
+      effective.has(permissionKey(pair.left)) && effective.has(permissionKey(pair.right)))} empty={false} />
   </fieldset>;
 }
 
-function PermissionMatrix({ catalog, permissions, editable = false }: {
-  catalog: RoleCatalog;
-  permissions: Permission[];
-  editable?: boolean;
+type RoleSnapshot = Role | { role: Role };
+
+type RoleAuditEntry = {
+  id: string;
+  actorEmail?: string;
+  action: string;
+  reason?: string;
+  createdAt: string;
+  before?: RoleSnapshot | null;
+  after?: RoleSnapshot | null;
+};
+
+function RolePermissions({ role, catalog, branches }: { role: Role; catalog?: RoleCatalog; branches: Named[] }) {
+  const definitions = new Map(catalog?.permissions.map((permission) => [permission.key, permission]));
+  const rows = (role.permissions ?? []).flatMap((grant) => {
+    const key = permissionKey(grant);
+    const definition = definitions.get(key);
+    const label = grant.label || definition?.label;
+    return label ? [{ ...grant, id: key, key, label, moduleLabel: definition?.moduleLabel, sensitive: grant.sensitive ?? definition?.sensitive }] : [];
+  }).sort((left, right) => (left.moduleLabel ?? "").localeCompare(right.moduleLabel ?? "", "id"));
+  return rows.length ? <DataTable title="Izin peran" rows={rows} columns={[
+    { key: "label", label: "Izin", render: (row) => <PermissionText permission={row} branches={branches} /> },
+    ...(catalog ? [{ key: "moduleLabel", label: "Modul", render: (row: typeof rows[number]) => row.moduleLabel ?? "—" }] : []),
+  ]} /> : <p className="muted">{role.permissions?.length ? "Label izin tidak tersedia." : "Peran ini belum memiliki izin."}</p>;
+}
+
+function RoleAudit({ role, catalog, branches, onClose }: {
+  role: Role; catalog?: RoleCatalog; branches: Named[]; onClose: () => void;
 }) {
-  const [selected, setSelected] = useState(() => new Set(permissions.map(permissionKey)));
-
-  function choose(key: string, checked: boolean) {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (checked) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }
-
-  return <div className="role-matrix wide">
-    <div className="role-matrix-scroll" tabIndex={0} role="region" aria-label="Matriks hak akses">
-      <table>
-        <thead><tr>
-          <th scope="col">Sumber daya</th>
-          {catalog.actions.map((action) => <th key={action} scope="col">{actionLabels[action] ?? action}</th>)}
-        </tr></thead>
-        <tbody>{catalog.resources.map((resource) => <tr key={resource.key}>
-          <th scope="row">{resource.label}</th>
-          {catalog.actions.map((action) => {
-            const key = permissionKey({ resource: resource.key, action });
-            const allowed = selected.has(key);
-            return <td key={action}>{editable
-              ? <label className="permission-choice">
-                <input type="checkbox" name="permissions" value={key} checked={allowed}
-                  aria-label={`${resource.label}, ${actionLabels[action] ?? action}`}
-                  onChange={(event) => choose(key, event.currentTarget.checked)} />
-              </label>
-              : <span className="permission-state">
-                {allowed ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}
-                <span className="permission-caption">{allowed ? "Diizinkan" : "–"}</span>
-              </span>}
-            </td>;
+  const audit = useRbacData<{ data: RoleAuditEntry[] | null }>(`/roles/${encodeURIComponent(role.id)}/audit`);
+  return <Dialog title={`Riwayat perubahan ${role.name}`} className="rbac-dialog" onClose={onClose}>
+    <div className="rbac-fields rbac-dialog-content">
+      {audit.loading && <p className="muted" role="status">Memuat riwayat perubahan…</p>}
+      {audit.error && <p className="form-message" role="alert">{audit.error} <button className="button" type="button" onClick={audit.retry}>Coba lagi</button></p>}
+      {audit.data && (audit.data.data?.length ? <DataTable rows={audit.data.data} title="Riwayat perubahan peran" columns={[
+        { key: "createdAt", label: "Waktu (WIB)", render: (row) => showDate(row.createdAt, true) },
+        { key: "actorEmail", label: "Pengguna", render: (row) => row.actorEmail || "—" },
+        { key: "action", label: "Perubahan", render: (row) => auditActionLabel(row.action) },
+        { key: "reason", label: "Alasan", render: (row) => row.reason || "—" },
+        { key: "after", label: "Rincian", render: (row) => row.before || row.after ? <details>
+          <summary>Lihat perubahan</summary>
+          {([["Sebelum", row.before], ["Sesudah", row.after]] as const).map(([title, data]) => {
+            if (!data) return null;
+            const snapshot = "role" in data ? data.role : data;
+            return <section key={title}>
+            <h4>{title}</h4>
+            {snapshot.name && <p>{snapshot.name}</p>}
+            {snapshot.description && <p>{snapshot.description}</p>}
+            {Array.isArray(snapshot.permissions) && <ul className="plain-list">{snapshot.permissions.map((grant) => {
+              if (!grant || typeof grant !== "object") return null;
+              const key = permissionKey(grant);
+              const definition = catalog?.permissions.find((item) => item.key === key);
+              const label = grant.label || definition?.label;
+              return label ? <li key={key}><PermissionText permission={{ ...grant, key, label, sensitive: grant.sensitive ?? definition?.sensitive }} branches={branches} /></li> : null;
+            })}</ul>}
+            </section>;
           })}
-        </tr>)}</tbody>
-      </table>
+        </details> : "—" },
+      ]} /> : <p className="muted">Belum ada riwayat perubahan.</p>)}
     </div>
-    {editable && <RiskNotice pairs={selectedRisks(selected, catalog.riskyPairs ?? [])} />}
-  </div>;
+  </Dialog>;
 }
 
 export function RoleList({ screen, toolbar, canEdit }: { screen: Screen; toolbar: ReactNode; canEdit: boolean }) {
-  const [catalog, setCatalog] = useState<RoleCatalog>();
-  const [error, setError] = useState("");
+  const user = useSession();
+  const catalog = useRbacData<RoleCatalog>("/rbac/registry");
+  const branchList = useRbacData<{ data: Named[] | null }>(canEdit && has(user, "branches:view") ? "/branches" : null);
+  const branches = branchList.data?.data ?? user.branches;
+  const [edit, setEdit] = useState<RoleEdit>();
+  const [audit, setAudit] = useState<Role>();
+  const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
+  const roleInfo = pairs({ name: "Nama peran", code: "Kode", description: "Deskripsi" });
+  const canOpenEditor = canEdit && !!catalog.data && !branchList.loading;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    api<RoleCatalog>("/roles/resources", { signal: controller.signal })
-      .then((data) => setCatalog(data))
-      .catch((failure: Error) => {
-        if (!controller.signal.aborted) setError(failure.message);
-      });
-    return () => controller.abort();
-  }, [revision]);
-
-  const matrix = (row: Row) => {
-    if (catalog) return <PermissionMatrix catalog={catalog} permissions={Array.isArray(row.permissions) ? row.permissions : []} />;
-    return error ? <div className="form-message" role="alert">{error}
-      <button type="button" className="button" onClick={() => { setError(""); setRevision((value) => value + 1); }}>Coba lagi</button>
-    </div> : <p className="muted" role="status">Memuat matriks hak akses…</p>;
-  };
-
-  async function edit(row?: Row): Promise<Edit> {
-    const resources = catalog ?? await api<RoleCatalog>("/roles/resources");
-    const permissions = Array.isArray(row?.permissions) ? row.permissions : [];
-    return {
-      title: row ? "Ubah peran" : "Tambah peran",
-      path: row ? `/roles/${encodeURIComponent(row.id)}` : "/roles",
-      method: row ? "PUT" : "POST",
-      fields: [
-        ...(!row ? [field("code", "Kode peran", { required: true, hint: "Contoh staf_audit" })] : []),
-        field("name", "Nama peran", { required: true, value: row ? str(row, "name") : "" }),
-        field("description", "Deskripsi", { kind: "textarea", value: row ? str(row, "description") : "" }),
-        field("permissions", "Hak akses", { kind: "multi", render: () =>
-          <fieldset className="permissions-field wide"><legend>Hak akses</legend>
-            <PermissionMatrix catalog={resources} permissions={permissions} editable />
-          </fieldset> }),
-        reason(true),
-      ],
-      mapValues: (values) => ({
-        ...values,
-        permissions: (values.permissions as string[]).map((key) => {
-          const [resource, action] = key.split(":");
-          return { resource, action };
-        }),
-      }),
-    };
+  function openEditor(next: RoleEdit) {
+    setNotice("");
+    setEdit(next);
   }
 
-  const roleInfo = pairs({ name: "Nama peran", code: "Kode", description: "Deskripsi" });
-  return <ResourceList key="peran" screen={screen} config={{
-    endpoint: "/roles", item: "Peran", toolbar,
-    filters: [q(), { key: "isSystem", label: "Semua jenis peran", options: choices({ true: "Bawaan", false: "Kustom" }) }],
-    columns: [...roleInfo, { key: "permissions", label: "Jumlah hak", numeric: true, render: (row) =>
-      Array.isArray(row.permissions) ? row.permissions.length : 0 }],
-    details: [...roleInfo, ...pairs({ isSystem: "Peran bawaan" }),
-      { key: "permissions", label: "Matriks hak akses", render: matrix },
-      { key: "riskyPairs", label: "Pasangan hak berisiko", render: (row) => <RiskWarnings pairs={row.riskyPairs} /> }],
-    create: canEdit ? () => edit() : undefined,
-    actions: (row) => canEdit ? [{ label: "Ubah peran", edit: () => edit(row) }] : [],
-  }} />;
+  return <>
+    {notice && <p className="notice" role="status">{notice}</p>}
+    {(catalog.error || branchList.error) && <p className="form-message" role="alert">
+      {catalog.error || branchList.error} <button type="button" className="button" onClick={catalog.error ? catalog.retry : branchList.retry}>Coba lagi</button>
+    </p>}
+    <ResourceList key={revision} screen={screen} config={{
+      endpoint: "/roles", item: "Peran", toolbar,
+      filters: [q(), { key: "isSystem", label: "Semua jenis peran", options: choices({ true: "Bawaan", false: "Kustom" }) }],
+      columns: [...roleInfo, { key: "permissions", label: "Jumlah izin", numeric: true, render: (row) =>
+        Array.isArray(row.permissions) ? row.permissions.length : 0 }],
+      details: [...roleInfo, ...pairs({ isSystem: "Peran bawaan" })],
+      onCreate: canOpenEditor ? () => openEditor({ mode: "create" }) : undefined,
+      detailContent: (row: Row) => {
+        const role = row as Role;
+        return <DetailSection title="Izin peran">
+          <div className="inline-actions rbac-detail-actions">
+            {canEdit && <>
+              <button type="button" className="button primary" disabled={!canOpenEditor} onClick={() => openEditor({ mode: "edit", role })}>Ubah peran</button>
+              <button type="button" className="button" disabled={!canOpenEditor} onClick={() => openEditor({ mode: "copy", role })}>Salin peran</button>
+            </>}
+            <button type="button" className="button" onClick={() => setAudit(role)}>Riwayat perubahan</button>
+          </div>
+          <RolePermissions role={role} catalog={catalog.data} branches={branches} />
+          <RiskWarnings pairs={role.riskyPairs} empty={false} />
+        </DetailSection>;
+      },
+    }} />
+    {edit && catalog.data && <RoleEditor edit={edit} catalog={catalog.data} branches={branches} onClose={() => setEdit(undefined)}
+      onSaved={(warnings) => {
+        setNotice(warnings.length ? warnings.join(" · ") : "Peran tersimpan.");
+        setEdit(undefined);
+        setRevision((current) => current + 1);
+      }} />}
+    {audit && <RoleAudit role={audit} catalog={catalog.data} branches={branches} onClose={() => setAudit(undefined)} />}
+  </>;
 }

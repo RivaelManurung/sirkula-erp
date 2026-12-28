@@ -9,7 +9,7 @@ import { Download, Printer } from "lucide-react";
 import { api, apiAll, has } from "@/lib/api";
 import { compareDecimal, formatDecimal, mulDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
-import { choices, dateColumn, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
+import { choices, dateColumn, documentStatuses, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
 import { ResourceList, str, type Action, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { ScreenTabs } from "@/features/admin";
@@ -23,7 +23,7 @@ function findScreen(path: string) {
 }
 
 const docStatuses = {
-  draft: "Draf",
+  draft: documentStatuses.draft,
   posted: "Terposting",
   cancelled: "Dibatalkan",
   dispatched: "Dikirim",
@@ -33,8 +33,7 @@ const docStatuses = {
 
 const linesDetail = (label: string) => ({ key: "lines", label, render: (row: Row) => <StockDocLines lines={row.lines} hideCountBaseline={row.isBlind === true && row.status !== "posted"} /> });
 
-const countStatuses = { draft: "Draf", posted: "Terposting", cancelled: "Dibatalkan" };
-const basicDocStatuses = { draft: "Draf", posted: "Terposting", cancelled: "Dibatalkan" };
+const basicDocStatuses = { draft: documentStatuses.draft, posted: "Terposting", cancelled: "Dibatalkan" };
 
 const qualityStatuses = {
   tersedia: "Tersedia",
@@ -411,13 +410,13 @@ export function StockCountsScreen() {
     linkableDetail: true,
     columns: [
       ...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang" }), dateColumn("postingDate", "Tanggal"),
-      statusColumn("status", "Status", countStatuses, ["posted"], ["draft", "counting", "reviewed"], ["cancelled"]),
+      statusColumn("status", "Status", basicDocStatuses, ["posted"], ["draft", "counting", "reviewed"], ["cancelled"]),
     ],
-    details: [...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", countStatuses), linesDetail("Baris hitung")],
+    details: [...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", basicDocStatuses), linesDetail("Baris hitung")],
     filters: [
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
       q("Cari nomor dokumen"),
-      { key: "status", label: "Semua status", options: choices(countStatuses), server: true },
+      { key: "status", label: "Semua status", options: choices(basicDocStatuses), server: true },
     ],
     create: canCreate ? async () => {
       const { items, warehouses } = await countLookups();

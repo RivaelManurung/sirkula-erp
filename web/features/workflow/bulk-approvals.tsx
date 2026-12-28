@@ -6,10 +6,11 @@ import { PageHeader } from "@/components/page-header";
 import { Select } from "@/components/select";
 import { DataTable, EmptyState } from "@/components/table";
 import { api, ApiError } from "@/lib/api";
+import { showDate } from "@/lib/business-date";
 import { formatDecimal } from "@/lib/decimal";
 import { computeBulkApprovalTotal } from "@/lib/asset-budget-labels";
 import { screens } from "@/lib/navigation";
-import { docLabel, formatDate } from "./labels";
+import { docLabel } from "./labels";
 
 type Approval = { id: string; docType: string; docNumber: string | null; amount: string; requiredRole: string; requestedAt: string; canDecide: boolean };
 type BulkResult = {
@@ -81,7 +82,7 @@ export function BulkApprovalsScreen({ path }: { path: string }) {
           </>}
           columns={[
             { key: "docNumber", label: "Nomor", render: (r) => r.docNumber || "Belum bernomor" },
-            { key: "requestedAt", label: "Diajukan", render: (r) => formatDate(r.requestedAt) },
+            { key: "requestedAt", label: "Diajukan", render: (r) => showDate(r.requestedAt, true) },
             { key: "requiredRole", label: "Peran penyetuju", render: (r) => r.requiredRole },
             { key: "amount", label: "Nilai", numeric: true, render: (r) => formatDecimal(r.amount) },
           ]} />}

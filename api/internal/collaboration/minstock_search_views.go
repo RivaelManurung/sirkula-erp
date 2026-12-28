@@ -266,8 +266,8 @@ func (s *Service) SearchRelatedEntries(ctx context.Context, actor *auth.Actor, q
 		if !actor.HasPermission(dq.perm) {
 			continue
 		}
-		query, args := dq.query, []any{branchIDs, pattern, q}
-		if dq.owned && platform.IsOwnerScoped(actor) {
+		query, args := dq.query, []any{actor.AllowedBranchIDs(dq.perm), pattern, q}
+		if dq.owned && (platform.IsOwnerScoped(actor) || actor.RequiresOwnerScope(dq.perm)) {
 			query = strings.Replace(query, " LIMIT 20", " AND owner_id = $4 LIMIT 20", 1)
 			args = append(args, actor.ID)
 		}
@@ -338,7 +338,7 @@ func (s *Service) SearchRelatedEntries(ctx context.Context, actor *auth.Actor, q
 		  )
 		ORDER BY sl.posting_at DESC, sl.seq DESC
 		LIMIT 100
-	`, branchIDs, pattern, q, idSlice)
+	`, actor.AllowedBranchIDs("inventory:view"), pattern, q, idSlice)
 	if err == nil {
 		for slRows.Next() {
 			var sl RelatedStockLedger

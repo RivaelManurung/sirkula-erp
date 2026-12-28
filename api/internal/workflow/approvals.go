@@ -25,7 +25,7 @@ type BulkInput struct {
 type BulkItem struct {
 	ID        string  `json:"id"`
 	DocNumber *string `json:"docNumber"`
-	Amount    string  `json:"amount"`
+	Amount    string  `json:"amount,omitempty"`
 	OK        bool    `json:"ok"`
 	Message   string  `json:"message"`
 }
@@ -33,7 +33,7 @@ type BulkItem struct {
 type BulkResult struct {
 	DocType      string     `json:"docType"`
 	Decision     string     `json:"decision"`
-	TotalAmount  string     `json:"totalAmount"`
+	TotalAmount  string     `json:"totalAmount,omitempty"`
 	SuccessCount int        `json:"successCount"`
 	FailedCount  int        `json:"failedCount"`
 	Results      []BulkItem `json:"results"`
@@ -103,9 +103,12 @@ func (s *Service) BulkDecide(ctx context.Context, actor *auth.Actor, in BulkInpu
 
 	out := &BulkResult{DocType: in.DocType, Decision: in.Decision, Results: []BulkItem{}}
 	total := decimal.Zero
+	purchase := in.DocType == "purchase_order" || in.DocType == "purchase_request"
+	hidePurchaseCost := purchase && actor.ShouldHideCost("purchase_orders:view")
 	for _, id := range ids {
 		t := targets[id]
 		item := t.item
+		canRead := !purchase || actor.HasBranchFor("purchase_orders:view", t.branchID)
 		if !actor.HasBranch(t.branchID) {
 			item.DocNumber, item.Amount = nil, "0.00"
 			item.Message = "Anda tidak memiliki akses ke cabang ini."
@@ -126,13 +129,23 @@ func (s *Service) BulkDecide(ctx context.Context, actor *auth.Actor, in BulkInpu
 			if err != nil {
 				return nil, shared.Internal("Nilai persetujuan tidak valid.", err)
 			}
-			total = total.Add(amount)
+			if canRead {
+				total = total.Add(amount)
+			}
 		} else {
 			out.FailedCount++
 		}
+		if !canRead {
+			item.DocNumber = nil
+		}
+		if hidePurchaseCost || !canRead {
+			item.Amount = ""
+		}
 		out.Results = append(out.Results, item)
 	}
-	out.TotalAmount = shared.FormatMoney(total)
+	if !hidePurchaseCost {
+		out.TotalAmount = shared.FormatMoney(total)
+	}
 	return out, nil
 }
 
@@ -142,7 +155,7 @@ type Overdue struct {
 	DocType       string  `json:"docType"`
 	DocNumber     *string `json:"docNumber"`
 	BranchName    string  `json:"branchName"`
-	Amount        string  `json:"amount"`
+	Amount        string  `json:"amount,omitempty"`
 	RequiredRole  string  `json:"requiredRole"`
 	RequesterName string  `json:"requesterName"`
 	RequestedAt   string  `json:"requestedAt"`
@@ -172,8 +185,9 @@ func (s *Service) ListOverdue(ctx context.Context, actor *auth.Actor, hours int)
 		LEFT JOIN role ro ON ro.id = r.required_role_id
 		LEFT JOIN app_user u ON u.id = r.requested_by
 		WHERE r.status = 'menunggu' AND r.requested_at <= now() - make_interval(hours => $1) AND r.branch_id = ANY($2)
+		  AND (r.doc_type NOT IN ('purchase_order', 'purchase_request') OR r.branch_id = ANY($3::text[]))
 		ORDER BY r.requested_at, r.id
-	`, hours, actor.BranchIDs)
+	`, hours, actor.BranchIDs, actor.AllowedBranchIDs("purchase_orders:view"))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca persetujuan terlambat.", err)
 	}
@@ -183,6 +197,9 @@ func (s *Service) ListOverdue(ctx context.Context, actor *auth.Actor, hours int)
 		var o Overdue
 		if err := rows.Scan(&o.ID, &o.DocType, &o.DocNumber, &o.BranchName, &o.Amount, &o.RequiredRole, &o.RequesterName, &o.RequestedAt, &o.HoursWaiting, &o.branchID, &o.roleID, &o.requestedBy); err != nil {
 			return nil, shared.Internal("Gagal membaca persetujuan terlambat.", err)
+		}
+		if (o.DocType == "purchase_order" || o.DocType == "purchase_request") && actor.ShouldHideCost("purchase_orders:view") {
+			o.Amount = ""
 		}
 		out = append(out, o)
 	}

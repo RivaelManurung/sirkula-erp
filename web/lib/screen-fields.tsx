@@ -22,7 +22,7 @@ export function withValues(fields: Field[], row?: Row) {
 }
 
 export const documentStatuses = {
-  draft: "Draft", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting", cancelled: "Dibatalkan",
+  draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting", cancelled: "Dibatalkan",
 };
 
 export function statusColumn(key: string, label: string, labels: Record<string, string>, good: string[] = [], bad: string[] = [], warn: string[] = []): Pair {

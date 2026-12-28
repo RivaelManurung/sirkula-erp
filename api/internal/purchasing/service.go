@@ -392,7 +392,7 @@ type approvalInfo struct {
 	DocID          string  `json:"docId"`
 	DocNumber      *string `json:"docNumber"`
 	BranchID       string  `json:"branchId"`
-	Amount         string  `json:"amount"`
+	Amount         string  `json:"amount,omitempty"`
 	RequiredRoleID string  `json:"requiredRoleId"`
 	RequiredRole   string  `json:"requiredRole,omitempty"`
 	OnApprove      string  `json:"onApproveStatus"`

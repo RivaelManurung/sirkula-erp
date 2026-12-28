@@ -459,7 +459,7 @@ func (s *Service) ReleasePurchaseOrder(ctx context.Context, actor *auth.Actor, i
 }
 
 func (s *Service) setPOHold(ctx context.Context, actor *auth.Actor, id string, version int, hold bool, reason string, meta system.AuditMeta) (*PurchaseOrder, error) {
-	prev, err := s.GetPurchaseOrder(ctx, actor, id)
+	prev, err := s.getPurchaseOrder(ctx, actor, id)
 	if err != nil {
 		return nil, err
 	}
@@ -528,6 +528,7 @@ func (s *Service) setPOHold(ctx context.Context, actor *auth.Actor, id string, v
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal menyimpan perubahan status tahan PO.", err)
 	}
+	scrubPOCost(actor, out)
 	return out, nil
 }
 

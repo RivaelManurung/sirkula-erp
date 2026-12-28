@@ -56,7 +56,7 @@ type LandedCost struct {
 	DocDate           string                 `json:"docDate"`
 	PostingDate       string                 `json:"postingDate"`
 	AllocationMethod  string                 `json:"allocationMethod"`
-	TotalCharges      string                 `json:"totalCharges"`
+	TotalCharges      string                 `json:"totalCharges,omitempty"`
 	JournalEntryID    *string                `json:"journalEntryId"`
 	ReversalJournalID *string                `json:"reversalJournalId"`
 	Status            string                 `json:"status"`
@@ -128,7 +128,7 @@ func (s *Service) ListLandedCosts(ctx context.Context, actor *auth.Actor, f Land
 	}
 
 	where := `WHERE lc.branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDsForAny("inventory:view", "invoices_payments:view")}
 	idx := 2
 	if strings.TrimSpace(f.BranchID) != "" {
 		where += fmt.Sprintf(" AND lc.branch_id = $%d", idx)
@@ -179,6 +179,9 @@ func (s *Service) ListLandedCosts(ctx context.Context, actor *auth.Actor, f Land
 		lc.ReceiptIDs = []string{}
 		lc.Charges = []LandedCostCharge{}
 		lc.Allocations = []LandedCostAllocation{}
+		if actor.ShouldHideCost("inventory:view") {
+			lc.TotalCharges = ""
+		}
 		out = append(out, lc)
 	}
 	return out, total, rows.Err()
@@ -212,8 +215,13 @@ func (s *Service) GetLandedCost(ctx context.Context, actor *auth.Actor, id strin
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca landed cost.", err)
 	}
-	if err := requireBranchAccess(actor, lc.BranchID); err != nil {
+	if err := auth.AuthorizeAny(actor, []string{"inventory:view", "invoices_payments:view"}, lc.BranchID); err != nil {
 		return nil, err
+	}
+
+	if actor.ShouldHideCost("inventory:view") {
+		lc.TotalCharges = ""
+		return &lc, nil
 	}
 
 	// Receipt IDs

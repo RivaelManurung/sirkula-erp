@@ -25,8 +25,8 @@ type RepackOrder struct {
 	BranchID      string       `json:"branchId"`
 	DocDate       string       `json:"docDate"`
 	PostingDate   string       `json:"postingDate"`
-	TotalInValue  string       `json:"totalInValue"`
-	TotalOutValue string       `json:"totalOutValue"`
+	TotalInValue  string       `json:"totalInValue,omitempty"`
+	TotalOutValue string       `json:"totalOutValue,omitempty"`
 	Status        string       `json:"status"` // draft | posted | cancelled
 	Version       int          `json:"version"`
 	Notes         *string      `json:"notes"`
@@ -56,8 +56,8 @@ type RepackLine struct {
 	UOMCode       string  `json:"uomCode"`
 	Qty           string  `json:"qty"`
 	BaseQty       string  `json:"baseQty"`
-	UnitCost      string  `json:"unitCost"`
-	ValueAmount   string  `json:"valueAmount"`
+	UnitCost      string  `json:"unitCost,omitempty"`
+	ValueAmount   string  `json:"valueAmount,omitempty"`
 	BatchNo       *string `json:"batchNo"`
 	ExpiryDate    *string `json:"expiryDate"`
 	SerialNo      *string `json:"serialNo"`
@@ -236,12 +236,21 @@ func (s *Service) getRepackWithQuerier(ctx context.Context, q rowQuerier, id str
 }
 
 // ListRepacks lists repack orders visible to the actor (MFG-07).
+func scrubRepackCost(actor *auth.Actor, r *RepackOrder) {
+	if actor.ShouldHideCost("inventory:view") {
+		r.TotalInValue, r.TotalOutValue = "", ""
+		for i := range r.Lines {
+			r.Lines[i].UnitCost, r.Lines[i].ValueAmount = "", ""
+		}
+	}
+}
+
 func (s *Service) ListRepacks(ctx context.Context, actor *auth.Actor, f RepackFilter) ([]RepackOrder, error) {
 	if err := auth.Authorize(actor, "inventory:view", strings.TrimSpace(f.BranchID)); err != nil {
 		return nil, err
 	}
 	conds := []string{"branch_id = ANY($1)"}
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if v := strings.TrimSpace(f.BranchID); v != "" {
 		conds = append(conds, fmt.Sprintf("branch_id = $%d", idx))
@@ -281,6 +290,7 @@ func (s *Service) ListRepacks(ctx context.Context, actor *auth.Actor, f RepackFi
 			return nil, shared.Internal("Gagal memindai dokumen repack.", err)
 		}
 		r.Lines = []RepackLine{}
+		scrubRepackCost(actor, &r)
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -302,9 +312,10 @@ func (s *Service) GetRepack(ctx context.Context, actor *auth.Actor, id string) (
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranchAccess(actor, r.BranchID); err != nil {
+	if err := auth.Authorize(actor, "inventory:view", r.BranchID); err != nil {
 		return nil, err
 	}
+	scrubRepackCost(actor, r)
 	return r, nil
 }
 

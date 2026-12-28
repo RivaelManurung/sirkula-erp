@@ -836,7 +836,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                     && (!header.branchId || d.branchId === header.branchId))
                   .map((d) => (
                     <option key={String(d.id)} value={String(d.id)}>
-                      {[d.docNumber || "Draft", d.customerName, d.docDate].filter(Boolean).join(" — ")}
+                      {[d.docNumber || "Draf", d.customerName, d.docDate && showDate(String(d.docDate))].filter(Boolean).join(" — ")}
                     </option>
                   ))}
               </Select>

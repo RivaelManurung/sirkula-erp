@@ -229,6 +229,16 @@ type ApprovalView struct {
 	BranchCode    string `json:"branchCode,omitempty"`
 }
 
+func isPurchaseApproval(docType string) bool {
+	return docType == "purchase_order" || docType == "purchase_request"
+}
+
+func (a *approvalInfo) redactPurchaseAmount(actor *auth.Actor) {
+	if isPurchaseApproval(a.DocType) && actor.ShouldHideCost("purchase_orders:view") {
+		a.Amount = ""
+	}
+}
+
 func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f ApprovalFilter) ([]ApprovalView, int, error) {
 	if err := auth.AuthorizeAny(actor, []string{
 		"purchase_orders:view", "invoices_payments:view", "contacts:view", "admin_settings:view",
@@ -250,9 +260,11 @@ func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f Approv
 		WHERE ($1 = 'semua' OR r.status = $1)
 		  AND ($2 = '' OR r.doc_type = $2)
 		  AND ($3 = '' OR r.branch_id = $3)
+		  AND r.branch_id = ANY($6::text[])
+		  AND (r.doc_type NOT IN ('purchase_order', 'purchase_request') OR r.branch_id = ANY($7::text[]))
 		ORDER BY r.requested_at DESC, r.id DESC
 		LIMIT $4 OFFSET $5
-	`, status, strings.TrimSpace(f.DocType), strings.TrimSpace(f.BranchID), limit, offset)
+	`, status, strings.TrimSpace(f.DocType), strings.TrimSpace(f.BranchID), limit, offset, actor.BranchIDs, actor.AllowedBranchIDs("purchase_orders:view"))
 	if err != nil {
 		return nil, 0, shared.Internal("Gagal membaca antrean persetujuan.", err)
 	}
@@ -269,9 +281,6 @@ func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f Approv
 			return nil, 0, shared.Internal("Gagal memindai antrean persetujuan.", err)
 		}
 		total = c
-		if !actor.HasBranch(a.BranchID) {
-			continue
-		}
 		out = append(out, ApprovalView{
 			approvalInfo:  a,
 			CanDecide:     a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID,
@@ -285,6 +294,7 @@ func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f Approv
 	rows.Close()
 	for i := range out {
 		s.markDecidable(ctx, actor, &out[i])
+		out[i].redactPurchaseAmount(actor)
 	}
 	return out, total, nil
 }
@@ -303,11 +313,12 @@ func (s *Service) GetApproval(ctx context.Context, actor *auth.Actor, id string)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca permintaan persetujuan.", err)
 	}
-	if !actor.HasBranch(a.BranchID) {
+	if !actor.HasBranch(a.BranchID) || (isPurchaseApproval(a.DocType) && !actor.HasBranchFor("purchase_orders:view", a.BranchID)) {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
 	view := &ApprovalView{approvalInfo: *a, CanDecide: a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID}
 	s.markDecidable(ctx, actor, view)
+	view.redactPurchaseAmount(actor)
 	return view, nil
 }
 
@@ -316,14 +327,83 @@ func (s *Service) markDecidable(ctx context.Context, actor *auth.Actor, v *Appro
 	if v.Status != "menunggu" || v.RequestedBy == actor.ID {
 		return
 	}
+	approver := actor
 	if !v.CanDecide {
 		grant, err := delegation.Find(ctx, s.pool, actor.ID, v.RequiredRoleID, v.BranchID, v.RequestedBy)
-		v.CanDecide = err == nil && grant != nil
+		if err != nil || grant == nil {
+			return
+		}
+		own, err := isDocCreator(ctx, s.pool, v.DocType, v.DocID, grant.DelegatorID)
+		if err != nil || own {
+			return
+		}
+		if isPurchaseApproval(v.DocType) {
+			approver, err = auth.NewService(s.pool, 0).LoadActorByID(ctx, grant.DelegatorID)
+			if err != nil {
+				return
+			}
+		}
 	}
-	if v.CanDecide {
-		own, err := isDocCreator(ctx, s.pool, v.DocType, v.DocID, actor.ID)
-		v.CanDecide = err == nil && !own
+	own, err := isDocCreator(ctx, s.pool, v.DocType, v.DocID, actor.ID)
+	v.CanDecide = err == nil && !own
+	if v.CanDecide && isPurchaseApproval(v.DocType) {
+		v.CanDecide = authorizePurchaseApproval(ctx, s.pool, &v.approvalInfo, actor, approver, true) == nil
 	}
+}
+
+func purchaseOrderApprovalAmount(ctx context.Context, q delegation.Querier, id, branch string) (decimal.Decimal, error) {
+	var raw string
+	err := q.QueryRow(ctx, `SELECT round(grand_total * exchange_rate, 2)::text FROM purchase_order WHERE id = $1 AND branch_id = $2`, id, branch).Scan(&raw)
+	if err == nil {
+		var amount decimal.Decimal
+		amount, err = decimal.NewFromString(raw)
+		if err == nil {
+			return amount, nil
+		}
+	}
+	return decimal.Zero, shared.Internal("Gagal membaca nominal pesanan pembelian.", err)
+}
+
+func authorizePurchaseApproval(ctx context.Context, q delegation.Querier, a *approvalInfo, actor, approver *auth.Actor, approve bool) error {
+	const perm = "purchase_orders:approve"
+	// The caller has checked the configured approval role. Some existing rules
+	// assign a role without a separate approve grant, including finance stages.
+	if err := auth.Authorize(approver, "", a.BranchID); err != nil {
+		return err
+	}
+	if approver.HasPermission(perm) {
+		if err := auth.Authorize(approver, perm, a.BranchID); err != nil {
+			return err
+		}
+	}
+	if approver != actor && actor.HasPermission(perm) {
+		if err := auth.Authorize(actor, perm, a.BranchID); err != nil {
+			return err
+		}
+	}
+
+	if !approve || (!approver.HasAmountLimit(perm) && !actor.HasAmountLimit(perm)) {
+		return nil
+	}
+	amount := a.Amount
+	if a.DocType == "purchase_order" {
+		base, err := purchaseOrderApprovalAmount(ctx, q, a.DocID, a.BranchID)
+		if err != nil {
+			return err
+		}
+		amount = base.String()
+	}
+
+	ac := auth.AuthContext{BranchID: a.BranchID, Amount: amount}
+	if approver.HasPermission(perm) {
+		if err := auth.AuthorizeWithContext(approver, perm, ac); err != nil {
+			return err
+		}
+	}
+	if approver != actor && actor.HasPermission(perm) {
+		return auth.AuthorizeWithContext(actor, perm, ac)
+	}
+	return nil
 }
 
 func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, decision, reason string, meta system.AuditMeta) (*ApprovalView, error) {
@@ -346,6 +426,22 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Submission, revision, and cancellation lock the document before its approval.
+	var docType, docID string
+	err = tx.QueryRow(ctx, `SELECT doc_type, doc_id FROM approval_request WHERE id = $1`, id).Scan(&docType, &docID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("Permintaan persetujuan tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca dokumen persetujuan.", err)
+	}
+	if isPurchaseApproval(docType) {
+		table := docTableByType[docType]
+		if _, err = tx.Exec(ctx, `SELECT id FROM `+table+` WHERE id = $1 FOR UPDATE`, docID); err != nil {
+			return nil, shared.Internal("Gagal mengunci dokumen persetujuan.", err)
+		}
+	}
 
 	a, err := scanApproval(tx.QueryRow(ctx, `SELECT `+approvalCols+` FROM approval_request r LEFT JOIN role ro ON ro.id = r.required_role_id WHERE r.id = $1 FOR UPDATE OF r`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -382,6 +478,19 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 			return nil, err
 		} else if own {
 			return nil, shared.Forbidden("Delegasi dari pembuat dokumen tidak dapat dipakai.")
+		}
+	}
+
+	if isPurchaseApproval(a.DocType) {
+		approver := actor
+		if grant != nil {
+			approver, err = auth.LoadActorByIDTx(ctx, tx, grant.DelegatorID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := authorizePurchaseApproval(ctx, tx, a, actor, approver, decision == "setujui"); err != nil {
+			return nil, err
 		}
 	}
 
@@ -434,6 +543,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 				if err := tx.Commit(ctx); err != nil {
 					return nil, shared.Internal("Gagal commit keputusan persetujuan.", err)
 				}
+				after.redactPurchaseAmount(actor)
 				return &ApprovalView{approvalInfo: *after}, nil
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return nil, shared.Internal("Gagal mencari tahap berikutnya.", err)
@@ -502,6 +612,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor *auth.Actor, id, dec
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit keputusan persetujuan.", err)
 	}
+	after.redactPurchaseAmount(actor)
 	return &ApprovalView{approvalInfo: *after}, nil
 }
 

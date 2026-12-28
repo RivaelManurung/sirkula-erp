@@ -30,6 +30,7 @@ export const auditActions: Record<string, string> = {
   period_reopen: "Buka kembali periode",
   role_create: "Tambah peran",
   role_update: "Ubah peran",
+  role_copy: "Salin peran",
   user_access_update: "Ubah akses pengguna",
   user_create: "Tambah pengguna",
   user_sessions_revoked: "Cabut sesi pengguna",

@@ -118,7 +118,7 @@ func (s *Service) PrintLocationLabelsHTML(ctx context.Context, actor *auth.Actor
 		}
 		return nil, shared.Internal("Gagal membaca data gudang.", err)
 	}
-	if err := requireBranchAccess(actor, branchID); err != nil {
+	if err := auth.Authorize(actor, "inventory:view", branchID); err != nil {
 		return nil, err
 	}
 

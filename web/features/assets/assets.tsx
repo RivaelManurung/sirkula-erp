@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, has } from "@/lib/api";
+import { showDate } from "@/lib/business-date";
 import { formatDecimal } from "@/lib/decimal";
 import { assetMethodLabels, assetStatusLabels, fiscalGroupLabels, makeF6IdempotencyKey } from "@/lib/asset-budget-labels";
 import { screens } from "@/lib/navigation";
@@ -295,7 +296,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
           <div><dt>Penanggung jawab</dt><dd>{asset.custodianName || "—"}</dd></div><div><dt>Departemen</dt><dd>{asset.departmentName || "—"}</dd></div>
         </dl></DetailSection>
         <DetailSection title="Perolehan dan penyusutan"><dl className="detail-grid">
-          <div><dt>Tanggal perolehan</dt><dd>{asset.acquisitionDate}</dd></div><div><dt>Nilai perolehan</dt><dd>{formatDecimal(asset.acquisitionCost)}</dd></div>
+          <div><dt>Tanggal perolehan</dt><dd>{showDate(asset.acquisitionDate)}</dd></div><div><dt>Nilai perolehan</dt><dd>{formatDecimal(asset.acquisitionCost)}</dd></div>
           <div><dt>Akumulasi susut</dt><dd>{formatDecimal(asset.accumulatedDepreciation)}</dd></div><div><dt>Nilai buku</dt><dd>{formatDecimal(asset.bookValue)}</dd></div>
         </dl></DetailSection>
       </DetailLayout>

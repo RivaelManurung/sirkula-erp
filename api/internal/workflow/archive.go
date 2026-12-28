@@ -50,7 +50,7 @@ type ArchiveRow struct {
 	DocDate    string  `json:"docDate"`
 	Status     string  `json:"status"`
 	PartyName  string  `json:"partyName"`
-	Amount     *string `json:"amount"`
+	Amount     *string `json:"amount,omitempty"`
 }
 
 func authorizeArchive(actor *auth.Actor) error {
@@ -97,17 +97,22 @@ func (s *Service) SearchArchive(ctx context.Context, actor *auth.Actor, f Archiv
 			continue
 		}
 		cond := "d.status IN ('posted', 'cancelled')"
-		if src.ownerScoped && platform.IsOwnerScoped(actor) {
+		cond += " AND d.branch_id = ANY(" + arg(actor.AllowedBranchIDs(src.perm)) + "::text[])"
+		if src.ownerScoped && (platform.IsOwnerScoped(actor) || actor.RequiresOwnerScope(src.perm)) {
 			if ownerArg == "" {
 				ownerArg = arg(actor.ID)
 			}
 			cond += " AND d.owner_id = " + ownerArg
 		}
+		amount := src.amount
+		if src.docType == "purchase_order" && actor.ShouldHideCost(src.perm) {
+			amount = "NULL::numeric"
+		}
 		selects = append(selects, fmt.Sprintf(`
 			SELECT d.id AS doc_id, '%s' AS doc_type, COALESCE(d.%s, '') AS doc_number, d.branch_id, d.doc_date, d.status,
 			       COALESCE(p.name, '') AS party_name, (%s)::text AS amount
 			FROM %s d LEFT JOIN party p ON p.id = d.%s WHERE %s`,
-			src.docType, src.number, src.amount, src.table, src.party, cond))
+			src.docType, src.number, amount, src.table, src.party, cond))
 	}
 	out := []ArchiveRow{}
 	if len(selects) == 0 {
@@ -157,14 +162,23 @@ func (s *Service) ExportArchive(ctx context.Context, actor *auth.Actor, f Archiv
 		out, err = json.Marshal(map[string]any{"data": rows, "total": total})
 	} else {
 		cells := make([][]string, 0, len(rows))
-		for _, r := range rows {
-			amount := ""
-			if r.Amount != nil {
-				amount = *r.Amount
-			}
-			cells = append(cells, []string{r.DocType, r.DocNumber, r.BranchName, r.DocDate, r.Status, r.PartyName, amount})
+		headers := []string{"Jenis", "Nomor", "Cabang", "Tanggal", "Status", "Pihak"}
+		hideAmount := f.DocType == "purchase_order" && actor.ShouldHideCost("purchase_orders:view")
+		if !hideAmount {
+			headers = append(headers, "Nilai")
 		}
-		out, err = shared.BuildSafeCSV([]string{"Jenis", "Nomor", "Cabang", "Tanggal", "Status", "Pihak", "Nilai"}, cells)
+		for _, r := range rows {
+			row := []string{r.DocType, r.DocNumber, r.BranchName, r.DocDate, r.Status, r.PartyName}
+			if !hideAmount {
+				amount := ""
+				if r.Amount != nil {
+					amount = *r.Amount
+				}
+				row = append(row, amount)
+			}
+			cells = append(cells, row)
+		}
+		out, err = shared.BuildSafeCSV(headers, cells)
 	}
 	if err != nil {
 		return nil, shared.Internal("Gagal membuat berkas ekspor.", err)

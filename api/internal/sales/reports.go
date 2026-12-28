@@ -361,7 +361,8 @@ type SalesReportRow struct {
 // GetSalesReport aggregates posted sales invoices and credit notes by item|customer|salesperson|branch (RPT-02).
 // COGS and margin fields are omitted when actor lacks costing:view (AC-47).
 func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, to, branchID, groupBy string) ([]SalesReportRow, error) {
-	if err := requireAnyPerm(actor, [][2]string{{"financial_reports", "view"}, {"sales_orders", "view"}}); err != nil {
+	permissions := []string{"financial_reports:view", "sales_orders:view"}
+	if err := auth.AuthorizeAny(actor, permissions, branchID); err != nil {
 		return nil, err
 	}
 	if from == "" {
@@ -373,10 +374,10 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 	if !validDate(from) || !validDate(to) {
 		return nil, shared.BadRequest("Format tanggal laporan tidak valid.")
 	}
-	if branchID != "" {
-		if err := requireBranch(actor, branchID); err != nil {
-			return nil, err
-		}
+	branches := actor.AllowedBranchIDsForAny(permissions...)
+	otherOwnerBranches := branches
+	if actor.RequiresOwnerScope("sales_orders:view") {
+		otherOwnerBranches = actor.OtherOwnerBranchIDs("sales_orders:view")
 	}
 	type salesAgg struct {
 		key        string
@@ -449,10 +450,11 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 		  AND si.branch_id = ANY($1)
 		  AND ($2 = '' OR si.branch_id = $2)
 		  AND si.posting_date BETWEEN $3::date AND $4::date
+		  AND (si.branch_id = ANY($5::text[]) OR si.owner_id = $6)
 		GROUP BY 1, 2
 	`, keyExpr, labelExpr, joinSQL)
 
-	rows, err := s.pool.Query(ctx, q, actor.BranchIDs, branchID, from, to)
+	rows, err := s.pool.Query(ctx, q, branches, branchID, from, to, otherOwnerBranches, actor.ID)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca laporan penjualan.", err)
 	}
@@ -487,9 +489,10 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 		  AND ps.branch_id = ANY($1)
 		  AND ($2 = '' OR ps.branch_id = $2)
 		  AND ps.posting_date BETWEEN $3::date AND $4::date
+		  AND (ps.branch_id = ANY($5::text[]) OR ps.created_by = $6)
 		GROUP BY 1, 2
 	`, posKeyExpr, posLabelExpr, posJoinSQL)
-	posRows, err := s.pool.Query(ctx, posQ, actor.BranchIDs, branchID, from, to)
+	posRows, err := s.pool.Query(ctx, posQ, branches, branchID, from, to, otherOwnerBranches, actor.ID)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca penjualan POS untuk laporan.", err)
 	}
@@ -542,8 +545,9 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 		  AND cn.branch_id = ANY($1)
 		  AND ($2 = '' OR cn.branch_id = $2)
 		  AND cn.posting_date BETWEEN $3::date AND $4::date
+		  AND (cn.branch_id = ANY($5::text[]) OR si.owner_id = $6)
 		GROUP BY 1, 2
-	`, cnKeyExpr, cnLabelExpr, cnJoinSQL), actor.BranchIDs, branchID, from, to)
+	`, cnKeyExpr, cnLabelExpr, cnJoinSQL), branches, branchID, from, to, otherOwnerBranches, actor.ID)
 	if err == nil {
 		for cnRows.Next() {
 			var k, lbl, v string
@@ -585,8 +589,9 @@ func (s *Service) GetSalesReport(ctx context.Context, actor *auth.Actor, from, t
 		  AND sr.branch_id = ANY($1)
 		  AND ($2 = '' OR sr.branch_id = $2)
 		  AND sr.posting_date BETWEEN $3::date AND $4::date
+		  AND (sr.branch_id = ANY($5::text[]) OR si.owner_id = $6)
 		GROUP BY 1, 2
-	`, srKeyExpr, srLabelExpr, srJoinSQL), actor.BranchIDs, branchID, from, to)
+	`, srKeyExpr, srLabelExpr, srJoinSQL), branches, branchID, from, to, otherOwnerBranches, actor.ID)
 	if err == nil {
 		for srRows.Next() {
 			var k, lbl, v string

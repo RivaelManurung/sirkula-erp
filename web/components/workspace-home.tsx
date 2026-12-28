@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowRight, ChartColumn, Check, Circle, Upload } from "lucide-react";
-import { api, has } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDecimal, toScaledBigInt } from "@/lib/decimal";
-import { modules } from "@/lib/navigation";
+import { canAccessScreen, modules } from "@/lib/navigation";
 import type { Row, Workspace } from "@/lib/workspaces";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
@@ -108,7 +108,7 @@ export function WorkspaceHome({ workspace, children }: { workspace: Workspace; c
     ...(workspace.chart ? [workspace.chart.endpoint] : []),
   ]);
   const reports = (modules.find((module) => module.title === workspace.module)?.screens ?? [])
-    .filter((screen) => reportTitles.test(screen.title) && (!screen.permissions || has(user, screen.permissions)));
+    .filter((screen) => reportTitles.test(screen.title) && canAccessScreen(user, screen));
 
   return <>
     <PageHeader title={workspace.module} />

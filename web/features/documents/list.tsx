@@ -14,7 +14,7 @@ export function DocumentsScreen() {
   return <ResourceList screen={documents} config={{
     endpoint: "/documents", item: "Dokumen", paged: true,
     columns: [
-      { key: "number", label: "Nomor", render: (row) => str(row, "number") || "Draft tanpa nomor" },
+      { key: "number", label: "Nomor", render: (row) => str(row, "number") || "Draf tanpa nomor" },
       { key: "docType", label: "Jenis" },
       { key: "branchId", label: "Cabang", render: (row) => branches.find((branch) => branch.value === row.branchId)?.label ?? "—" },
       dateColumn("docDate", "Tanggal dokumen"),

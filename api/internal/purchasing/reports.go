@@ -198,7 +198,7 @@ type RegisterRow struct {
 	UomName    string `json:"uomName"`
 	Qty        string `json:"qty"`
 	BaseQty    string `json:"baseQty"`
-	Value      string `json:"value"`
+	Value      string `json:"value,omitempty"`
 }
 
 func (s *Service) ReceivedNotBilledRegister(ctx context.Context, actor *auth.Actor, branchID, vendorID string) ([]RegisterRow, error) {
@@ -240,7 +240,7 @@ func (s *Service) OrderedNotReceivedRegister(ctx context.Context, actor *auth.Ac
 	if err := auth.Authorize(actor, "financial_reports:view", ""); err != nil {
 		return nil, err
 	}
-	if branchID != "" && !actor.HasBranch(branchID) {
+	if branchID != "" && !actor.HasBranchFor("purchase_orders:view", branchID) {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -251,7 +251,8 @@ func (s *Service) OrderedNotReceivedRegister(ctx context.Context, actor *auth.Ac
 		LEFT JOIN party p ON p.id = po.vendor_id LEFT JOIN item i ON i.id = l.item_id LEFT JOIN uom u ON u.id = l.uom_id
 		WHERE po.status = 'posted' AND po.short_closed = false AND l.qty * l.conversion_factor - l.qty_received > 0
 		  AND ($1 = '' OR po.branch_id = $1) AND ($2 = '' OR po.vendor_id = $2)
-		ORDER BY po.posting_date, po.number, l.line_no`, branchID, vendorID)
+		  AND po.branch_id = ANY($3::text[])
+		ORDER BY po.posting_date, po.number, l.line_no`, branchID, vendorID, actor.AllowedBranchIDs("purchase_orders:view"))
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca register dipesan belum diterima.", err)
 	}
@@ -263,8 +264,8 @@ func (s *Service) OrderedNotReceivedRegister(ctx context.Context, actor *auth.Ac
 		if err := rows.Scan(&r.DocID, &r.DocNumber, &r.DocDate, &r.VendorID, &r.VendorName, &r.ItemID, &r.ItemName, &r.UomName, &r.Qty, &r.BaseQty, &r.Value, &br); err != nil {
 			return nil, shared.Internal("Gagal memindai register.", err)
 		}
-		if !actor.HasBranch(br) {
-			continue
+		if actor.ShouldHideCostForBranch("purchase_orders:view", br) {
+			r.Value = ""
 		}
 		out = append(out, r)
 	}

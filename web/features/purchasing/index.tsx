@@ -241,14 +241,15 @@ const docTypeNames: Record<string, string> = {
   cash_transfer: "Transfer kas", cash_transaction: "Transaksi kas", transfer_request: "Permintaan transfer",
   quotation: "Penawaran", sales_order: "Pesanan penjualan", sales_invoice: "Faktur penjualan",
   customer_receipt: "Penerimaan pelanggan", stock_disposal: "Pemusnahan stok", stock_count: "Stok opname",
-  ar_ap_offset: "Kompensasi/selisih kecil", party_bank_account: "Rekening bank pemasok",
+  ar_ap_offset: "Kompensasi piutang dan utang", party_bank_account: "Rekening bank pemasok",
 };
 // Jenis yang diterima API aturan persetujuan; sisanya hanya dipakai untuk label.
 const docTypeOptions = [
   "purchase_request", "purchase_order", "goods_receipt", "vendor_bill", "vendor_bill_match", "purchase_return",
   "debit_note", "payment", "cash_transfer", "cash_transaction", "transfer_request", "party_bank_account",
-  "quotation", "sales_order", "sales_invoice", "customer_receipt", "stock_disposal",
+  "quotation", "sales_order", "sales_invoice", "customer_receipt", "stock_disposal", "ar_ap_offset",
 ].map((v) => ({ value: v, label: docTypeNames[v] ?? v }));
+const approvalDocLabel = (value: string) => docTypeNames[value.trim().toLowerCase()] ?? "Jenis dokumen tidak dikenal";
 const triggerKindOptions = [
   { value: "amount", label: "Nominal dokumen" },
   { value: "discount_percent", label: "Persen diskon" },
@@ -288,7 +289,7 @@ export function ApprovalRulesScreen({ path }: { path: string }) {
   const config: ListConfig = {
     endpoint: "/approval-rules/multi-level", item: "aturan persetujuan",
     columns: [
-      { key: "docType", label: "Jenis dokumen", render: (r) => docTypeNames[str(r, "docType")] ?? str(r, "docType") },
+      { key: "docType", label: "Jenis dokumen", render: (r) => approvalDocLabel(str(r, "docType")) },
       { key: "level", label: "Level", numeric: true },
       { key: "triggerKind", label: "Pemicu", render: (r) => triggerKindOptions.find((t) => t.value === r.triggerKind)?.label ?? "—" },
       { key: "minAmount", label: "Nominal minimum", numeric: true, render: (r) => formatDecimal(str(r, "minAmount") || "0") },

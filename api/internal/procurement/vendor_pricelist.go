@@ -25,7 +25,7 @@ type VendorPriceListLine struct {
 	UOMID        string `json:"uomId"`
 	UOMCode      string `json:"uomCode,omitempty"`
 	MinQty       string `json:"minQty"`
-	UnitPrice    string `json:"unitPrice"`
+	UnitPrice    string `json:"unitPrice,omitempty"`
 	LeadTimeDays int    `json:"leadTimeDays"`
 }
 
@@ -199,6 +199,9 @@ func (s *Service) GetVendorPriceList(ctx context.Context, actor *auth.Actor, id 
 		if err := rows.Scan(&l.ID, &l.PriceListID, &l.ItemID, &l.SKU, &l.ItemName,
 			&l.UOMID, &l.UOMCode, &l.MinQty, &l.UnitPrice, &l.LeadTimeDays); err != nil {
 			return nil, shared.Internal("Gagal memindai baris daftar harga pemasok.", err)
+		}
+		if actor.ShouldHideCost("purchase_orders:view") {
+			l.UnitPrice = ""
 		}
 		v.Lines = append(v.Lines, l)
 	}

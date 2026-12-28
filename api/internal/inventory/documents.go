@@ -293,8 +293,8 @@ type StockOpeningLine struct {
 	Qty              string            `json:"qty"`
 	ConversionFactor string            `json:"conversionFactor"`
 	BaseQty          string            `json:"baseQty"`
-	UnitCost         string            `json:"unitCost"`
-	TotalValue       string            `json:"totalValue"`
+	UnitCost         string            `json:"unitCost,omitempty"`
+	TotalValue       string            `json:"totalValue,omitempty"`
 	Allocations      []StockAllocation `json:"allocations,omitempty"`
 }
 
@@ -359,7 +359,7 @@ func (s *Service) ListStockOpenings(ctx context.Context, actor *auth.Actor, f Do
 	}
 	limit, offset := normalizePaging(f.Limit, f.Offset)
 	where := `WHERE branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND branch_id = $%d", idx)
@@ -404,6 +404,12 @@ func (s *Service) GetStockOpeningByID(ctx context.Context, actor *auth.Actor, id
 	}
 	if err := auth.Authorize(actor, "inventory:view", d.BranchID); err != nil {
 		return nil, err
+	}
+	if actor.ShouldHideCost("inventory:view") {
+		for i := range d.Lines {
+			d.Lines[i].UnitCost = ""
+			d.Lines[i].TotalValue = ""
+		}
 	}
 	return d, nil
 }
@@ -863,7 +869,7 @@ type StockAdjustmentLine struct {
 	QtyDelta         string            `json:"qtyDelta"`
 	ConversionFactor string            `json:"conversionFactor"`
 	BaseQtyDelta     string            `json:"baseQtyDelta"`
-	UnitCost         *string           `json:"unitCost"`
+	UnitCost         *string           `json:"unitCost,omitempty"`
 	IsBonusSample    bool              `json:"isBonusSample"`
 	LineReason       *string           `json:"lineReason"`
 	Allocations      []StockAllocation `json:"allocations,omitempty"`
@@ -1048,7 +1054,7 @@ func (s *Service) ListStockAdjustments(ctx context.Context, actor *auth.Actor, f
 	}
 	limit, offset := normalizePaging(f.Limit, f.Offset)
 	where := `WHERE branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND branch_id = $%d", idx)
@@ -1093,6 +1099,11 @@ func (s *Service) GetStockAdjustmentByID(ctx context.Context, actor *auth.Actor,
 	}
 	if err := auth.Authorize(actor, "inventory:view", d.BranchID); err != nil {
 		return nil, err
+	}
+	if actor.ShouldHideCost("inventory:view") {
+		for i := range d.Lines {
+			d.Lines[i].UnitCost = nil
+		}
 	}
 	return d, nil
 }
@@ -1489,7 +1500,7 @@ type StockValueAdjustmentLine struct {
 	LineNo       int    `json:"lineNo"`
 	ItemID       string `json:"itemId"`
 	WarehouseID  string `json:"warehouseId"`
-	ValueDelta   string `json:"valueDelta"`
+	ValueDelta   string `json:"valueDelta,omitempty"`
 }
 
 type StockValueAdjustment struct {
@@ -1600,7 +1611,7 @@ func (s *Service) ListStockValueAdjustments(ctx context.Context, actor *auth.Act
 	}
 	limit, offset := normalizePaging(f.Limit, f.Offset)
 	where := `WHERE branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND branch_id = $%d", idx)
@@ -1645,6 +1656,11 @@ func (s *Service) GetStockValueAdjustmentByID(ctx context.Context, actor *auth.A
 	}
 	if err := auth.Authorize(actor, "inventory:view", d.BranchID); err != nil {
 		return nil, err
+	}
+	if actor.ShouldHideCost("inventory:view") {
+		for i := range d.Lines {
+			d.Lines[i].ValueDelta = ""
+		}
 	}
 	return d, nil
 }
@@ -2033,11 +2049,11 @@ type StockTransferLine struct {
 	Qty              string            `json:"qty"`
 	ConversionFactor string            `json:"conversionFactor"`
 	BaseQty          string            `json:"baseQty"`
-	DispatchedValue  string            `json:"dispatchedValue"`
+	DispatchedValue  string            `json:"dispatchedValue,omitempty"`
 	ReceivedBaseQty  string            `json:"receivedBaseQty"`
 	ResolvedBaseQty  string            `json:"resolvedBaseQty"`
-	ReceivedValue    string            `json:"receivedValue"`
-	ResolvedValue    string            `json:"resolvedValue"`
+	ReceivedValue    string            `json:"receivedValue,omitempty"`
+	ResolvedValue    string            `json:"resolvedValue,omitempty"`
 	Allocations      []StockAllocation `json:"allocations,omitempty"`
 }
 
@@ -2210,7 +2226,7 @@ func (s *Service) ListStockTransfers(ctx context.Context, actor *auth.Actor, f D
 	}
 	limit, offset := normalizePaging(f.Limit, f.Offset)
 	where := `WHERE (branch_id = ANY($1) OR to_branch_id = ANY($1))`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND (branch_id = $%d OR to_branch_id = $%d)", idx, idx)
@@ -2255,6 +2271,13 @@ func (s *Service) GetStockTransferByID(ctx context.Context, actor *auth.Actor, i
 	}
 	if auth.Authorize(actor, "inventory:view", d.BranchID) != nil && auth.Authorize(actor, "inventory:view", d.ToBranchID) != nil {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang transfer ini.")
+	}
+	if actor.ShouldHideCost("inventory:view") {
+		for i := range d.Lines {
+			d.Lines[i].DispatchedValue = ""
+			d.Lines[i].ReceivedValue = ""
+			d.Lines[i].ResolvedValue = ""
+		}
 	}
 	return d, nil
 }
@@ -3038,7 +3061,7 @@ type StockCountLine struct {
 	SystemBaseQty  *string    `json:"systemBaseQty"`
 	CountedBaseQty *string    `json:"countedBaseQty"`
 	DiffBaseQty    *string    `json:"diffBaseQty"`
-	UnitCost       *string    `json:"unitCost"`
+	UnitCost       *string    `json:"unitCost,omitempty"`
 }
 
 type StockCount struct {
@@ -3188,7 +3211,7 @@ func (s *Service) ListStockCounts(ctx context.Context, actor *auth.Actor, f DocF
 	}
 	limit, offset := normalizePaging(f.Limit, f.Offset)
 	where := `WHERE branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND branch_id = $%d", idx)
@@ -3233,6 +3256,11 @@ func (s *Service) GetStockCountByID(ctx context.Context, actor *auth.Actor, id s
 	}
 	if err := auth.Authorize(actor, "inventory:view", d.BranchID); err != nil {
 		return nil, err
+	}
+	if actor.ShouldHideCost("inventory:view") {
+		for i := range d.Lines {
+			d.Lines[i].UnitCost = nil
+		}
 	}
 	return d, nil
 }

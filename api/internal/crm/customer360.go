@@ -104,6 +104,10 @@ func (s *Service) GetCustomer360(ctx context.Context, actor *auth.Actor, partyID
 		}
 		// Dokumen turunan tanpa pemilik (penerimaan, retur, nota kredit) tetap terlihat oleh
 		// sales bila pelanggannya milik sales tersebut.
+		docOwner := owner
+		if actor.RequiresOwnerScope(src.perm) {
+			docOwner = actor.ID
+		}
 		ownerCond := "($3 = '' OR d." + src.owner + " = $3"
 		if src.owner == "created_by" {
 			ownerCond += " OR EXISTS (SELECT 1 FROM party p WHERE p.id = d.customer_id AND p.owner_id = $3)"
@@ -111,7 +115,7 @@ func (s *Service) GetCustomer360(ctx context.Context, actor *auth.Actor, partyID
 		ownerCond += ")"
 		rows, err := s.pool.Query(ctx, `SELECT d.id, COALESCE(d.doc_number, ''), d.doc_date::text, `+src.amount+`, d.status
 			FROM `+src.table+` d WHERE d.customer_id = $1 AND d.branch_id = ANY($2) AND `+ownerCond+`
-			ORDER BY d.doc_date DESC LIMIT 200`, partyID, branches, owner)
+			ORDER BY d.doc_date DESC LIMIT 200`, partyID, actor.AllowedBranchIDs(src.perm), docOwner)
 		if err != nil {
 			return nil, shared.Internal("Gagal membaca riwayat dokumen.", err)
 		}
@@ -167,6 +171,10 @@ func (s *Service) GetCustomer360(ctx context.Context, actor *auth.Actor, partyID
 	}
 
 	if actor.HasPermission("sales_orders:view") {
+		branches := actor.AllowedBranchIDs("sales_orders:view")
+		if actor.RequiresOwnerScope("sales_orders:view") {
+			owner = actor.ID
+		}
 		rows, err := s.pool.Query(ctx, oppSelect+` WHERE o.party_id = $1 AND o.branch_id = ANY($2) AND ($3 = '' OR o.owner_id = $3) ORDER BY o.created_at DESC`, partyID, branches, owner)
 		if err != nil {
 			return nil, shared.Internal("Gagal membaca peluang.", err)

@@ -76,15 +76,20 @@ func scanBin(row pgx.Row) (Bin, error) {
 
 // ListBins mengembalikan bin pada gudang di cabang actor.
 func (s *Service) ListBins(ctx context.Context, actor *auth.Actor, warehouseID string) ([]Bin, error) {
-	branches, err := scopeBranches(actor, "")
-	if err != nil {
+	if err := auth.Authorize(actor, "inventory:view", ""); err != nil {
 		return nil, err
 	}
+	branches := actor.AllowedBranchIDs("inventory:view")
 	if warehouseID != "" {
-		if _, err := warehouseBranch(ctx, s.pool, actor, warehouseID); err != nil {
+		branch, err := warehouseBranch(ctx, s.pool, actor, warehouseID)
+		if err != nil {
+			return nil, err
+		}
+		if err := auth.Authorize(actor, "inventory:view", branch); err != nil {
 			return nil, err
 		}
 	}
+
 	rows, err := s.pool.Query(ctx, binSelect+` WHERE wb.branch_id = ANY($1) AND ($2 = '' OR wb.warehouse_id = $2) ORDER BY w.name, wb.code`, branches, warehouseID)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca bin.", err)
@@ -283,7 +288,11 @@ func (s *Service) SuggestPick(ctx context.Context, actor *auth.Actor, warehouseI
 	if err != nil {
 		return nil, err
 	}
-	if _, err := warehouseBranch(ctx, s.pool, actor, warehouseID); err != nil {
+	branch, err := warehouseBranch(ctx, s.pool, actor, warehouseID)
+	if err != nil {
+		return nil, err
+	}
+	if err := auth.Authorize(actor, "inventory:view", branch); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `

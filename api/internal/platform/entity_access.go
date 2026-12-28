@@ -164,7 +164,7 @@ func AuthorizeEntity(ctx context.Context, q Querier, actor *auth.Actor, entity, 
 	}
 	out := &EntityAccess{BranchIDs: []string{}}
 	for _, b := range branches {
-		if actor.HasBranch(b) {
+		if auth.AuthorizeAny(actor, perms, b) == nil {
 			out.BranchIDs = append(out.BranchIDs, b)
 		}
 	}
@@ -172,7 +172,7 @@ func AuthorizeEntity(ctx context.Context, q Querier, actor *auth.Actor, entity, 
 	if len(branches) > 0 && (len(out.BranchIDs) == 0 || (entity == "journal_entry" && len(out.BranchIDs) != len(branches))) {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
-	if strings.Contains(def.query, "t.owner_id") && IsOwnerScoped(actor) && (owner == nil || *owner != actor.ID) {
+	if strings.Contains(def.query, "t.owner_id") && (IsOwnerScoped(actor) || (len(def.resources) == 1 && def.resources[0] == "sales_orders" && actor.RequiresOwnerScope("sales_orders:view"))) && (owner == nil || *owner != actor.ID) {
 		return nil, shared.Forbidden("Anda hanya dapat mengakses data milik sendiri.")
 	}
 	if entity == "journal_entry" {

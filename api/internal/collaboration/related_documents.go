@@ -357,15 +357,20 @@ func (s *Service) GetRelatedDocuments(ctx context.Context, actor *auth.Actor, en
 		}
 		countSQL := sp.countSQL
 		itemsSQL := sp.itemsSQL
-		args := sp.args
-		if sp.ownerCol != "" && isOwnerScoped {
-			cond := " AND (" + sp.ownerCol + " IS NULL OR " + sp.ownerCol + " = $3)"
+		args := append([]any{}, sp.args...)
+		args[1] = actor.AllowedBranchIDsForAny(sp.perms...)
+		ownOnly := len(sp.perms) == 1 && actor.RequiresOwnerScope(sp.perms[0])
+		if sp.ownerCol != "" && (isOwnerScoped || ownOnly) {
+			cond := " AND " + sp.ownerCol + " = $3"
+			if !ownOnly {
+				cond = " AND (" + sp.ownerCol + " IS NULL OR " + sp.ownerCol + " = $3)"
+			}
 			countSQL += cond
 			itemsSQL = strings.Replace(itemsSQL, " ORDER BY ", cond+" ORDER BY ", 1)
 			if !strings.Contains(itemsSQL, cond) {
 				itemsSQL = strings.Replace(itemsSQL, " LIMIT ", cond+" LIMIT ", 1)
 			}
-			args = append(append([]any{}, args...), actor.ID)
+			args = append(args, actor.ID)
 		}
 
 		var count int

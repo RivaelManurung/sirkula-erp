@@ -1,4 +1,4 @@
-.dialog:has(.role-matrix, .audit-snapshots) {
+.dialog:has(.audit-snapshots), .dialog.rbac-dialog {
   width: min(840px, calc(100% - 24px));
 }
 .permissions-field {
@@ -11,39 +11,52 @@
   margin-bottom: 4px;
   padding: 0;
 }
-.role-matrix-scroll {
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+.rbac-fields {
+  display: grid;
+  gap: 12px;
 }
-.role-matrix-scroll :is(th, td) {
-  vertical-align: middle;
+.rbac-dialog-content {
+  padding: 16px;
 }
-.role-matrix-scroll :is(td, thead th):not(:first-child) {
-  text-align: center;
+.rbac-dialog .form-fields.permissions-field {
+  padding: 0;
 }
-.role-matrix-scroll tbody th {
-  background: var(--canvas);
-  color: var(--text);
+.rbac-module, .rbac-preview {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
 }
-.role-matrix-scroll tbody tr:last-child th {
-  border-bottom: 0;
+.rbac-module[open] > summary, .rbac-preview h3 {
+  margin-bottom: 8px;
 }
-.permission-choice, .permission-state {
-  display: inline-grid;
-  min-width: 28px;
+.rbac-module > summary, .rbac-constraints > summary {
   min-height: 24px;
-  place-items: center;
+  cursor: pointer;
+  font-weight: 550;
 }
-.permission-choice { cursor: pointer; }
-.permission-choice input { margin: 0; }
-.permission-state svg { color: var(--muted); }
-.permission-caption {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.rbac-module fieldset {
+  padding-inline: 12px;
+}
+.rbac-grant {
+  padding: 6px 0;
+}
+.rbac-grant + .rbac-grant {
+  border-top: 1px solid var(--border);
+}
+.rbac-grant > p, .rbac-constraints, .rbac-constraints .rbac-fields {
+  margin-inline-start: 24px;
+}
+.rbac-constraints {
+  margin-top: 4px;
+}
+.rbac-preview h4 {
+  margin: 8px 0 2px;
+}
+.filters > .rbac-filter-wide {
+  flex: 1 1 244px;
+  max-width: 420px;
+}
+.rbac-detail-actions {
+  margin: 0 0 12px;
 }
 .role-risk:has(ul) {
   background: var(--amber-bg);

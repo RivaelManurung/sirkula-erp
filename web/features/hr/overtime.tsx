@@ -53,7 +53,7 @@ export function OvertimeScreen({ path }: { path: string }) {
       { key: "dayType", label: "Jenis hari", render: (r) => dayLabels[r.dayType] ?? r.dayType },
       { key: "hours", label: "Jam", numeric: true, render: (r) => formatDecimal(r.hours) },
       { key: "multiplierUnits", label: "Jam upah", numeric: true, render: (r) => formatDecimal(r.multiplierUnits) },
-      { key: "instruction", label: "Perintah", render: (r) => r.instruction },
+      { key: "instruction", label: "Perintah", render: (r) => <span>{r.instruction}</span> },
       { key: "consentMethod", label: "Persetujuan pekerja", render: (r) => consentLabels[r.consentMethod] ?? "Belum" },
       { key: "status", label: "Status", render: (r) => <StatusText value={r.status} /> },
       { key: "actions", label: "Aksi", render: (r) => <span className="inline-actions">

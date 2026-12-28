@@ -22,7 +22,7 @@ type Problem = { message: string; status?: number };
 const transitions: Record<Transition, { label: string; description: string; needsReason?: boolean; idempotent?: boolean }> = {
   submit: { label: "Ajukan", description: "Dokumen akan masuk antrean persetujuan." },
   approve: { label: "Setujui", description: "Dokumen yang disetujui siap diposting." },
-  reject: { label: "Tolak", description: "Dokumen kembali ke draft. Alasan penolakan dicatat dalam audit.", needsReason: true },
+  reject: { label: "Tolak", description: "Dokumen kembali ke draf. Alasan penolakan dicatat dalam audit.", needsReason: true },
   post: {
     label: "Posting", idempotent: true,
     description: "Dokumen mendapat nomor resmi dan satu peristiwa debit serta kredit dicatat. Stok dan reservasi tidak berubah.",
@@ -31,7 +31,7 @@ const transitions: Record<Transition, { label: string; description: string; need
     label: "Batalkan dokumen", needsReason: true, idempotent: true,
     description: "Nilai buku besar dinetralkan dengan peristiwa pembalik. Nomor dokumen dan riwayatnya tetap tercatat. Stok dan reservasi tidak berubah.",
   },
-  amend: { label: "Buat revisi", description: "Draft baru akan menaut ke dokumen yang dibatalkan." },
+  amend: { label: "Buat revisi", description: "Draf baru akan menaut ke dokumen yang dibatalkan." },
 };
 
 function allowedTransitions(doc: FoundationDocument, user: SessionUser): Transition[] {
@@ -231,7 +231,7 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
       else {
         setDoc(data);
         setFormVersion((value) => value + 1);
-        setNotice("Draft tersimpan.");
+        setNotice("Draf tersimpan.");
       }
     } catch (error) {
       showProblem(asProblem(error));
@@ -332,7 +332,7 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
         }}>Batal ubah</button>,
       ]}
       primary={showSave ? <button className="button primary" form="draft-document" type="submit" disabled={saving || (!creating && !dirty)}
-        aria-keyshortcuts="Control+S Meta+S">{saving ? "Menyimpan…" : "Simpan draft"}</button>
+        aria-keyshortcuts="Control+S Meta+S">{saving ? "Menyimpan…" : "Simpan draf"}</button>
         : showActions && primaryAction && <button className="button primary"
           aria-keyshortcuts={primaryAction === "post" ? "Control+Enter Meta+Enter" : undefined}
           onClick={() => openAction(primaryAction)}>{transitions[primaryAction].label}</button>}>
@@ -360,7 +360,7 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
           {!creating && doc && <dl className="detail-grid document-fields">
             <Detail label="Jenis dokumen">{doc.docType}</Detail><Detail label="Cabang">{branch}</Detail>
           </dl>}
-          {editing && <p className="muted document-hint">Menyimpan perubahan mengembalikan dokumen ke draft dan mereset persetujuan.</p>}
+          {editing && <p className="muted document-hint">Menyimpan perubahan mengembalikan dokumen ke draf dan mereset persetujuan.</p>}
           <form id="draft-document" ref={form} key={formVersion} onSubmit={saveDraft}
             onChange={() => { setDirty(true); if (problem?.status === 400 || lockMessage) setProblem(undefined); }}
             onInvalid={() => showProblem({ status: 400, message: "Periksa isian yang ditandai pada form." }, false)}>

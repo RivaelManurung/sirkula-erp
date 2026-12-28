@@ -644,13 +644,17 @@ type RoleDTO struct {
 	Name        string                     `json:"name"`
 	Description *string                    `json:"description"`
 	IsSystem    bool                       `json:"isSystem"`
-	Permissions []auth.PermissionPair      `json:"permissions"`
+	Permissions []RolePermissionDTO        `json:"permissions"`
 	RiskyPairs  []auth.RiskyPermissionPair `json:"riskyPairs"`
 }
 
 func (s *Service) ListRoles(ctx context.Context, actor *auth.Actor) ([]RoleDTO, error) {
 	if err := auth.Authorize(actor, "admin_settings:view", ""); err != nil {
 		return nil, err
+	}
+	branchNames, err := s.loadBranchNames(ctx, s.pool)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca cabang.", err)
 	}
 	rows, err := s.pool.Query(ctx, `SELECT id, code, name, description, is_system FROM role ORDER BY code`)
 	if err != nil {
@@ -660,9 +664,10 @@ func (s *Service) ListRoles(ctx context.Context, actor *auth.Actor) ([]RoleDTO, 
 
 	roles := []RoleDTO{}
 	idxByID := map[string]int{}
+	pairsByID := map[string][]auth.PermissionPair{}
 	for rows.Next() {
 		var r RoleDTO
-		r.Permissions = []auth.PermissionPair{}
+		r.Permissions = []RolePermissionDTO{}
 		r.RiskyPairs = []auth.RiskyPermissionPair{}
 		if err := rows.Scan(&r.ID, &r.Code, &r.Name, &r.Description, &r.IsSystem); err != nil {
 			return nil, err
@@ -671,22 +676,25 @@ func (s *Service) ListRoles(ctx context.Context, actor *auth.Actor) ([]RoleDTO, 
 		roles = append(roles, r)
 	}
 
-	pRows, err := s.pool.Query(ctx, `SELECT role_id, resource, action FROM role_permission ORDER BY resource, action`)
+	pRows, err := s.pool.Query(ctx, `SELECT role_id, resource, action, COALESCE(constraints, '{}'::jsonb) FROM role_permission ORDER BY resource, action`)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca izin peran.", err)
 	}
 	defer pRows.Close()
 	for pRows.Next() {
 		var roleID, res, act string
-		if err := pRows.Scan(&roleID, &res, &act); err != nil {
+		var rawC []byte
+		if err := pRows.Scan(&roleID, &res, &act, &rawC); err != nil {
 			return nil, err
 		}
 		if i, ok := idxByID[roleID]; ok {
-			roles[i].Permissions = append(roles[i].Permissions, auth.PermissionPair{Resource: res, Action: act})
+			c := parseConstraintJSON(rawC)
+			roles[i].Permissions = append(roles[i].Permissions, buildRolePermissionDTO(res, act, c, branchNames))
+			pairsByID[roleID] = append(pairsByID[roleID], auth.PermissionPair{Resource: res, Action: act})
 		}
 	}
 	for i := range roles {
-		roles[i].RiskyPairs = auth.DetectRiskyPairs(roles[i].Permissions)
+		roles[i].RiskyPairs = auth.DetectRiskyPairs(pairsByID[roles[i].ID])
 		if roles[i].RiskyPairs == nil {
 			roles[i].RiskyPairs = []auth.RiskyPermissionPair{}
 		}
@@ -698,38 +706,8 @@ type RoleInput struct {
 	Code        string                 `json:"code"`
 	Name        *string                `json:"name"`
 	Description *string                `json:"description"`
-	Permissions *[]auth.PermissionPair `json:"permissions"`
+	Permissions *[]RolePermissionInput `json:"permissions"`
 	Reason      string                 `json:"reason"`
-}
-
-func validateAndDedupePermissions(perms []auth.PermissionPair) ([]auth.PermissionPair, error) {
-	validRes := make(map[string]bool, len(auth.Resources))
-	for _, r := range auth.Resources {
-		validRes[r.Key] = true
-	}
-	validAct := make(map[string]bool, len(auth.PermissionActions))
-	for _, a := range auth.PermissionActions {
-		validAct[a] = true
-	}
-	seen := make(map[string]bool, len(perms))
-	out := make([]auth.PermissionPair, 0, len(perms))
-	for _, p := range perms {
-		res := strings.TrimSpace(p.Resource)
-		act := strings.TrimSpace(p.Action)
-		if !validRes[res] {
-			return nil, shared.BadRequest("Resource izin tidak valid: " + res)
-		}
-		if !validAct[act] {
-			return nil, shared.BadRequest("Aksi izin tidak valid: " + act)
-		}
-		key := res + ":" + act
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, auth.PermissionPair{Resource: res, Action: act})
-	}
-	return out, nil
 }
 
 func (s *Service) CreateRole(ctx context.Context, actor *auth.Actor, in RoleInput, meta AuditMeta) (*RoleDTO, []auth.RiskyPermissionPair, error) {
@@ -748,15 +726,19 @@ func (s *Service) CreateRole(ctx context.Context, actor *auth.Actor, in RoleInpu
 	if code == "" || name == "" {
 		return nil, nil, shared.BadRequest("Kode dan nama peran wajib diisi.")
 	}
-	var rawPerms []auth.PermissionPair
+	var rawPerms []RolePermissionInput
 	if in.Permissions != nil {
 		rawPerms = *in.Permissions
 	}
-	perms, err := validateAndDedupePermissions(rawPerms)
+	grants, err := normalizeRolePermissionInputs(rawPerms)
 	if err != nil {
 		return nil, nil, err
 	}
-	warnings := auth.DetectRiskyPairs(perms)
+	pairs := make([]auth.PermissionPair, 0, len(grants))
+	for _, g := range grants {
+		pairs = append(pairs, auth.PermissionPair{Resource: g.Resource, Action: g.Action})
+	}
+	warnings := auth.DetectRiskyPairs(pairs)
 	if warnings == nil {
 		warnings = []auth.RiskyPermissionPair{}
 	}
@@ -767,10 +749,15 @@ func (s *Service) CreateRole(ctx context.Context, actor *auth.Actor, in RoleInpu
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	for _, p := range perms {
-		if isAdminPermission(p.Resource, p.Action) && !actor.HasPermission(p.Resource+":"+p.Action) {
+	for _, g := range grants {
+		if isAdminPermission(g.Resource, g.Action) && !actor.HasPermission(g.Key) {
 			return nil, nil, shared.Forbidden("Anda tidak dapat memberikan izin administrasi yang tidak Anda miliki.")
 		}
+	}
+
+	branchNames, err := s.loadBranchNames(ctx, tx)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal membaca cabang.", err)
 	}
 
 	roleID := shared.NewID("role")
@@ -786,12 +773,20 @@ func (s *Service) CreateRole(ctx context.Context, actor *auth.Actor, in RoleInpu
 		}
 		return nil, nil, shared.Internal("Gagal membuat peran.", err)
 	}
-	for _, p := range perms {
-		if _, err := tx.Exec(ctx, `INSERT INTO role_permission (id, role_id, resource, action) VALUES ($1, $2, $3, $4)`, shared.NewID("rperm"), r.ID, p.Resource, p.Action); err != nil {
+	r.Permissions = make([]RolePermissionDTO, 0, len(grants))
+	for _, g := range grants {
+		cJSON, err := marshalConstraintJSON(g.Constraints)
+		if err != nil {
+			return nil, nil, shared.Internal("Gagal menyandikan batasan izin.", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO role_permission (id, role_id, resource, action, permission_key, constraints)
+			VALUES ($1, $2, $3, $4, $5, $6)
+		`, shared.NewID("rperm"), r.ID, g.Resource, g.Action, g.Key, cJSON); err != nil {
 			return nil, nil, shared.Internal("Gagal menyimpan izin peran.", err)
 		}
+		r.Permissions = append(r.Permissions, buildRolePermissionDTO(g.Resource, g.Action, g.Constraints, branchNames))
 	}
-	r.Permissions = perms
 	r.RiskyPairs = warnings
 
 	if err := WriteAuditTx(ctx, tx, actor, "role_create", "role", &r.ID, nil, nil, r, reason, meta); err != nil {
@@ -812,16 +807,20 @@ func (s *Service) UpdateRole(ctx context.Context, actor *auth.Actor, roleID stri
 		return nil, nil, shared.BadRequest("Alasan wajib diisi untuk mengubah peran.")
 	}
 	var (
-		perms    []auth.PermissionPair
+		grants   []normalizedGrant
 		warnings []auth.RiskyPermissionPair
 		err      error
 	)
 	if in.Permissions != nil {
-		perms, err = validateAndDedupePermissions(*in.Permissions)
+		grants, err = normalizeRolePermissionInputs(*in.Permissions)
 		if err != nil {
 			return nil, nil, err
 		}
-		warnings = auth.DetectRiskyPairs(perms)
+		pairs := make([]auth.PermissionPair, 0, len(grants))
+		for _, g := range grants {
+			pairs = append(pairs, auth.PermissionPair{Resource: g.Resource, Action: g.Action})
+		}
+		warnings = auth.DetectRiskyPairs(pairs)
 		if warnings == nil {
 			warnings = []auth.RiskyPermissionPair{}
 		}
@@ -832,6 +831,11 @@ func (s *Service) UpdateRole(ctx context.Context, actor *auth.Actor, roleID stri
 		return nil, nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	branchNames, err := s.loadBranchNames(ctx, tx)
+	if err != nil {
+		return nil, nil, shared.Internal("Gagal membaca cabang.", err)
+	}
 
 	var prev RoleDTO
 	err = tx.QueryRow(ctx, `
@@ -844,21 +848,24 @@ func (s *Service) UpdateRole(ctx context.Context, actor *auth.Actor, roleID stri
 		}
 		return nil, nil, shared.Internal("Gagal membaca peran.", err)
 	}
-	prev.Permissions = []auth.PermissionPair{}
-	pRows, err := tx.Query(ctx, `SELECT resource, action FROM role_permission WHERE role_id = $1 ORDER BY resource, action`, roleID)
+	prev.Permissions = []RolePermissionDTO{}
+	prevPairs := []auth.PermissionPair{}
+	pRows, err := tx.Query(ctx, `SELECT resource, action, COALESCE(constraints, '{}'::jsonb) FROM role_permission WHERE role_id = $1 ORDER BY resource, action`, roleID)
 	if err != nil {
 		return nil, nil, shared.Internal("Gagal membaca izin peran sebelumnya.", err)
 	}
 	for pRows.Next() {
-		var p auth.PermissionPair
-		if err := pRows.Scan(&p.Resource, &p.Action); err != nil {
+		var res, act string
+		var rawC []byte
+		if err := pRows.Scan(&res, &act, &rawC); err != nil {
 			pRows.Close()
 			return nil, nil, shared.Internal("Gagal memindai izin peran.", err)
 		}
-		prev.Permissions = append(prev.Permissions, p)
+		prev.Permissions = append(prev.Permissions, buildRolePermissionDTO(res, act, parseConstraintJSON(rawC), branchNames))
+		prevPairs = append(prevPairs, auth.PermissionPair{Resource: res, Action: act})
 	}
 	pRows.Close()
-	prev.RiskyPairs = auth.DetectRiskyPairs(prev.Permissions)
+	prev.RiskyPairs = auth.DetectRiskyPairs(prevPairs)
 	if prev.RiskyPairs == nil {
 		prev.RiskyPairs = []auth.RiskyPermissionPair{}
 	}
@@ -871,15 +878,15 @@ func (s *Service) UpdateRole(ctx context.Context, actor *auth.Actor, roleID stri
 		if err != nil {
 			return nil, nil, shared.Internal("Gagal membaca peran Anda.", err)
 		}
-		had := make(map[auth.PermissionPair]bool, len(prev.Permissions))
+		had := make(map[string]bool, len(prev.Permissions))
 		for _, p := range prev.Permissions {
-			had[p] = true
+			had[p.Key] = true
 		}
-		for _, p := range perms {
-			if had[p] || actor.HasPermission(p.Resource+":"+p.Action) {
+		for _, g := range grants {
+			if had[g.Key] || actor.HasPermission(g.Key) {
 				continue
 			}
-			if isAdminPermission(p.Resource, p.Action) || slices.Contains(held, roleID) {
+			if isAdminPermission(g.Resource, g.Action) || slices.Contains(held, roleID) {
 				return nil, nil, shared.Forbidden("Anda tidak dapat menambah izin untuk diri sendiri atau di atas wewenang Anda.")
 			}
 		}
@@ -911,12 +918,20 @@ func (s *Service) UpdateRole(ctx context.Context, actor *auth.Actor, roleID stri
 		if _, err := tx.Exec(ctx, `DELETE FROM role_permission WHERE role_id = $1`, roleID); err != nil {
 			return nil, nil, shared.Internal("Gagal menghapus izin peran lama.", err)
 		}
-		for _, p := range perms {
-			if _, err := tx.Exec(ctx, `INSERT INTO role_permission (id, role_id, resource, action) VALUES ($1, $2, $3, $4)`, shared.NewID("rperm"), roleID, p.Resource, p.Action); err != nil {
+		updated.Permissions = make([]RolePermissionDTO, 0, len(grants))
+		for _, g := range grants {
+			cJSON, err := marshalConstraintJSON(g.Constraints)
+			if err != nil {
+				return nil, nil, shared.Internal("Gagal menyandikan batasan izin.", err)
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO role_permission (id, role_id, resource, action, permission_key, constraints)
+				VALUES ($1, $2, $3, $4, $5, $6)
+			`, shared.NewID("rperm"), roleID, g.Resource, g.Action, g.Key, cJSON); err != nil {
 				return nil, nil, shared.Internal("Gagal menyimpan izin peran baru.", err)
 			}
+			updated.Permissions = append(updated.Permissions, buildRolePermissionDTO(g.Resource, g.Action, g.Constraints, branchNames))
 		}
-		updated.Permissions = perms
 		updated.RiskyPairs = warnings
 	} else {
 		updated.Permissions = prev.Permissions

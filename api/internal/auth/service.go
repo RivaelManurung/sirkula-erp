@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,17 +52,20 @@ type BranchRef struct {
 }
 
 type Actor struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	Email       string      `json:"email"`
-	Active      bool        `json:"active"`
-	Roles       []RoleRef   `json:"roles"`
-	Permissions []string    `json:"permissions"`
-	Branches    []BranchRef `json:"branches"`
-	BranchIDs   []string    `json:"branchIds"`
+	ID                    string                          `json:"id"`
+	Name                  string                          `json:"name"`
+	Email                 string                          `json:"email"`
+	Active                bool                            `json:"active"`
+	Roles                 []RoleRef                       `json:"roles"`
+	Permissions           []string                        `json:"permissions"`
+	PermissionConstraints map[string]PermissionConstraint `json:"permissionConstraints,omitempty"`
+	Branches              []BranchRef                     `json:"branches"`
+	BranchIDs             []string                        `json:"branchIds"`
 
-	permSet   map[string]bool
-	branchSet map[string]bool
+	permSet              map[string]bool
+	branchSet            map[string]bool
+	inheritedConstraints map[string]PermissionConstraint
+	constraintGrants     map[string][]PermissionConstraint
 }
 
 func (a *Actor) HasPermission(perm string) bool {
@@ -78,6 +82,63 @@ func (a *Actor) HasBranch(branchID string) bool {
 	return a.branchSet[branchID]
 }
 
+func (a *Actor) constraintFor(permission string) PermissionConstraint {
+	if a == nil {
+		return PermissionConstraint{}
+	}
+	if c, ok := a.PermissionConstraints[permission]; ok {
+		return c
+	}
+	return a.inheritedConstraints[permission]
+}
+
+// HasBranchFor reports whether the actor can access branchID for the given permission,
+// honoring both the user's assigned branches and any per-permission branchIds constraint.
+func (a *Actor) HasBranchFor(permission, branchID string) bool {
+	if !a.HasBranch(branchID) {
+		return false
+	}
+	if permission != "" {
+		if c := a.constraintFor(permission); len(c.BranchIDs) > 0 {
+			return slices.Contains(c.BranchIDs, branchID)
+		}
+	}
+	return true
+}
+
+// AllowedBranchIDs returns the intersection of the actor's assigned branches and any
+// branchIds constraint configured on permission. Never returns nil.
+func (a *Actor) AllowedBranchIDs(permission string) []string {
+	if a == nil || len(a.BranchIDs) == 0 {
+		return []string{}
+	}
+	if permission != "" {
+		if c := a.constraintFor(permission); len(c.BranchIDs) > 0 {
+			out := make([]string, 0, len(a.BranchIDs))
+			for _, id := range a.BranchIDs {
+				if slices.Contains(c.BranchIDs, id) {
+					out = append(out, id)
+				}
+			}
+			return out
+		}
+	}
+	return slices.Clone(a.BranchIDs)
+}
+
+// AllowedBranchIDsForAny returns the branches allowed by at least one held grant.
+func (a *Actor) AllowedBranchIDsForAny(permissions ...string) []string {
+	branches := []string{}
+	if a != nil {
+		for _, branch := range a.BranchIDs {
+			if AuthorizeAny(a, permissions, branch) == nil {
+				branches = append(branches, branch)
+			}
+		}
+	}
+	return branches
+}
+
 func (a *Actor) HasAnyPermission(perms ...string) bool {
 	for _, p := range perms {
 		if a.HasPermission(p) {
@@ -87,7 +148,8 @@ func (a *Actor) HasAnyPermission(perms ...string) bool {
 	return false
 }
 
-// Authorize checks both permission and optional branch scoping (AC-11).
+// Authorize checks both permission and optional branch scoping (AC-11),
+// including per-permission branchIds constraints.
 func Authorize(actor *Actor, permission string, branchID string) error {
 	if actor == nil {
 		return shared.Unauthenticated("Silakan login terlebih dahulu.")
@@ -95,16 +157,17 @@ func Authorize(actor *Actor, permission string, branchID string) error {
 	if !actor.Active {
 		return shared.Forbidden("Akun Anda sedang dinonaktifkan.")
 	}
-	if permission != "" && !actor.HasPermission(permission) {
+	if permission != "" && (!actor.HasPermission(permission) || (permission == "costing:view" && actor.ShouldHideCost(permission))) {
 		return shared.Forbidden(fmt.Sprintf("Anda tidak memiliki izin %s.", permission))
 	}
-	if branchID != "" && !actor.HasBranch(branchID) {
+	if branchID != "" && !actor.HasBranchFor(permission, branchID) {
 		return shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
 	return nil
 }
 
-// AuthorizeAny checks that actor has at least one of the given permissions and branch access.
+// AuthorizeAny checks that actor has at least one of the given permissions and branch access
+// for at least one of those held permissions (honoring per-permission branchIds constraints).
 func AuthorizeAny(actor *Actor, perms []string, branchID string) error {
 	if actor == nil {
 		return shared.Unauthenticated("Silakan login terlebih dahulu.")
@@ -112,13 +175,26 @@ func AuthorizeAny(actor *Actor, perms []string, branchID string) error {
 	if !actor.Active {
 		return shared.Forbidden("Akun Anda sedang dinonaktifkan.")
 	}
-	if len(perms) > 0 && !actor.HasAnyPermission(perms...) {
+	if len(perms) == 0 {
+		if branchID != "" && !actor.HasBranch(branchID) {
+			return shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
+		}
+		return nil
+	}
+	hasAny := false
+	for _, p := range perms {
+		if !actor.HasPermission(p) || (p == "costing:view" && actor.ShouldHideCost(p)) {
+			continue
+		}
+		hasAny = true
+		if branchID == "" || actor.HasBranchFor(p, branchID) {
+			return nil
+		}
+	}
+	if !hasAny {
 		return shared.Forbidden("Anda tidak memiliki izin untuk aksi ini.")
 	}
-	if branchID != "" && !actor.HasBranch(branchID) {
-		return shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
-	}
-	return nil
+	return shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 }
 
 func HashPassword(plain string) (string, error) {
@@ -410,7 +486,21 @@ func (s *Service) LoadActorBySessionToken(ctx context.Context, rawToken string) 
 	return actor, nil
 }
 
+type actorQuerier interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
 func (s *Service) LoadActorByID(ctx context.Context, userID string) (*Actor, error) {
+	return loadActorByID(ctx, s.pool, userID)
+}
+
+// LoadActorByIDTx resolves current grants using the transaction that uses them.
+func LoadActorByIDTx(ctx context.Context, tx pgx.Tx, userID string) (*Actor, error) {
+	return loadActorByID(ctx, tx, userID)
+}
+
+func loadActorByID(ctx context.Context, q actorQuerier, userID string) (*Actor, error) {
 	actor := &Actor{
 		Roles:       []RoleRef{},
 		Permissions: []string{},
@@ -419,7 +509,7 @@ func (s *Service) LoadActorByID(ctx context.Context, userID string) (*Actor, err
 		permSet:     map[string]bool{},
 		branchSet:   map[string]bool{},
 	}
-	err := s.pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT id, name, email, active
 		FROM app_user
 		WHERE id = $1
@@ -431,7 +521,7 @@ func (s *Service) LoadActorByID(ctx context.Context, userID string) (*Actor, err
 		return nil, shared.Internal("Gagal memuat pengguna.", err)
 	}
 
-	roleRows, err := s.pool.Query(ctx, `
+	roleRows, err := q.Query(ctx, `
 		SELECT r.id, r.code, r.name
 		FROM user_role ur
 		JOIN role r ON r.id = ur.role_id
@@ -450,8 +540,12 @@ func (s *Service) LoadActorByID(ctx context.Context, userID string) (*Actor, err
 		actor.Roles = append(actor.Roles, r)
 	}
 
-	permRows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT rp.resource, rp.action
+	if err := roleRows.Err(); err != nil {
+		return nil, err
+	}
+
+	permRows, err := q.Query(ctx, `
+		SELECT rp.resource, rp.action, COALESCE(rp.constraints, '{}'::jsonb)
 		FROM user_role ur
 		JOIN role_permission rp ON rp.role_id = ur.role_id
 		WHERE ur.user_id = $1
@@ -461,17 +555,42 @@ func (s *Service) LoadActorByID(ctx context.Context, userID string) (*Actor, err
 		return nil, shared.Internal("Gagal memuat hak akses.", err)
 	}
 	defer permRows.Close()
+	constraintsByKey := map[string][]PermissionConstraint{}
 	for permRows.Next() {
 		var res, act string
-		if err := permRows.Scan(&res, &act); err != nil {
+		var rawConstraints []byte
+		if err := permRows.Scan(&res, &act, &rawConstraints); err != nil {
 			return nil, err
 		}
 		key := res + ":" + act
-		actor.Permissions = append(actor.Permissions, key)
-		actor.permSet[key] = true
+		if !actor.permSet[key] {
+			actor.Permissions = append(actor.Permissions, key)
+			actor.permSet[key] = true
+		}
+		var c PermissionConstraint
+		if len(rawConstraints) > 0 {
+			if err := json.Unmarshal(rawConstraints, &c); err != nil {
+				return nil, shared.Internal("Gagal membaca batasan izin.", err)
+			}
+		}
+		constraintsByKey[key] = append(constraintsByKey[key], c)
+	}
+	if err := permRows.Err(); err != nil {
+		return nil, err
+	}
+	actor.constraintGrants = constraintsByKey
+	merged := map[string]PermissionConstraint{}
+	for key, list := range constraintsByKey {
+		c := CombineConstraints(list)
+		if !c.IsEmpty() {
+			merged[key] = c
+		}
+	}
+	if len(merged) > 0 {
+		actor.PermissionConstraints = merged
 	}
 
-	branchRows, err := s.pool.Query(ctx, `
+	branchRows, err := q.Query(ctx, `
 		SELECT b.id, b.code, b.name
 		FROM user_branch ub
 		JOIN branch b ON b.id = ub.branch_id
@@ -492,6 +611,9 @@ func (s *Service) LoadActorByID(ctx context.Context, userID string) (*Actor, err
 		actor.branchSet[b.ID] = true
 	}
 
+	if err := branchRows.Err(); err != nil {
+		return nil, err
+	}
 	return actor, nil
 }
 

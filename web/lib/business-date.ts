@@ -15,15 +15,24 @@ export function currentMonthStart(now = new Date()): string {
 
 const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: jakarta });
 
+const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
+const timestampPattern = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}(?::?\d{2})?)?$/;
+
 export function showDate(value: string, time = false): string {
   if (!value) return "—";
-  const date = new Date(value);
+  const dateOnly = dateOnlyPattern.test(value);
+  const timestamp = timestampPattern.exec(value);
+  const offset = timestamp?.[3] ?? "+07:00";
+  const normalized = timestamp
+    ? `${timestamp[1]}T${timestamp[2]}${offset.length === 3 ? offset + ":00" : offset}`
+    : value;
+  const date = new Date(normalized);
   if (Number.isNaN(date.valueOf())) return value;
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
   const [year, month, day] = (dateOnly ? value : today(date)).split("-");
   return `${day}-${month}-${year}${time && !dateOnly ? ` ${clock.format(date)} WIB` : ""}`;
 }
 
 export function displayDateValue(value: string): string {
-  return /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}.*)?$/.test(value) ? showDate(value, value.includes("T")) : value;
+  if (dateOnlyPattern.test(value)) return showDate(value);
+  return timestampPattern.test(value) ? showDate(value, true) : value;
 }

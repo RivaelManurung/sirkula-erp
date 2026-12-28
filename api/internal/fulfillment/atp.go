@@ -46,7 +46,8 @@ func (s *Service) GetATP(
 	if itemID == "" {
 		return nil, shared.BadRequest("itemId wajib diisi.")
 	}
-	if err := requireBranchAccess(actor, branchID); err != nil {
+	permissions := []string{"inventory:view", "sales_orders:view"}
+	if err := auth.AuthorizeAny(actor, permissions, branchID); err != nil {
 		return nil, err
 	}
 
@@ -72,7 +73,7 @@ func (s *Service) GetATP(
 			}
 			return nil, shared.Internal("Gagal membaca data gudang.", err)
 		}
-		if err := requireBranchAccess(actor, whBranchID); err != nil {
+		if err := auth.AuthorizeAny(actor, permissions, whBranchID); err != nil {
 			return nil, err
 		}
 		if branchID == "" {
@@ -100,7 +101,7 @@ func (s *Service) GetATP(
 		ltDays = *leadTimeDays
 	}
 
-	allowedBranches := actorBranchIDs(actor)
+	allowedBranches := actor.AllowedBranchIDsForAny(permissions...)
 	if len(allowedBranches) == 0 {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang mana pun.")
 	}

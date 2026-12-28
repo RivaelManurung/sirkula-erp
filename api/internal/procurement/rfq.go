@@ -207,7 +207,7 @@ func (s *Service) ListRFQs(ctx context.Context, actor *auth.Actor, f RFQFilter) 
 	}
 
 	where := `WHERE r.branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("purchase_orders:view")}
 	idx := 2
 	if strings.TrimSpace(f.BranchID) != "" {
 		where += fmt.Sprintf(" AND r.branch_id = $%d", idx)
@@ -283,7 +283,7 @@ func (s *Service) GetRFQ(ctx context.Context, actor *auth.Actor, id string) (*RF
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca RFQ.", err)
 	}
-	if err := requireBranchAccess(actor, r.BranchID); err != nil {
+	if err := auth.Authorize(actor, "purchase_orders:view", r.BranchID); err != nil {
 		return nil, err
 	}
 
@@ -337,6 +337,11 @@ func (s *Service) GetRFQ(ctx context.Context, actor *auth.Actor, id string) (*RF
 	}
 	if err := vRows.Err(); err != nil {
 		return nil, err
+	}
+
+	if actor.ShouldHideCost("purchase_orders:view") {
+		r.Quotes = []RFQQuote{}
+		return &r, nil
 	}
 
 	// Quotes
@@ -799,6 +804,9 @@ func (s *Service) RecordQuote(ctx context.Context, actor *auth.Actor, rfqID stri
 
 // CompareRFQ builds a side-by-side vendor comparison matrix for an RFQ (PUR-09).
 func (s *Service) CompareRFQ(ctx context.Context, actor *auth.Actor, rfqID string) (*RFQComparison, error) {
+	if actor != nil && actor.ShouldHideCost("purchase_orders:view") {
+		return nil, shared.Forbidden("Anda tidak memiliki izin untuk melihat harga beli.")
+	}
 	rfq, err := s.GetRFQ(ctx, actor, rfqID)
 	if err != nil {
 		return nil, err

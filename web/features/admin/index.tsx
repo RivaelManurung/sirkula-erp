@@ -11,7 +11,9 @@ import { settings } from "@/lib/navigation";
 import { choices, dateColumn, field, idPath, ids, names, options, pairs, q, reason, statusColumn, withValues } from "@/lib/screen-fields";
 import { ResourceList, str, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
-import { AccessSelection, RiskWarnings, RoleList, type Role, type RoleCatalog } from "./roles";
+import { AccessSelection, RoleList } from "./roles";
+import { RiskWarnings } from "./permission-display";
+import type { Role, RoleCatalog } from "@/lib/rbac";
 import { auditActionLabel, auditActions } from "@/lib/audit-actions";
 import { AuditDetails, auditEntities, auditLabel } from "./audit";
 import { useActorName } from "@/lib/use-actor-name";
@@ -86,7 +88,7 @@ export function UsersScreen() {
     const [roles, allowedBranches, catalog] = await Promise.all([
       api<{ data: Role[] | null }>("/roles"),
       has(user, "branches:view") ? api<{ data: Named[] | null }>("/branches").then(({ data }) => data ?? []) : Promise.resolve(user.branches),
-      api<RoleCatalog>("/roles/resources"),
+      api<RoleCatalog>("/rbac/registry"),
     ]);
     const branchOptions = options(allowedBranches);
     const currentBranches = Array.isArray(row?.branches) ? row.branches as Named[] : [];
@@ -125,6 +127,7 @@ export function UsersScreen() {
     actions: (row) => {
       const path = idPath("/users", row);
       return [
+        { label: "Lihat hak efektif", href: `/settings/effective-permissions?${new URLSearchParams({ user: row.id })}` },
         ...(canManage(row) ? [{ label: "Ubah akses", edit: async () => ({
           title: "Ubah akses pengguna", path: `${path}/access`, method: "PUT" as const,
           fields: [

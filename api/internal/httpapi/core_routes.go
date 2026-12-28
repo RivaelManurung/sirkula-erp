@@ -1264,7 +1264,7 @@ func (s *Server) handleListBalances(c *gin.Context) {
 		WarehouseID: c.Query("warehouseId"),
 		ItemID:      c.Query("itemId"),
 		Query:       c.Query("q"),
-		IncludeCost: platform.HasCostingAccess(actor),
+		IncludeCost: platform.HasCostingAccess(actor) && !actor.ShouldHideCost("inventory:view"),
 	})
 	if err != nil {
 		writeErr(c, err)
@@ -1284,7 +1284,7 @@ func (s *Server) handleExportBalancesCSV(c *gin.Context) {
 		WarehouseID: c.Query("warehouseId"),
 		ItemID:      c.Query("itemId"),
 		Query:       c.Query("q"),
-		IncludeCost: platform.HasCostingAccess(actor),
+		IncludeCost: platform.HasCostingAccess(actor) && !actor.ShouldHideCost("inventory:view"),
 	})
 	if err != nil {
 		writeErr(c, err)
@@ -1301,7 +1301,7 @@ func (s *Server) handlePrintStockValuationHTML(c *gin.Context) {
 		WarehouseID: c.Query("warehouseId"),
 		ItemID:      c.Query("itemId"),
 		Query:       c.Query("q"),
-		IncludeCost: platform.HasCostingAccess(actor),
+		IncludeCost: platform.HasCostingAccess(actor) && !actor.ShouldHideCost("inventory:view"),
 	})
 	if err != nil {
 		writeErr(c, err)
@@ -1318,7 +1318,7 @@ func (s *Server) handleGetStockCard(c *gin.Context) {
 		BranchID:    c.Query("branchId"),
 		FromDate:    c.Query("fromDate"),
 		ToDate:      c.Query("toDate"),
-		IncludeCost: platform.HasCostingAccess(actor),
+		IncludeCost: platform.HasCostingAccess(actor) && !actor.ShouldHideCost("inventory:view"),
 	})
 	if err != nil {
 		writeErr(c, err)

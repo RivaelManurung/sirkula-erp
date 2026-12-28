@@ -1,6 +1,5 @@
 "use client";
 
-import { permissionResources, permissionActions, readableCode } from "@/lib/display-labels";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -9,121 +8,16 @@ import { canImportKind, downloadFile, type FileFormat, type TransferColumn } fro
 import { Download, KeyRound, ShieldCheck, Upload } from "lucide-react";
 import { api, has } from "@/lib/api";
 import { settings } from "@/lib/navigation";
-import { field, names, pairs, reason, withValues } from "@/lib/screen-fields";
+import { field, pairs, reason, withValues } from "@/lib/screen-fields";
 import { PageHeader } from "@/components/page-header";
 import { ResourceList, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
-import { DataTable, EmptyState, Status } from "@/components/table";
+import { DataTable, EmptyState } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { Select } from "@/components/select";
 
 function findSetting(path: string) {
   return settings.find((item) => item.path === path)!;
-}
-
-type EffectiveAccess = {
-  userId: string;
-  name: string;
-  email: string;
-  active: boolean;
-  roles: { id: string; code: string; name: string }[];
-  permissions: string[];
-  permissionMatrix: Record<string, string[]>;
-  branches: { id: string; code: string; name: string }[];
-  hasCostingAccess: boolean;
-  isOwnerScoped: boolean;
-  riskyPairs: { id: string; label: string }[];
-};
-
-export function EffectiveAccessScreen() {
-  const user = useSession();
-  const screen = findSetting("/settings/effective-permissions");
-  const canViewAll = has(user, "admin_settings:view");
-  const [targetId, setTargetId] = useState("me");
-  const [users, setUsers] = useState<{ id: string; name: string; email: string }[]>([]);
-  const [access, setAccess] = useState<EffectiveAccess>();
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!canViewAll) return;
-    api<{ data: { id: string; name: string; email: string }[] | null }>("/users")
-      .then(({ data }) => setUsers(data ?? []))
-      .catch(() => {});
-  }, [canViewAll]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    api<{ data: EffectiveAccess }>(`/users/${encodeURIComponent(targetId)}/effective-access`, { signal: controller.signal })
-      .then(({ data }) => {
-        if (!controller.signal.aborted) {
-          setAccess(data);
-          setLoading(false);
-        }
-      })
-      .catch((err: Error) => {
-        if (!controller.signal.aborted) {
-          setError(err.message);
-          setAccess(undefined);
-          setLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, [targetId]);
-
-  const matrixRows = access
-    ? Object.entries(access.permissionMatrix ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([resource, actions]) => ({
-        id: resource,
-        resource: permissionResources[resource] ?? readableCode(resource),
-        actions: actions.map((action) => permissionActions[action] ?? readableCode(action)).join(", "),
-      }))
-    : [];
-
-  return <>
-    <PageHeader title={screen.title} />
-    <div className="filters">
-      <label className="filter-field">
-        <Select aria-label="Pilih pengguna" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-          <option value="me">Akun saya ({user.name})</option>
-          {canViewAll && users.filter((item) => item.id !== user.id).map((item) => (
-            <option key={item.id} value={item.id}>{item.name} ({item.email})</option>
-          ))}
-        </Select>
-      </label>
-    </div>
-    {loading ? <EmptyState icon={ShieldCheck} title="Memuat hak efektif…" />
-      : error ? <EmptyState icon={ShieldCheck} title="Gagal memuat hak efektif" description={error} />
-      : access && (
-        <div className="panel" style={{ maxWidth: 960 }}>
-          <dl className="detail-grid">
-            <div><dt>Pengguna</dt><dd><strong>{access.name}</strong> ({access.email})</dd></div>
-            <div><dt>Status</dt><dd><Status tone={access.active ? "good" : "bad"}>{access.active ? "Aktif" : "Nonaktif"}</Status></dd></div>
-            <div><dt>Peran</dt><dd>{names(access.roles)}</dd></div>
-            <div><dt>Cabang</dt><dd>{names(access.branches)}</dd></div>
-            <div><dt>Akses harga pokok / margin</dt><dd>{access.hasCostingAccess ? "Ya" : "Tidak (kolom biaya disembunyikan)"}</dd></div>
-            <div><dt>Pembatasan milik sendiri</dt><dd>{access.isOwnerScoped ? "Ya" : "Tidak"}</dd></div>
-            {access.riskyPairs?.length > 0 && (
-              <div className="wide">
-                <dt>Peringatan pemisahan tugas (SoD)</dt>
-                <dd>{access.riskyPairs.map((item) => item.label).join(" · ")}</dd>
-              </div>
-            )}
-          </dl>
-          <div style={{ padding: "0 16px 16px" }}>
-            <DataTable
-              title="Matriks izin efektif"
-              rows={matrixRows}
-              columns={[
-                { key: "resource", label: "Modul", render: (row) => row.resource },
-                { key: "actions", label: "Aksi yang diizinkan", render: (row) => row.actions },
-              ]}
-            />
-          </div>
-        </div>
-      )}
-  </>;
 }
 
 export function UserDefaultsScreen() {

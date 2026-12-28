@@ -33,7 +33,7 @@ func requireBranchAccessIfSet(c *gin.Context, actor *auth.Actor, branchID string
 	if branchID == "" {
 		return true
 	}
-	if !actor.HasBranch(branchID) {
+	if !actor.HasBranchFor("inventory:view", branchID) {
 		writeErr(c, shared.Forbidden("Anda tidak memiliki akses ke cabang ini."))
 		return false
 	}
@@ -1032,7 +1032,7 @@ func (s *Server) registerFinanceRoutes(prot *gin.RouterGroup) {
 			return
 		}
 		onlyBelow := !strings.EqualFold(c.Query("onlyBelow"), "false")
-		data, err := col.ListMinStock(c.Request.Context(), actor.BranchIDs, branchID, c.Query("warehouseId"), onlyBelow)
+		data, err := col.ListMinStock(c.Request.Context(), actor.AllowedBranchIDs("inventory:view"), branchID, c.Query("warehouseId"), onlyBelow)
 		if err != nil {
 			writeErr(c, err)
 			return

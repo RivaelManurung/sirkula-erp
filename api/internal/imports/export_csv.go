@@ -140,7 +140,7 @@ func GetExportColumns(actor *auth.Actor, entity string, includeCost bool) (*Expo
 	}
 	cols := make([]ColumnMeta, 0, len(def.columns))
 	for _, c := range def.columns {
-		if entity == "stock_balances" && c.Key == "value" && !includeCost {
+		if entity == "stock_balances" && c.Key == "value" && (!includeCost || actor.ShouldHideCost("inventory:view")) {
 			continue
 		}
 		cols = append(cols, c)
@@ -171,6 +171,9 @@ func (s *Service) ExportEntity(ctx context.Context, actor *auth.Actor, entity st
 	if !ok {
 		return "", "", nil, shared.BadRequest(fmt.Sprintf("Entitas ekspor tidak dikenal: %s", entity))
 	}
+	if entity == "stock_balances" && actor.ShouldHideCost("inventory:view") {
+		includeCost = false
+	}
 
 	branchID := strings.TrimSpace(params["branchId"])
 	if entity == "items" || entity == "accounts" {
@@ -181,6 +184,10 @@ func (s *Service) ExportEntity(ctx context.Context, actor *auth.Actor, entity st
 		if err := auth.Authorize(actor, def.perm, branchID); err != nil {
 			return "", "", nil, err
 		}
+	}
+
+	if (entity == "stock_balances" || entity == "warehouses") && branchID != "" && !actor.HasBranchFor("inventory:view", branchID) {
+		return "", "", nil, shared.Forbidden("Anda tidak memiliki akses ke cabang ini.")
 	}
 
 	format := strings.ToLower(strings.TrimSpace(params["format"]))
@@ -354,7 +361,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 
 	case "parties":
 		where := "WHERE (p.branch_id IS NULL OR p.branch_id = ANY($1))"
-		args := []any{actor.BranchIDs}
+		args := []any{actor.AllowedBranchIDs(exportDefs[entity].perm)}
 		idx := 2
 		if branchID != "" {
 			where += fmt.Sprintf(" AND p.branch_id = $%d", idx)
@@ -461,7 +468,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 
 	case "warehouses":
 		where := "WHERE w.branch_id = ANY($1)"
-		args := []any{actor.BranchIDs}
+		args := []any{actor.AllowedBranchIDs("inventory:view")}
 		idx := 2
 		if branchID != "" {
 			where += fmt.Sprintf(" AND w.branch_id = $%d", idx)
@@ -512,7 +519,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 
 	case "stock_balances":
 		where := "WHERE w.branch_id = ANY($1)"
-		args := []any{actor.BranchIDs}
+		args := []any{actor.AllowedBranchIDs("inventory:view")}
 		idx := 2
 		if branchID != "" {
 			where += fmt.Sprintf(" AND w.branch_id = $%d", idx)
@@ -560,7 +567,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 
 	case "fixed_assets":
 		where := "WHERE fa.branch_id = ANY($1)"
-		args := []any{actor.BranchIDs}
+		args := []any{actor.AllowedBranchIDs(exportDefs[entity].perm)}
 		idx := 2
 		if branchID != "" {
 			where += fmt.Sprintf(" AND fa.branch_id = $%d", idx)
@@ -618,7 +625,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 
 	case "employees":
 		where := "WHERE e.branch_id = ANY($1)"
-		args := []any{actor.BranchIDs}
+		args := []any{actor.AllowedBranchIDs(exportDefs[entity].perm)}
 		idx := 2
 		if branchID != "" {
 			where += fmt.Sprintf(" AND e.branch_id = $%d", idx)

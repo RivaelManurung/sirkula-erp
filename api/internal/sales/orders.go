@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -712,15 +713,19 @@ func (s *Service) ListQuotations(ctx context.Context, actor *auth.Actor, f Quota
 		return fmt.Sprintf("$%d", len(args))
 	}
 	if f.BranchID != "" {
-		if err := requireBranch(actor, f.BranchID); err != nil {
+		if err := requireBranchFor(actor, "sales_orders:view", f.BranchID); err != nil {
 			return nil, 0, err
 		}
 		where = append(where, "q.branch_id = "+add(f.BranchID))
-	} else if len(actor.BranchIDs) > 0 {
-		where = append(where, "q.branch_id = ANY("+add(actor.BranchIDs)+")")
+	} else if len(actor.AllowedBranchIDs("sales_orders:view")) > 0 {
+		where = append(where, "q.branch_id = ANY("+add(actor.AllowedBranchIDs("sales_orders:view"))+")")
+	} else {
+		where = append(where, "1=0")
 	}
 	if isOwnerScoped(actor) {
 		where = append(where, "q.owner_id = "+add(actor.ID))
+	} else if actor.RequiresOwnerScope("sales_orders:view") {
+		where = append(where, "(q.owner_id = "+add(actor.ID)+" OR q.branch_id = ANY("+add(actor.OtherOwnerBranchIDs("sales_orders:view"))+"))")
 	}
 	if f.CustomerID != "" {
 		where = append(where, "q.customer_id = "+add(f.CustomerID))
@@ -801,10 +806,10 @@ func (s *Service) GetQuotation(ctx context.Context, actor *auth.Actor, id string
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, q.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", q.BranchID); err != nil {
 		return nil, err
 	}
-	if isOwnerScoped(actor) && ptrStr(q.OwnerID) != actor.ID {
+	if ptrStr(q.OwnerID) != actor.ID && (isOwnerScoped(actor) || !slices.Contains(actor.OtherOwnerBranchIDs("sales_orders:view"), q.BranchID)) {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke penawaran ini.")
 	}
 	return q, nil
@@ -1061,7 +1066,7 @@ func (s *Service) SubmitQuotation(ctx context.Context, actor *auth.Actor, id str
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, q.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", q.BranchID); err != nil {
 		return nil, err
 	}
 	if q.Status != "draft" {
@@ -1112,7 +1117,7 @@ func (s *Service) PostQuotation(ctx context.Context, actor *auth.Actor, id strin
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, q.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", q.BranchID); err != nil {
 		return nil, err
 	}
 	if q.Status == "posted" {
@@ -1174,7 +1179,7 @@ func (s *Service) CancelQuotation(ctx context.Context, actor *auth.Actor, id str
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, q.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", q.BranchID); err != nil {
 		return nil, err
 	}
 	if q.Status == "cancelled" {
@@ -1224,7 +1229,7 @@ func (s *Service) UpdateQuotationOutcome(ctx context.Context, actor *auth.Actor,
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, q.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", q.BranchID); err != nil {
 		return nil, err
 	}
 	if in.Version > 0 && q.Version != in.Version {
@@ -1265,7 +1270,7 @@ func (s *Service) ConvertQuotationToOrder(ctx context.Context, actor *auth.Actor
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, q.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", q.BranchID); err != nil {
 		return nil, err
 	}
 	if q.Status != "posted" {
@@ -1739,15 +1744,19 @@ func (s *Service) ListSalesOrders(ctx context.Context, actor *auth.Actor, f Sale
 		return fmt.Sprintf("$%d", len(args))
 	}
 	if f.BranchID != "" {
-		if err := requireBranch(actor, f.BranchID); err != nil {
+		if err := requireBranchFor(actor, "sales_orders:view", f.BranchID); err != nil {
 			return nil, 0, err
 		}
 		where = append(where, "so.branch_id = "+add(f.BranchID))
-	} else if len(actor.BranchIDs) > 0 {
-		where = append(where, "so.branch_id = ANY("+add(actor.BranchIDs)+")")
+	} else if len(actor.AllowedBranchIDs("sales_orders:view")) > 0 {
+		where = append(where, "so.branch_id = ANY("+add(actor.AllowedBranchIDs("sales_orders:view"))+")")
+	} else {
+		where = append(where, "1=0")
 	}
 	if isOwnerScoped(actor) {
 		where = append(where, "so.owner_id = "+add(actor.ID))
+	} else if actor.RequiresOwnerScope("sales_orders:view") {
+		where = append(where, "(so.owner_id = "+add(actor.ID)+" OR so.branch_id = ANY("+add(actor.OtherOwnerBranchIDs("sales_orders:view"))+"))")
 	}
 	if f.CustomerID != "" {
 		where = append(where, "so.customer_id = "+add(f.CustomerID))
@@ -1867,10 +1876,10 @@ func (s *Service) GetSalesOrder(ctx context.Context, actor *auth.Actor, id strin
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
-	if isOwnerScoped(actor) && ptrStr(so.OwnerID) != actor.ID {
+	if ptrStr(so.OwnerID) != actor.ID && (isOwnerScoped(actor) || !slices.Contains(actor.OtherOwnerBranchIDs("sales_orders:view"), so.BranchID)) {
 		return nil, shared.Forbidden("Anda tidak memiliki akses ke pesanan penjualan ini.")
 	}
 	return so, nil
@@ -2037,7 +2046,7 @@ func (s *Service) SubmitSalesOrder(ctx context.Context, actor *auth.Actor, id st
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
 	if so.Status != "draft" {
@@ -2250,7 +2259,7 @@ func (s *Service) PostSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
 	if so.Status == "posted" {
@@ -2443,7 +2452,7 @@ func (s *Service) CancelSalesOrder(ctx context.Context, actor *auth.Actor, id st
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
 	if so.Status == "cancelled" {
@@ -2502,7 +2511,7 @@ func (s *Service) HoldSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
 	if err := requireOwnerIfScoped(actor, ptrStr(so.OwnerID)); err != nil {
@@ -2553,7 +2562,7 @@ func (s *Service) ShortCloseSalesOrder(ctx context.Context, actor *auth.Actor, i
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
 	if err := requireOwnerIfScoped(actor, ptrStr(so.OwnerID)); err != nil {
@@ -2611,7 +2620,7 @@ func (s *Service) ReopenSalesOrder(ctx context.Context, actor *auth.Actor, id st
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
 	if so.Status != "posted" || !so.IsShortClosed {
@@ -2670,7 +2679,7 @@ func (s *Service) ReviseSalesOrderLines(ctx context.Context, actor *auth.Actor, 
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
 	if err := requireOwnerIfScoped(actor, ptrStr(so.OwnerID)); err != nil {
@@ -2812,7 +2821,7 @@ func (s *Service) ReleaseSalesOrderReservations(ctx context.Context, actor *auth
 	if err != nil {
 		return nil, err
 	}
-	if err := requireBranch(actor, so.BranchID); err != nil {
+	if err := requireBranchFor(actor, "sales_orders:view", so.BranchID); err != nil {
 		return nil, err
 	}
 	if err := requireOwnerIfScoped(actor, ptrStr(so.OwnerID)); err != nil {

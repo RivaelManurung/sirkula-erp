@@ -47,7 +47,7 @@ export const documentStatus = statusColumn(
 );
 
 export function documentTitle(doc: FoundationDocument) {
-  return doc.number || "Draft tanpa nomor";
+  return doc.number || "Draf tanpa nomor";
 }
 
 const date = dateColumn("date", "Tanggal");

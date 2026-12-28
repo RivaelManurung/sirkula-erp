@@ -439,6 +439,9 @@ func (s *Service) SendDocumentEmail(ctx context.Context, actor *auth.Actor, inpu
 		}
 	}
 
+	if entity == "purchase_order" && actor.ShouldHideCostForBranch("purchase_orders:view", doc.BranchID) {
+		doc.GrandTotal = ""
+	}
 	attachmentName := fmt.Sprintf("%s.html", doc.FileBaseName)
 	attachmentHTML := buildDocumentHTML(doc, body)
 

@@ -825,7 +825,7 @@ func (s *Service) ListBalances(ctx context.Context, actor *auth.Actor, f Balance
 		return nil, err
 	}
 	where := `WHERE w.branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND w.branch_id = $%d", idx)
@@ -946,7 +946,7 @@ func (s *Service) GetStockCard(ctx context.Context, actor *auth.Actor, f StockCa
 		return nil, err
 	}
 	where := `WHERE sl.branch_id = ANY($1)`
-	args := []any{actor.BranchIDs}
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND sl.branch_id = $%d", idx)
@@ -1151,8 +1151,10 @@ func (s *Service) ListBatches(ctx context.Context, actor *auth.Actor, f BatchFil
 		args = append(args, f.BranchID)
 		idx++
 	} else {
-		where += fmt.Sprintf(" AND (w.branch_id IS NULL OR w.branch_id = ANY($%d))", idx)
-		args = append(args, actor.BranchIDs)
+		where += fmt.Sprintf(` AND (w.branch_id = ANY($%[1]d) OR (w.branch_id IS NULL AND EXISTS (
+			SELECT 1 FROM stock_ledger sl WHERE sl.batch_id = b.id AND sl.branch_id = ANY($%[1]d)
+		)))`, idx)
+		args = append(args, actor.AllowedBranchIDs("inventory:view"))
 		idx++
 	}
 
@@ -1240,7 +1242,7 @@ func (s *Service) UpdateBatchQuality(ctx context.Context, actor *auth.Actor, bat
 	}
 	bRows.Close()
 	for _, bid := range batchBranches {
-		if !actor.HasBranch(bid) {
+		if !actor.HasBranchFor("inventory:view", bid) {
 			return nil, shared.Forbidden("Anda tidak memiliki akses ke cabang yang menyimpan batch ini.")
 		}
 	}
@@ -1297,8 +1299,10 @@ func (s *Service) ListSerials(ctx context.Context, actor *auth.Actor, f SerialFi
 	if err := auth.Authorize(actor, "inventory:view", f.BranchID); err != nil {
 		return nil, err
 	}
-	where := `WHERE (w.branch_id IS NULL OR w.branch_id = ANY($1))`
-	args := []any{actor.BranchIDs}
+	where := `WHERE (w.branch_id = ANY($1) OR (sr.warehouse_id IS NULL AND EXISTS (
+		SELECT 1 FROM stock_ledger sl WHERE sl.serial_id = sr.id AND sl.branch_id = ANY($1)
+	)))`
+	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
 		where += fmt.Sprintf(" AND w.branch_id = $%d", idx)

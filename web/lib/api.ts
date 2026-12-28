@@ -1,9 +1,12 @@
+import type { PermissionConstraints } from "./rbac";
+
 export type Named = { id: string; code: string; name: string };
 export type SessionUser = {
   id: string;
   name: string;
   email: string;
   permissions: string[];
+  permissionConstraints?: Record<string, PermissionConstraints>;
   roles?: Named[];
   branches: Named[];
   branchIds: string[];

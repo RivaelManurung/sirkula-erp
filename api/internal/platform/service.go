@@ -241,10 +241,7 @@ type EffectiveAccess struct {
 
 // HasCostingAccess reports whether the actor can view costing/margin data.
 func HasCostingAccess(actor *auth.Actor) bool {
-	if actor == nil {
-		return false
-	}
-	return actor.HasPermission("costing:view")
+	return auth.Authorize(actor, "costing:view", "") == nil
 }
 
 // IsOwnerScoped reports whether the actor has the sales role without an overriding manager/owner/admin role.

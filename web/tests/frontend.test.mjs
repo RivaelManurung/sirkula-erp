@@ -529,7 +529,7 @@ test("filter operator memvalidasi kolom, tanggal dan rentang angka desimal", asy
   }]);
 });
 
-test("menu dan kerangka detail merender navigasi, status, dan aksi yang tersedia", async () => {
+async function loadComponentRenderer() {
   const { readFileSync } = await import("node:fs");
   const { createRequire } = await import("node:module");
   const { transformSync } = await import("next/dist/build/swc/index.js");
@@ -550,6 +550,11 @@ test("menu dan kerangka detail merender navigasi, status, dan aksi yang tersedia
     new Function("require", "exports", code)((name) => dependencies[name] ?? require(name), exports);
     return exports;
   };
+  return { h, renderToStaticMarkup, loadComponent };
+}
+
+test("menu dan kerangka detail merender navigasi, status, dan aksi yang tersedia", async () => {
+  const { h, renderToStaticMarkup, loadComponent } = await loadComponentRenderer();
   const menu = loadComponent("../components/action-menu.tsx");
   const { DetailLayout, DetailSection } = loadComponent("../components/detail-layout.tsx", {
     "next/link": ({ children, ...props }) => h("a", props, children),
@@ -753,4 +758,87 @@ test("jadwal bayar PO memeriksa porsi empat desimal tepat 100 persen", () => {
   assert.throws(() => paymentSchedulePayload([line, line, line]), /tepat 100/);
   assert.throws(() => paymentSchedulePayload([{ ...line, portionPercent: "100,0001" }]), /porsi/i);
   assert.throws(() => paymentSchedulePayload([{ ...line, dueDate: "" }]), /jatuh tempo/);
+});
+
+test("izin baru dari registri langsung tampil dalam kelompok dan pencarian", async () => {
+  const { permissionGroups } = await import("../lib/rbac.ts");
+  const feature = {
+    key: "inventory_cycle:recount", module: "inventory", moduleLabel: "Persediaan",
+    resource: "inventory_cycle", resourceLabel: "Hitung berkala", action: "recount", actionLabel: "Hitung ulang",
+    label: "Meminta hitung ulang", description: "Meninjau selisih saat opname", sensitive: true,
+  };
+  const catalog = {
+    modules: [{ key: "inventory", label: "Persediaan", resources: [
+      { key: "inventory_cycle", label: "Hitung berkala", permissions: [feature] },
+    ] }],
+    permissions: [feature],
+  };
+  for (const query of ["", " PERSEDIAAN ", "selisih", "hitung berkala", "hitung ulang"]) {
+    assert.deepEqual(permissionGroups(catalog, query), [{ key: "inventory", label: "Persediaan", permissions: [feature] }]);
+  }
+  assert.deepEqual(permissionGroups(catalog, "inventory_cycle:recount"), []);
+  assert.deepEqual(permissionGroups(catalog, "akuntansi"), []);
+});
+
+test("pemilihan izin per kelompok mempertahankan batasan dan nominal desimal besar", async () => {
+  const { preparePermissions, selectPermissions } = await import("../lib/rbac.ts");
+  const key = "purchase_orders:approve";
+  const current = new Map([[key, {
+    branchIds: ["branch-2", "branch-1"], maxAmount: "999.999.999.999.999.999,91", ownOnly: true,
+  }]]);
+  const all = selectPermissions(current, [key, "purchase_orders:view"], true);
+  assert.deepEqual(preparePermissions(all), [
+    { key, constraints: { branchIds: ["branch-1", "branch-2"], maxAmount: "999999999999999999.91", ownOnly: true } },
+    { key: "purchase_orders:view" },
+  ]);
+  const cleared = selectPermissions(all, [key], false);
+  assert.deepEqual(preparePermissions(cleared), [{ key: "purchase_orders:view" }]);
+  assert.deepEqual(preparePermissions(selectPermissions(cleared, [key], true, all)), preparePermissions(all));
+  assert.throws(() => preparePermissions(new Map([[key, { maxAmount: "-1" }]])), /non-negatif/);
+  assert.throws(() => preparePermissions(new Map([[key, { maxAmount: "1,234" }]])), /dua angka desimal/);
+  assert.deepEqual(preparePermissions(new Map([[key, { maxAmount: "0,00" }]])), [{ key, constraints: { maxAmount: "0" } }]);
+});
+
+test("menu menggunakan izin efektif dan irisan cabang tiap izin dari sesi API", async () => {
+  const { hasScreenPermission } = await import("../lib/rbac.ts");
+  const user = {
+    id: "sample", name: "Pengguna Uji", email: "uji@example.test",
+    permissions: ["purchase_orders:view", "inventory:view"], branches: [], branchIds: ["branch-1"],
+    permissionConstraints: { "purchase_orders:view": { branchIds: ["branch-2"] } },
+  };
+  assert.equal(hasScreenPermission(user, ["purchase_orders:view"]), false);
+  assert.equal(hasScreenPermission(user, ["purchase_orders:view", "inventory:view"]), true);
+  assert.equal(hasScreenPermission({ ...user, branchIds: ["branch-2"] }, ["purchase_orders:view"]), true);
+  assert.equal(hasScreenPermission(user, ["not_registered:view"]), false);
+});
+
+test("waktu persetujuan PostgreSQL diformat tanpa menyentuh nomor surat lembur", async () => {
+  const { showDate, displayDateValue } = await import("../lib/business-date.ts");
+  assert.match(displayDateValue("2026-12-26 17:30:00.123456+00"), /^27-12-2026 00[.:]30 WIB$/);
+  assert.equal(showDate("2026-12-26"), "26-12-2026");
+  const instruction = "SPL-2026-12-001: Stok opname akhir tahun gudang Jakarta";
+  assert.equal(displayDateValue(instruction), instruction);
+});
+
+test("ringkasan izin menampilkan batasan dengan label Indonesia tanpa ID atau kunci teknis", async () => {
+  const { h, renderToStaticMarkup, loadComponent } = await loadComponentRenderer();
+  const decimal = await import("../lib/decimal.ts");
+  const { PermissionText } = loadComponent("../features/admin/permission-display.tsx", { "@/lib/decimal": decimal });
+  const permission = {
+    key: "purchase_orders:approve", label: "Menyetujui pesanan pembelian", sensitive: true,
+    constraints: { branchIds: ["internal-only-id"], maxAmount: "999999999999999999.91", ownOnly: true, hideCost: true },
+  };
+  const summary = renderToStaticMarkup(h(PermissionText, {
+    permission, branches: [{ id: "internal-only-id", name: "Cabang Uji" }],
+  }));
+  assert.match(summary, /Menyetujui pesanan pembelian sampai Rp 999\.999\.999\.999\.999\.999,91 di Cabang Uji/);
+  assert.match(summary, /untuk data sendiri dengan harga pokok dan margin disembunyikan/);
+  assert.match(summary, /Sensitif/);
+  assert.doesNotMatch(summary, /internal-only-id|purchase_orders:approve/);
+
+  const unknown = renderToStaticMarkup(h(PermissionText, {
+    permission: { ...permission, label: permission.key, summary: permission.key },
+  }));
+  assert.match(unknown, /Izin tidak tersedia/);
+  assert.doesNotMatch(unknown, /internal-only-id|purchase_orders:approve/);
 });

@@ -1207,6 +1207,13 @@ func submitGeneric(ctx context.Context, s *Service, actor *auth.Actor, docType, 
 		return shared.Conflict("Hanya dokumen draft yang dapat diajukan.")
 	}
 	amount, _ := decimal.NewFromString(defaultMoney(amountStr))
+	if docType == "purchase_order" {
+		amount, err = purchaseOrderApprovalAmount(ctx, tx, id, branchID)
+		if err != nil {
+			return err
+		}
+	}
+
 	rule, err := findApprovalRuleTx(ctx, tx, docType, branchID, amount)
 	if err != nil {
 		return err
