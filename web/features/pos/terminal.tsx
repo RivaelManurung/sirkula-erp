@@ -1,28 +1,28 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { CircleAlert, Printer, RotateCcw, Search, ShieldAlert, ShoppingCart, Trash2, XCircle } from "lucide-react";
+import { History, Minus, Plus, Printer, Search, ShieldAlert, ShoppingCart, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
-import { DataTable, EmptyState, Status } from "@/components/table";
+import { EmptyState } from "@/components/table";
 import { Select } from "@/components/select";
 import { DocumentForm } from "@/components/document-form";
 import { api, apiAll, ApiError, has } from "@/lib/api";
-import { showDate } from "@/lib/business-date";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { addDecimal, compareDecimal, formatDecimal, groupTyping, parseIdrAmount, parseIdrQty, validateDiscountAmount, formatQty } from "@/lib/decimal";
+import { addDecimal, compareDecimal, formatDecimal, groupTyping, parseIdrAmount, parseIdrQty, subDecimal, validateDiscountAmount, formatQty } from "@/lib/decimal";
 import {
   computePosCheckoutBalance,
   computePosLineSubtotal,
   makeF5IdempotencyKey,
-  posPaymentMethodLabels,
-  posSaleStatusLabels,
   sumMoneyStrings,
 } from "@/lib/distribution-labels";
 import { returnableLines, returnBody, type ReturnLine } from "./payload";
+import { CheckoutDialog, type PaymentLine } from "./checkout-dialog";
+import { SaleHistory, receiptHref } from "./sale-history";
+import { money } from "./money";
 import { Toast } from "@/components/toast";
+import { confirmDialog } from "@/lib/confirm";
 
 type Rec = Record<string, unknown> & { id: string };
 type CartLine = {
@@ -40,16 +40,10 @@ type CartLine = {
   manualPrice?: boolean;
   discountAmount: string;
 };
-type PaymentLine = {
-  method: "cash" | "transfer" | "qris" | "edc";
-  amount: string;
-  bankAccountId: string;
-  reference: string;
-};
+/** Satu barang dengan beberapa barcode muncul berulang. */
+const uniqueItems = (rows: Rec[]) => [...new Map(rows.map((item) => [String(item.itemId), { ...item, id: String(item.itemId) } as Rec])).values()];
 
-function isReturn(sale: Rec) {
-  return sale.isReturn === true || (sale.isReturn == null && sale.kind === "return");
-}
+const emptyPayments = (): PaymentLine[] => [{ method: "cash", amount: "0,00", bankAccountId: "", reference: "" }];
 
 export function PosTerminalScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -62,11 +56,15 @@ export function PosTerminalScreen({ path }: { path: string }) {
   const [customers, setCustomers] = useState<Rec[]>([]);
   const [bankAccounts, setBankAccounts] = useState<Rec[]>([]);
   const [query, setQuery] = useState("");
-  const [catalog, setCatalog] = useState<Rec[]>([]);
+  const [catalog, setCatalog] = useState<Rec[]>();
+  const [paying, setPaying] = useState(false);
+  const [view, setView] = useState<"sell" | "history">(draftSessionId ? "history" : "sell");
+  const [lastSale, setLastSale] = useState<{ id: string; number: string; change: string }>();
+  const [editingLine, setEditingLine] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchSequence = useRef(0);
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [payments, setPayments] = useState<PaymentLine[]>([
-    { method: "cash", amount: "0,00", bankAccountId: "", reference: "" },
-  ]);
+  const [payments, setPayments] = useState<PaymentLine[]>(emptyPayments);
   const [receiptWidth, setReceiptWidth] = useState("80mm");
   const [sales, setSales] = useState<Rec[]>();
   const [draftTarget, setDraftTarget] = useState<Rec | null>(null);
@@ -76,7 +74,8 @@ export function PosTerminalScreen({ path }: { path: string }) {
   const [notice, setNotice] = useState("");
   const clearNotice = useCallback(() => setNotice(""), []);
   const submission = useRef(false);
-  const attempt = useRef<{ body: string; createKey: string; postKey: string; sale?: Rec } | null>(null);
+  const attempt = useRef<{ body: string; key: string } | null>(null);
+  const [quote, setQuote] = useState<{ body: string; data?: Rec; error?: string }>();
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
 
@@ -85,7 +84,6 @@ export function PosTerminalScreen({ path }: { path: string }) {
   useEffect(() => {
     if (!has(user, ["pos:create", "pos:post"])) return;
     apiAll<Rec>("/parties?kind=customer&active=true").then(({ data }) => setCustomers(data.filter((row) => row.isCustomer === true))).catch(() => setCustomers([]));
-    apiAll<Rec>("/bank-accounts").then(({ data }) => setBankAccounts(data.filter((row) => row.active !== false))).catch(() => setBankAccounts([]));
   }, [user]);
 
   useEffect(() => {
@@ -124,8 +122,80 @@ export function PosTerminalScreen({ path }: { path: string }) {
     const gross = computePosLineSubtotal({ qty: parseIdrQty(line.qty, 6) ?? "", unitPrice: parseIdrQty(line.unitPrice, 6) ?? "" });
     return validateDiscountAmount(parseIdrAmount(raw) ?? raw, gross);
   });
-  const sessionBanks = bankAccounts.filter((bank) => bank.branchId === activeSession?.branchId);
-  const checkout = computePosCheckoutBalance(grandTotal, payments.map((p) => parseIdrAmount(p.amount) ?? "0"));
+  const saleHeader = () => ({
+    sessionId: activeSession?.id, branchId: activeSession?.branchId, warehouseId: activeSession?.warehouseId, customerId,
+  });
+  const saleLines = () => cart.map((line) => ({
+    itemId: line.itemId, uomId: line.uomId, qty: parseIdrQty(line.qty, 6),
+    unitPrice: line.manualPrice && has(user, ["sales:override_price", "pos:override_price", "admin_settings:create"]) ? parseIdrQty(line.unitPrice, 6) : undefined,
+    discountAmount: parseIdrAmount(line.discountAmount), batchNo: line.batchNo.trim(), serialNo: line.serialNo.trim(),
+  }));
+  const branchId = String(activeSession?.branchId ?? "");
+  const warehouseId = String(activeSession?.warehouseId ?? "");
+
+  const fetchCatalog = useCallback(async (text: string) => {
+    const qs = new URLSearchParams();
+    if (text) qs.set("q", text);
+    if (branchId) qs.set("branchId", branchId);
+    if (warehouseId) qs.set("warehouseId", warehouseId);
+    const res = await api<{ data: Rec[] }>(`/pos/catalog?${qs}`);
+    return res.data ?? [];
+  }, [branchId, warehouseId]);
+
+  useEffect(() => {
+    setBankAccounts([]);
+    if (!branchId || !has(user, ["pos:create", "pos:post"])) return;
+    api<{ data: Rec[] }>(`/pos/bank-accounts?${new URLSearchParams({ branchId })}`)
+      .then((r) => setBankAccounts(r.data ?? [])).catch(() => setBankAccounts([]));
+  }, [branchId, user]);
+
+  // Harga bertingkat dan pajak dihitung server, jadi total yang ditagih diambil dari sana.
+  const quoteBody = activeSession && cart.length && cart.every((line, index) => compareDecimal(parseIdrQty(line.qty, 6) ?? "0", "0") > 0 && !discountErrors[index])
+    ? JSON.stringify({ ...saleHeader(), lines: saleLines() }) : "";
+  useEffect(() => {
+    if (!quoteBody) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      api<{ data: Rec }>("/pos/quote", { method: "POST", body: quoteBody, signal: controller.signal })
+        .then((r) => { if (!controller.signal.aborted) setQuote({ body: quoteBody, data: r.data }); })
+        .catch((e: unknown) => { if (!controller.signal.aborted) setQuote({ body: quoteBody, error: e instanceof ApiError ? e.message : "Gagal menghitung total." }); });
+    }, 200);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [quoteBody, revision]);
+  const quoted = quoteBody && quote?.body === quoteBody ? quote : undefined;
+  const total = String(quoted?.data?.grandTotal ?? grandTotal);
+  const tax = String(quoted?.data?.taxTotal ?? "0");
+  const checkout = computePosCheckoutBalance(total, payments.map((p) => parseIdrAmount(p.amount) ?? "0"));
+
+  // Daftar barang tampil tanpa menunggu pencarian dan ikut menyaring selagi diketik.
+  useEffect(() => {
+    const sequence = ++searchSequence.current;
+    if (!branchId) { setCatalog([]); return; }
+    const timer = window.setTimeout(() => {
+      fetchCatalog(query.trim())
+        .then((rows) => { if (sequence === searchSequence.current) setCatalog(uniqueItems(rows)); })
+        .catch((e: unknown) => {
+          if (sequence !== searchSequence.current) return;
+          setCatalog([]);
+          setProblem(e instanceof ApiError ? e.message : "Gagal memuat barang.");
+        });
+    }, query ? 200 : 0);
+    return () => window.clearTimeout(timer);
+  }, [query, branchId, fetchCatalog, revision]);
+
+  // Riwayat bisa dibuka langsung lewat tautan dari layar sesi kasir.
+  useEffect(() => {
+    if (draftSessionId || window.location.hash === "#history") setView("history");
+  }, [draftSessionId]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "F2") { event.preventDefault(); setView("sell"); searchInput.current?.focus(); }
+      if (event.key === "F9") { event.preventDefault(); document.getElementById("pos-pay-button")?.click(); }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const canCreate = has(user, ["pos:create", "pos:post"]);
@@ -133,23 +203,21 @@ export function PosTerminalScreen({ path }: { path: string }) {
   const canOverridePrice = has(user, ["sales:override_price", "pos:override_price", "admin_settings:create"]);
   const canVoid = has(user, ["pos:approve", "pos:cancel"]);
 
-  async function searchCatalog(event?: React.FormEvent) {
-    event?.preventDefault();
-    if (!query.trim() || !activeSession || submission.current) return;
+  /** Enter atau pemindai barcode: barang yang cocok persis langsung masuk keranjang. */
+  async function searchCatalog(event: React.FormEvent) {
+    event.preventDefault();
+    const text = query.trim();
+    if (!text || !activeSession || submission.current) return;
     setProblem("");
     try {
-      const qs = new URLSearchParams({ q: query.trim() });
-      if (activeSession?.branchId) qs.set("branchId", String(activeSession.branchId));
-      if (activeSession?.warehouseId) qs.set("warehouseId", String(activeSession.warehouseId));
-      const res = await api<{ data: Rec[] }>(`/pos/catalog?${qs}`);
-      // Satu barang dengan beberapa barcode muncul berulang.
-      const list = [...new Map((res.data ?? []).map((item) => [String(item.itemId), item])).values()]
-        .map((item) => ({ ...item, id: String(item.itemId) }));
-      setCatalog(list);
-      if (list.length === 1) {
-        addToCart(list[0]);
-        setQuery("");
-      }
+      const rows = await fetchCatalog(text);
+      const list = uniqueItems(rows);
+      const code = text.toLowerCase();
+      const exact = rows.find((row) => row.barcode === text || String(row.sku).toLowerCase() === code);
+      const match = exact ? list.find((item) => item.id === String(exact.itemId)) : list.length === 1 ? list[0] : undefined;
+      if (!match) { searchSequence.current++; setCatalog(list); return; }
+      addToCart(match);
+      setQuery("");
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Gagal mencari barang.");
     }
@@ -159,6 +227,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
     if (submission.current) return;
     const id = String(item.itemId ?? item.id);
     const key = crypto.randomUUID();
+    setLastSale(undefined);
     setCart((prev) => {
       const existing = prev.find((line) => line.itemId === id && !line.hasBatch && !line.hasSerial);
       if (existing) {
@@ -173,10 +242,25 @@ export function PosTerminalScreen({ path }: { path: string }) {
         name: String(item.itemName ?? item.name ?? ""),
         uomId: item.uomId ? String(item.uomId) : undefined,
         qty: "1",
-        unitPrice: formatDecimal(String(item.defaultSalesPrice ?? "0.00")),
+        unitPrice: money(String(item.defaultSalesPrice ?? "0.00")),
         discountAmount: "0,00",
       }];
     });
+  }
+
+  const patchLine = (key: string, value: Partial<CartLine>) => setCart((current) => current.map((line) => line.key === key ? { ...line, ...value } : line));
+
+  function stepQty(line: CartLine, direction: 1 | -1) {
+    const qty = parseIdrQty(line.qty, 6);
+    if (qty === null) return;
+    const next = direction > 0 ? addDecimal(qty, "1", 6) : subDecimal(qty, "1", 6);
+    if (compareDecimal(next, "0") > 0) patchLine(line.key, { qty: formatQty(next) });
+  }
+
+  function openPayment() {
+    setProblem("");
+    if (payments.length === 1) setPayments([{ ...payments[0], amount: money(total) }]);
+    setPaying(true);
   }
 
   async function openReturn(sale: Rec) {
@@ -190,6 +274,18 @@ export function PosTerminalScreen({ path }: { path: string }) {
     }
   }
 
+  async function discardDraft(sale: Rec) {
+    if (!await confirmDialog("Hapus transaksi draf ini? Draf belum memengaruhi stok maupun kas.", "Hapus draf")) return;
+    setProblem("");
+    try {
+      await api(`/pos/sales/${encodeURIComponent(sale.id)}/discard`, { method: "POST" });
+      setNotice("Transaksi draf dihapus.");
+      setRevision((value) => value + 1);
+    } catch (e: unknown) {
+      setProblem(e instanceof ApiError ? e.message : "Gagal menghapus draf.");
+    }
+  }
+
   async function submitAndPostSale() {
     if (submission.current || !canCreate || !canPost || !activeSession || !cart.length) return;
     submission.current = true;
@@ -197,62 +293,36 @@ export function PosTerminalScreen({ path }: { path: string }) {
     setProblem("");
     setNotice("");
     try {
-      const body = JSON.stringify({
-        sessionId: activeSession.id,
-        branchId: activeSession.branchId,
-        warehouseId: activeSession.warehouseId,
-        customerId,
-        lines: cart.map((line, index) => {
-          const qty = parseIdrQty(line.qty, 6);
-          const unitPrice = parseIdrQty(line.unitPrice, 6);
-          const discountAmount = parseIdrAmount(line.discountAmount);
-          const label = `Baris ${index + 1} (${line.sku})`;
-          if (qty === null || compareDecimal(qty, "0") <= 0) throw new Error(`${label}: isi jumlah yang lebih dari nol.`);
-          if (line.manualPrice && (unitPrice === null || compareDecimal(unitPrice, "0") <= 0)) throw new Error(`${label}: isi harga yang lebih dari nol.`);
-          if (discountErrors[index]) throw new Error(`${label}: ${discountErrors[index]}`);
-          if (discountAmount === null || (line.manualPrice && compareDecimal(subtotals[index], "0") <= 0)) throw new Error(`${label}: diskon tidak boleh melebihi nilai baris.`);
-          if (line.hasSerial && (!line.serialNo.trim() || compareDecimal(qty, "1") !== 0)) {
-            throw new Error(`${label}: masukkan satu nomor seri untuk setiap unit.`);
-          }
-          return { itemId: line.itemId, uomId: line.uomId, qty, unitPrice: canOverridePrice && line.manualPrice ? unitPrice : undefined, discountAmount, batchNo: line.batchNo.trim(), serialNo: line.serialNo.trim() };
-        }),
-        payments: payments.map((payment, index) => {
-          const amount = parseIdrAmount(payment.amount);
-          if (amount === null) throw new Error(`Isi nominal pembayaran ke-${index + 1} dengan angka yang valid.`);
-          if (payment.method !== "cash" && compareDecimal(amount, "0") > 0 &&
-              !sessionBanks.some((bank) => bank.id === payment.bankAccountId)) {
-            throw new Error(`Pilih rekening cabang ini untuk pembayaran ke-${index + 1}.`);
-          }
-          return { ...payment, bankAccountId: payment.method === "cash" ? "" : payment.bankAccountId, amount };
-        }).filter((payment) => compareDecimal(payment.amount, "0") > 0),
+      cart.forEach((line, index) => {
+        const qty = parseIdrQty(line.qty, 6);
+        const unitPrice = parseIdrQty(line.unitPrice, 6);
+        const label = `Baris ${index + 1} (${line.sku})`;
+        if (qty === null || compareDecimal(qty, "0") <= 0) throw new Error(`${label}: isi jumlah yang lebih dari nol.`);
+        if (line.manualPrice && (unitPrice === null || compareDecimal(unitPrice, "0") <= 0)) throw new Error(`${label}: isi harga yang lebih dari nol.`);
+        if (discountErrors[index]) throw new Error(`${label}: ${discountErrors[index]}`);
+        if (parseIdrAmount(line.discountAmount) === null || (line.manualPrice && compareDecimal(subtotals[index], "0") <= 0)) throw new Error(`${label}: diskon tidak boleh melebihi nilai baris.`);
+        if (line.hasSerial && (!line.serialNo.trim() || compareDecimal(qty, "1") !== 0)) throw new Error(`${label}: masukkan satu nomor seri untuk setiap unit.`);
       });
+      const paid = payments.map((payment, index) => {
+        const amount = parseIdrAmount(payment.amount);
+        if (amount === null) throw new Error(`Isi nominal pembayaran ke-${index + 1} dengan angka yang valid.`);
+        if (payment.method !== "cash" && compareDecimal(amount, "0") > 0 && !bankAccounts.some((bank) => bank.id === payment.bankAccountId)) {
+          throw new Error(`Pilih rekening cabang ini untuk pembayaran ke-${index + 1}.`);
+        }
+        return { ...payment, bankAccountId: payment.method === "cash" ? "" : payment.bankAccountId, amount };
+      }).filter((payment) => compareDecimal(payment.amount, "0") > 0);
+      if (!paid.length && compareDecimal(total, "0") > 0) throw new Error("Isi nominal pembayaran sebelum melanjutkan.");
 
-      if (compareDecimal(checkout.paid, "0") <= 0 && compareDecimal(grandTotal, "0") > 0) {
-        throw new Error("Isi nominal pembayaran sebelum melanjutkan.");
-      }
-      if (attempt.current?.body !== body) attempt.current = {
-        body, createKey: makeF5IdempotencyKey("pos-create"), postKey: makeF5IdempotencyKey("pos-post"),
-      };
-      const saleAttempt = attempt.current;
-      if (!saleAttempt.sale) {
-        const { data } = await api<{ data: Rec }>("/pos/sales", {
-          method: "POST", headers: { "Idempotency-Key": saleAttempt.createKey }, body,
-        });
-        saleAttempt.sale = data;
-      }
-      const sale = saleAttempt.sale;
-      const verifiedTotal = String(sale.grandTotal ?? "");
-      if (verifiedTotal && compareDecimal(checkout.paid, verifiedTotal) < 0) {
-        throw new Error(`Total dari server Rp${formatDecimal(verifiedTotal)} (PPN Rp${formatDecimal(String(sale.taxTotal ?? "0"))}). Pembayaran pada draf masih kurang.`);
-      }
-      await api(`/pos/sales/${encodeURIComponent(sale.id)}/post`, {
-        method: "POST", headers: { "Idempotency-Key": saleAttempt.postKey },
-        body: JSON.stringify({ version: sale.version }),
-      });
+      const body = JSON.stringify({ ...saleHeader(), lines: saleLines(), payments: paid });
+      // Kunci yang sama untuk isi yang sama, agar percobaan ulang tidak menggandakan struk.
+      if (attempt.current?.body !== body) attempt.current = { body, key: makeF5IdempotencyKey("pos-checkout") };
+      const { data: sale } = await api<{ data: Rec }>("/pos/checkout", { method: "POST", headers: { "Idempotency-Key": attempt.current.key }, body });
       attempt.current = null;
       setCart([]);
       setCustomerId("");
-      setPayments([{ method: "cash", amount: "0,00", bankAccountId: "", reference: "" }]);
+      setPayments(emptyPayments());
+      setPaying(false);
+      setLastSale({ id: sale.id, number: String(sale.number ?? ""), change: String(sale.changeAmount ?? checkout.change) });
       setNotice("Transaksi POS berhasil diposting.");
       setRevision((x) => x + 1);
     } catch (e: unknown) {
@@ -264,10 +334,15 @@ export function PosTerminalScreen({ path }: { path: string }) {
     }
   }
 
+  const itemCount = cart.length;
+
   return <>
     <PageHeader title={screen.title}>
+      <button type="button" className="button outline" aria-pressed={view === "history"} onClick={() => setView(view === "sell" ? "history" : "sell")}>
+        {view === "sell" ? <><History /> Riwayat</> : <><ShoppingCart /> Kembali ke kasir</>}
+      </button>
       <div style={{ minWidth: 220 }}>
-        <Select value={sessionId} disabled={busy || cart.length > 0} onChange={(e) => { setSessionId(e.target.value); setCatalog([]); setCustomerId(""); setPayments([{ method: "cash", amount: "0,00", bankAccountId: "", reference: "" }]); }} aria-label="Pilih sesi kasir aktif">
+        <Select value={sessionId} disabled={busy || cart.length > 0} onChange={(e) => { setSessionId(e.target.value); setCatalog(undefined); setCustomerId(""); setPayments(emptyPayments()); }} aria-label="Pilih sesi kasir aktif">
           <option value="">{sessions.length ? "Pilih sesi aktif" : "Belum ada sesi aktif"}</option>
           {sessions.map((s) => (
             <option key={s.id} value={s.id}>{String(s.number ?? s.sessionNo ?? "Sesi")} — {String(s.branchName ?? "")}</option>
@@ -276,196 +351,101 @@ export function PosTerminalScreen({ path }: { path: string }) {
       </div>
     </PageHeader>
 
-    {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
+    {problem && !paying && <div className="form-message" role="alert" style={{ margin: "8px 16px 0" }}><p>{problem}</p></div>}
     <Toast message={notice} onShown={clearNotice} />
 
-    <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: "12px 16px 0", minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(280px, 1fr)", gap: 20, marginBottom: 28 }}>
-      <section>
-        <form onSubmit={(e) => void searchCatalog(e)} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Scan barcode atau ketik SKU/nama barang (Enter)"
-            aria-label="Cari barang POS"
-            style={{ flex: 1, height: 34 }}
-          />
-          <button type="submit" className="button"><Search size={14} /> Cari</button>
+    {view === "sell" && <div className="pos" inert={busy}>
+      <section className="pos-products" aria-label="Daftar barang">
+        <form onSubmit={(e) => void searchCatalog(e)} className="pos-search">
+          <Search aria-hidden />
+          <input ref={searchInput} autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
+            placeholder="Pindai barcode atau cari nama / SKU  (F2)" aria-label="Cari barang POS" />
         </form>
-
-        {catalog.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-            {catalog.slice(0, 8).map((item) => (
-              <button key={String(item.itemId ?? item.id)} type="button" className="button" onClick={() => addToCart(item)}>
-                {String(item.sku ?? "")} {String(item.name ?? "")} — {formatDecimal(String(item.defaultSalesPrice ?? "0"))}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <table className="data-table" aria-label="Keranjang POS">
-          <thead>
-            <tr>
-              <th>Barang</th>
-              <th style={{ textAlign: "right" }}>Jumlah</th>
-              <th style={{ textAlign: "right" }}>Harga</th>
-              <th style={{ textAlign: "right" }}>Diskon</th>
-              <th style={{ textAlign: "right" }}>Subtotal</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {cart.length === 0 ? (
-              <tr><td colSpan={6} className="muted" style={{ textAlign: "center", padding: 20 }}>Keranjang kosong. Scan barcode atau cari barang di atas.</td></tr>
-            ) : cart.map((line, idx) => (
-              <tr key={line.key}>
-                <td><strong>{line.sku}</strong> {line.name}
-                  {line.hasBatch && <input value={line.batchNo} aria-label={`Nomor batch baris ${idx + 1}`} placeholder="Nomor batch"
-                    onChange={(event) => setCart((current) => current.map((entry) => entry.key === line.key ? { ...entry, batchNo: event.target.value } : entry))} />}
-                  {line.hasSerial && <input value={line.serialNo} aria-label={`Nomor seri baris ${idx + 1}`} placeholder="Pindai atau isi nomor seri"
-                    onChange={(event) => setCart((current) => current.map((entry) => entry.key === line.key ? { ...entry, serialNo: event.target.value } : entry))} />}
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  <input aria-label={`Jumlah baris ${idx + 1}`} inputMode="decimal" value={line.qty} style={{ width: 68, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, qty: value } : x)); }} />
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  <input aria-label={`Harga baris ${idx + 1}`} inputMode="decimal" value={line.unitPrice} readOnly={!canOverridePrice} style={{ width: 92, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, unitPrice: value, manualPrice: true } : x)); }} />
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  <input aria-label={`Diskon baris ${idx + 1}`} inputMode="decimal" value={line.discountAmount} aria-invalid={Boolean(discountErrors[idx]) || undefined} style={{ width: 82, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setProblem(""); setCart((p) => p.map((x, i) => i === idx ? { ...x, discountAmount: value } : x)); }} />
-                  {discountErrors[idx] && <span className="field-error" role="alert" style={{ display: "block", fontSize: 11 }}>{discountErrors[idx]}</span>}
-                </td>
-                <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                  {formatDecimal(subtotals[idx])}
-                </td>
-                <td>
-                  <button type="button" className="button icon-button" aria-label="Hapus baris" onClick={() => setCart((p) => p.filter((_, i) => i !== idx))}>
-                    <Trash2 size={14} />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {!activeSession ? <EmptyState icon={ShoppingCart} title="Belum ada sesi kasir aktif" description="Buka sesi di menu Sesi Kasir untuk mulai berjualan." />
+          : !catalog ? <p className="muted" role="status">Memuat barang…</p>
+            : catalog.length === 0 ? <p className="muted">{query ? `Tidak ada barang yang cocok dengan "${query}".` : "Belum ada barang aktif."}</p>
+              : <div className="pos-grid">
+                {catalog.map((item) => {
+                  const stocked = item.itemType !== "service";
+                  const available = String(item.availableQty ?? "0");
+                  const empty = stocked && compareDecimal(available, "0") <= 0;
+                  return <button key={item.id} type="button" className="pos-item" onClick={() => addToCart(item)}>
+                    <span className="pos-item-name">{String(item.name ?? "")}</span>
+                    <span className="pos-item-sku">{String(item.sku ?? "")}</span>
+                    <strong>{money(String(item.defaultSalesPrice ?? "0"))}</strong>
+                    <span className={empty ? "pos-stock empty" : "pos-stock"}>{!stocked ? "Jasa" : empty ? "Stok habis" : `Stok ${formatQty(available)} ${String(item.uomCode ?? "")}`}</span>
+                  </button>;
+                })}
+              </div>}
       </section>
 
-      <section style={{ borderLeft: "1px solid var(--border)", paddingLeft: 20 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
-          <span className="muted">Perkiraan sebelum pajak</span>
-          <strong style={{ fontSize: 22, fontVariantNumeric: "tabular-nums" }}>{formatDecimal(grandTotal)}</strong>
-        </div>
+      <aside className="pos-cart" aria-label="Keranjang POS">
+        {!!customers.length && <Select aria-label="Pelanggan" value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
+          <option value="">Pelanggan umum</option>
+          {customers.filter((party) => !party.branchId || party.branchId === activeSession?.branchId).map((party) =>
+            <option key={party.id} value={party.id}>{String(party.name ?? "Pelanggan")}</option>)}
+        </Select>}
 
-        {!!customers.length && <label className="form-field"><span>Pelanggan</span>
-          <Select value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
-            <option value="">Pelanggan umum</option>
-            {customers.filter((party) => !party.branchId || party.branchId === activeSession?.branchId).map((party) =>
-              <option key={party.id} value={party.id}>{String(party.name ?? "Pelanggan")}</option>)}
-          </Select>
-        </label>}
-        <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
-          {payments.map((p, idx) => (
-            <div key={idx} style={{ display: "grid", gridTemplateColumns: "110px 1fr 28px", gap: 6, alignItems: "center" }}>
-              <Select
-                value={p.method}
-                onChange={(e) => setPayments((prev) => prev.map((x, i) => i === idx ? { ...x, method: e.target.value as PaymentLine["method"], bankAccountId: "" } : x))}
-                aria-label="Metode pembayaran"
-              >
-                {Object.entries(posPaymentMethodLabels).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-              </Select>
-              <input
-                aria-label={`Nominal pembayaran ${idx + 1}`}
-                inputMode="decimal"
-                value={p.amount}
-                placeholder="Nominal"
-                style={{ textAlign: "right" }}
-                onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const amount = e.currentTarget.value; setPayments((prev) => prev.map((x, i) => i === idx ? { ...x, amount } : x)); }}
-              />
-              <button type="button" className="button icon-button" aria-label="Hapus pembayaran" onClick={() => setPayments((prev) => prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev)}>
-                <Trash2 size={13} />
-              </button>
-              {p.method !== "cash" && <label className="form-field" style={{ gridColumn: "1 / -1" }}>
-                <span>Rekening pembayaran {idx + 1}</span>
-                <Select value={p.bankAccountId} onChange={(event) => {
-                  const bankAccountId = event.target.value;
-                  setPayments((current) => current.map((line, at) => at === idx ? { ...line, bankAccountId } : line));
-                }}>
-                  <option value="">{sessionBanks.length ? "Pilih rekening" : "Rekening cabang belum tersedia"}</option>
-                  {sessionBanks.map((bank) => <option key={bank.id} value={bank.id}>{String(bank.name ?? "Rekening")}</option>)}
-                </Select>
-              </label>}
+        <div className="pos-lines">
+          {cart.length === 0 ? <div className="pos-cart-empty">
+            {lastSale ? <>
+              <strong>Transaksi {lastSale.number} berhasil</strong>
+              <span>Kembalian {money(lastSale.change)}</span>
+              <a className="button" href={receiptHref(lastSale.id, receiptWidth)} target="_blank" rel="noreferrer"><Printer /> Cetak struk</a>
+            </> : <><ShoppingCart aria-hidden /><span>Keranjang kosong</span></>}
+          </div> : cart.map((line, idx) => <div key={line.key} className="pos-line">
+            <div className="pos-line-top">
+              <span><b>{line.name}</b><small>{line.sku}</small></span>
+              <strong>{money(subtotals[idx])}</strong>
             </div>
-          ))}
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="button" onClick={() => setPayments((p) => [...p, { method: "qris", amount: formatDecimal(checkout.remaining), bankAccountId: "", reference: "" }])}>
-              + Tambah metode
-            </button>
-            <button type="button" className="button" onClick={() => setPayments([{ method: "cash", amount: formatDecimal(grandTotal), bankAccountId: "", reference: "" }])}>
-              Uang pas
-            </button>
-          </div>
-        </div>
-
-        <div style={{ fontSize: 13, borderTop: "1px solid var(--border)", paddingTop: 10, marginBottom: 14, display: "grid", gap: 4 }}>
-          <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">Dibayar</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{formatDecimal(checkout.paid)}</span></div>
-          <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">Perkiraan kekurangan</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{formatDecimal(checkout.remaining)}</span></div>
-          <div style={{ display: "flex", justifyContent: "space-between" }}><strong>Perkiraan kembalian</strong><strong style={{ fontVariantNumeric: "tabular-nums" }}>{formatDecimal(checkout.change)}</strong></div>
-        </div>
-
-        {canCreate && canPost && (
-          <button
-            type="button"
-            className="button primary"
-            style={{ width: "100%", justifyContent: "center" }}
-            disabled={busy || !activeSession || cart.length === 0}
-            onClick={() => void submitAndPostSale()}
-          >
-            <ShoppingCart size={15} /> {busy ? "Memproses…" : "Bayar & Posting Struk"}
-          </button>
-        )}
-      </section>
-    </fieldset>
-
-    <section id="history" style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
-      <div className="page-section">
-        <h2>{draftSessionId ? "Draf sesi kasir" : "Riwayat Transaksi Kasir"}</h2>
-        {draftSessionId && <Link href="/pos/terminal#history" className="button">Semua transaksi</Link>}
-        <label className="inline-actions">Lebar struk
-          <Select value={receiptWidth} onChange={(event) => setReceiptWidth(event.target.value)}>
-            <option value="80mm">80 mm</option><option value="58mm">58 mm</option>
-          </Select>
-        </label>
-      </div>
-      {!sales ? <EmptyState icon={CircleAlert} title="Memuat riwayat…" />
-        : sales.length === 0 ? <EmptyState icon={ShieldAlert} title={draftSessionId ? "Belum ada draf pada sesi ini" : "Belum ada transaksi POS"} />
-          : <DataTable rows={sales} title="Riwayat struk POS" columns={[
-            { key: "number", label: "No. struk", render: (r) => String(r.number ?? "Draf") },
-            { key: "docDate", label: "Tanggal", render: (r) => showDate(String(r.docDate ?? r.createdAt ?? "")) },
-            { key: "isReturn", label: "Jenis", render: (r) => isReturn(r) ? "Retur" : "Penjualan" },
-            { key: "grandTotal", label: "Total", numeric: true, render: (r) => formatDecimal(String(r.grandTotal ?? "0")) },
-            { key: "status", label: "Status", render: (r) => {
-              const st = posSaleStatusLabels[String(r.status ?? "draft")] ?? { label: String(r.status ?? "draft") };
-              return <Status tone={st.tone}>{st.label}</Status>;
-            } },
-            { key: "id", label: "Aksi", render: (r) => (
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {r.status !== "draft" && <a className="button" href={`/api/pos/sales/${encodeURIComponent(r.id)}/receipt?width=${receiptWidth}`} target="_blank" rel="noreferrer">
-                  <Printer size={13} /> Struk
-                </a>}
-                {canPost && r.status === "draft" && r.sessionId === activeSession?.id &&
-                  <button type="button" className="button" disabled={busy} onClick={() => setDraftTarget(r)}>Posting draf</button>}
-                {canCreate && r.status === "posted" && !isReturn(r) && (
-                  <button type="button" className="button" onClick={() => void openReturn(r)}>
-                    <RotateCcw size={13} /> Retur
-                  </button>
-                )}
-                {canVoid && r.status === "posted" && !isReturn(r) && (
-                  <button type="button" className="button" onClick={() => setVoidTarget(r)}>
-                    <XCircle size={13} /> Void
-                  </button>
-                )}
+            <div className="pos-line-controls">
+              <div className="pos-stepper">
+                <button type="button" aria-label={`Kurangi jumlah baris ${idx + 1}`} onClick={() => stepQty(line, -1)}><Minus /></button>
+                <input aria-label={`Jumlah baris ${idx + 1}`} inputMode="decimal" value={line.qty} onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); patchLine(line.key, { qty: e.currentTarget.value }); }} />
+                <button type="button" aria-label={`Tambah jumlah baris ${idx + 1}`} onClick={() => stepQty(line, 1)}><Plus /></button>
               </div>
-            ) },
-          ]} />}
-    </section>
+              <button type="button" className="pos-price" aria-expanded={editingLine === line.key} onClick={() => setEditingLine(editingLine === line.key ? "" : line.key)}>
+                × {line.unitPrice}{compareDecimal(parseIdrAmount(line.discountAmount) ?? "0", "0") > 0 && ` − ${line.discountAmount}`}
+                <span>{canOverridePrice ? "Harga & diskon" : "Diskon"}</span>
+              </button>
+              <button type="button" className="button icon-button" aria-label={`Hapus baris ${idx + 1}`} onClick={() => setCart((p) => p.filter((entry) => entry.key !== line.key))}><Trash2 /></button>
+            </div>
+            {(editingLine === line.key || discountErrors[idx]) && <div className="pos-line-edit">
+              <label>Harga<input aria-label={`Harga baris ${idx + 1}`} inputMode="decimal" value={line.unitPrice} readOnly={!canOverridePrice}
+                onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); patchLine(line.key, { unitPrice: e.currentTarget.value, manualPrice: true }); }} /></label>
+              <label>Diskon (Rp)<input aria-label={`Diskon baris ${idx + 1}`} inputMode="decimal" value={line.discountAmount} aria-invalid={Boolean(discountErrors[idx]) || undefined}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); setProblem(""); patchLine(line.key, { discountAmount: e.currentTarget.value }); }} /></label>
+              {discountErrors[idx] && <span className="field-error" role="alert">{discountErrors[idx]}</span>}
+            </div>}
+            {line.hasBatch && <input value={line.batchNo} aria-label={`Nomor batch baris ${idx + 1}`} placeholder="Nomor batch"
+              onChange={(event) => patchLine(line.key, { batchNo: event.target.value })} />}
+            {line.hasSerial && <input value={line.serialNo} aria-label={`Nomor seri baris ${idx + 1}`} placeholder="Pindai atau isi nomor seri"
+              onChange={(event) => patchLine(line.key, { serialNo: event.target.value })} />}
+          </div>)}
+        </div>
+
+        <footer className="pos-total">
+          {compareDecimal(tax, "0") > 0 && <p className="pos-tax"><span>Termasuk pajak</span><span>{money(tax)}</span></p>}
+          {quoted?.error && <p className="field-error" role="alert">{quoted.error}</p>}
+          <div><span>Total{itemCount > 0 && ` · ${itemCount} barang`}</span><strong>{money(total)}</strong></div>
+          {canCreate && canPost && <button id="pos-pay-button" type="button" className="button primary"
+            disabled={busy || !quoted?.data} onClick={openPayment}>
+            Bayar (F9)
+          </button>}
+          {!(canCreate && canPost) && <p className="muted">Akun ini tidak memiliki izin menerima pembayaran.</p>}
+        </footer>
+      </aside>
+    </div>}
+
+    {paying && <CheckoutDialog total={total} paid={checkout.paid} remaining={checkout.remaining} change={checkout.change}
+      payments={payments} banks={bankAccounts} busy={busy} problem={problem} onChange={setPayments}
+      onSubmit={() => void submitAndPostSale()} onClose={() => { setPaying(false); setProblem(""); }} />}
+
+    {view === "history" && <SaleHistory sales={sales} draftsOnly={Boolean(draftSessionId)} receiptWidth={receiptWidth} onReceiptWidth={setReceiptWidth}
+      canPost={canPost} canCreate={canCreate} canVoid={canVoid} activeSessionId={activeSession?.id} busy={busy}
+      onPost={setDraftTarget} onDiscard={(sale) => void discardDraft(sale)} onReturn={(sale) => void openReturn(sale)} onVoid={setVoidTarget} />}
 
     {returnTarget && (
       <DocumentForm
@@ -504,12 +484,6 @@ export function PosTerminalScreen({ path }: { path: string }) {
           method: "POST", body: JSON.stringify({ version: draftTarget.version }),
           headers: { "Idempotency-Key": makeF5IdempotencyKey("pos-post") },
         });
-        if (attempt.current?.sale?.id === draftTarget.id) {
-          attempt.current = null;
-          setCart([]);
-          setCustomerId("");
-          setPayments([{ method: "cash", amount: "0,00", bankAccountId: "", reference: "" }]);
-        }
         setDraftTarget(null);
         setNotice("Transaksi POS berhasil diposting.");
         setRevision((value) => value + 1);

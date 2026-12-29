@@ -19,6 +19,7 @@ export const auditActions: Record<string, string> = {
   doc_create: "Buat draf",
   doc_post: "Diposting",
   doc_sign: "Ditandatangani",
+  pos_sale_discard: "Draf kasir dihapus",
   signing_enroll: "Aktifkan tanda tangan",
   signing_reset: "Reset tanda tangan",
   signing_failed: "Percobaan tanda tangan gagal",

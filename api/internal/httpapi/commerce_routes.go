@@ -1134,6 +1134,18 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
 	})
+	prot.GET("/pos/sessions/:id/report", func(c *gin.Context) {
+		actor := currentActor(c)
+		if !requireAnyPerm(c, actor, "pos:view") {
+			return
+		}
+		report, err := posSvc.SessionReportHTML(c.Request.Context(), actor, c.Param("id"))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(report))
+	})
 	prot.POST("/pos/sessions", func(c *gin.Context) {
 		actor := currentActor(c)
 		if !requireAnyPerm(c, actor, "pos:create", "pos:post") {
@@ -1214,6 +1226,64 @@ func (s *Server) registerCommerceRoutes(prot *gin.RouterGroup) {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.GET("/pos/bank-accounts", func(c *gin.Context) {
+		actor := currentActor(c)
+		if !requireAnyPerm(c, actor, "pos:create", "pos:post") {
+			return
+		}
+		data, err := posSvc.ListBankOptions(c.Request.Context(), actor, c.Query("branchId"))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.POST("/pos/quote", func(c *gin.Context) {
+		actor := currentActor(c)
+		if !requireAnyPerm(c, actor, "pos:create", "pos:post") {
+			return
+		}
+		var in pos.CreateSaleInput
+		if err := c.ShouldBindJSON(&in); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
+			return
+		}
+		data, err := posSvc.Quote(c.Request.Context(), actor, in, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.POST("/pos/checkout", func(c *gin.Context) {
+		actor := currentActor(c)
+		if !requireAnyPerm(c, actor, "pos:post") {
+			return
+		}
+		var in pos.CreateSaleInput
+		if err := c.ShouldBindJSON(&in); err != nil {
+			writeErr(c, shared.BadRequest("Format JSON tidak valid."))
+			return
+		}
+		in.IdempotencyKey = strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+		data, err := posSvc.Checkout(c.Request.Context(), actor, in, auditMeta(c))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{"data": data})
+	})
+	prot.POST("/pos/sales/:id/discard", func(c *gin.Context) {
+		actor := currentActor(c)
+		if !requireAnyPerm(c, actor, "pos:create") {
+			return
+		}
+		if err := posSvc.DiscardDraft(c.Request.Context(), actor, c.Param("id"), auditMeta(c)); err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"status": "voided"}})
 	})
 	prot.POST("/pos/sales", func(c *gin.Context) {
 		actor := currentActor(c)

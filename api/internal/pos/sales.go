@@ -158,6 +158,7 @@ type CreateSaleInput struct {
 	IdempotencyKey string          `json:"idempotencyKey"`
 	Lines          []SaleLineInput `json:"lines"`
 	Payments       []PaymentInput  `json:"payments"`
+	dryRun         bool
 }
 
 // generalPriceSQL memilih harga dari daftar harga umum (tanpa pelanggan/grup) yang berlaku.
@@ -436,6 +437,21 @@ func (s *Service) GetSale(ctx context.Context, actor *auth.Actor, id string) (*P
 
 // CreateSale creates a draft POS sale after validating session and discount caps (POS-02, POS-03).
 func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSaleInput, meta system.AuditMeta) (*POSSale, error) {
+	return s.createSale(ctx, s.pool, actor, in, meta)
+}
+
+// beginner adalah pool atau transaksi luar (lihat Checkout).
+type beginner interface {
+	Begin(context.Context) (pgx.Tx, error)
+}
+
+func (s *Service) createSale(ctx context.Context, db beginner, actor *auth.Actor, in CreateSaleInput, meta system.AuditMeta) (*POSSale, error) {
+	load := func(id string) (*POSSale, error) {
+		if outer, ok := db.(pgx.Tx); ok {
+			return s.getSaleTx(ctx, outer, id)
+		}
+		return s.GetSale(ctx, actor, id)
+	}
 	in.SessionID = strings.TrimSpace(in.SessionID)
 	in.BranchID = strings.TrimSpace(in.BranchID)
 	in.WarehouseID = strings.TrimSpace(in.WarehouseID)
@@ -465,11 +481,11 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 		if err := s.pool.QueryRow(ctx, `
 			SELECT id FROM pos_sale WHERE session_id = $1 AND idempotency_key = $2 LIMIT 1
 		`, in.SessionID, idemKey).Scan(&existingID); err == nil {
-			return s.GetSale(ctx, actor, existingID)
+			return load(existingID)
 		}
 	}
 
-	tx, err := s.pool.Begin(ctx)
+	tx, err := db.Begin(ctx)
 	if err != nil {
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
@@ -507,6 +523,12 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 	maxDisc, err := maxPOSDiscountPercentTx(ctx, tx, docDate)
 	if err != nil {
 		return nil, err
+	}
+
+	// Bila perusahaan menetapkan kode pajak kasir, itu yang berlaku untuk semua baris.
+	var posTaxCode string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(pos_tax_code_id, '') FROM company WHERE id = 'default' AND is_pkp`).Scan(&posTaxCode); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.Internal("Gagal membaca pengaturan pajak kasir.", err)
 	}
 
 	subtotal := decimal.Zero
@@ -618,6 +640,9 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 		net := gross.Sub(discAmt)
 		var taxInfo *taxRateInfo
 		taxCodePtr := nullIfEmpty(l.TaxCodeID)
+		if posTaxCode != "" {
+			taxCodePtr = &posTaxCode
+		}
 		if taxCodePtr != nil {
 			taxInfo, err = resolveTaxRateTx(ctx, tx, *taxCodePtr, docDate)
 			if err != nil {
@@ -701,6 +726,13 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 		})
 	}
 
+	if in.dryRun {
+		return &POSSale{
+			Subtotal: shared.FormatMoney(subtotal), DiscountTotal: shared.FormatMoney(discountTotal),
+			TaxTotal: shared.FormatMoney(taxTotal), GrandTotal: shared.FormatMoney(grandTotal),
+		}, nil
+	}
+
 	saleID := shared.NewID("pos")
 	_, err = tx.Exec(ctx, `
 		INSERT INTO pos_sale (
@@ -727,7 +759,7 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 				_ = tx.Rollback(ctx)
 				var existingID string
 				if qerr := s.pool.QueryRow(ctx, `SELECT id FROM pos_sale WHERE session_id = $1 AND idempotency_key = $2 LIMIT 1`, in.SessionID, idemKey).Scan(&existingID); qerr == nil {
-					return s.GetSale(ctx, actor, existingID)
+					return load(existingID)
 				}
 			}
 		}
@@ -776,7 +808,7 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal menyimpan transaksi POS.", err)
 	}
-	return s.GetSale(ctx, actor, saleID)
+	return load(saleID)
 }
 
 // PostSale atomically and idempotently posts a draft POS sale:
@@ -784,10 +816,14 @@ func (s *Service) CreateSale(ctx context.Context, actor *auth.Actor, in CreateSa
 // - posts balanced journal entry (Cash/Bank + MDR + COGS / Revenue + Tax + Inventory)
 // - updates session expected_cash for net cash payments (POS-04).
 func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string, version int, idempotencyKey string, meta system.AuditMeta) (*POSSale, error) {
+	return s.postSale(ctx, s.pool, actor, saleID, version, idempotencyKey, meta)
+}
+
+func (s *Service) postSale(ctx context.Context, db beginner, actor *auth.Actor, saleID string, version int, idempotencyKey string, meta system.AuditMeta) (*POSSale, error) {
 	if err := auth.Authorize(actor, "pos:post", ""); err != nil {
 		return nil, err
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := db.Begin(ctx)
 	if err != nil {
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
@@ -1058,7 +1094,7 @@ func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string
 					WHERE sbb.item_id = $1 AND sbb.warehouse_id = $2
 					  AND sbb.qty > 0
 					  AND (b.expiry_date IS NULL OR b.expiry_date >= $3::date)
-					  AND COALESCE(b.quality_status, 'good') = 'good'
+					  AND b.quality_status = 'tersedia' AND b.active = true
 					ORDER BY b.expiry_date ASC NULLS LAST, b.created_at ASC, b.id ASC
 					FOR UPDATE OF sbb
 				`, l.itemID, warehouseID, postingDate)

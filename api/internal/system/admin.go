@@ -62,6 +62,7 @@ type Company struct {
 	BaseCurrency         string    `json:"baseCurrency"`
 	FiscalYearStartMonth int       `json:"fiscalYearStartMonth"`
 	UpdatedAt            time.Time `json:"updatedAt"`
+	PosTaxCodeID         *string   `json:"posTaxCodeId"`
 }
 
 type CompanyBasic struct {
@@ -82,9 +83,9 @@ func (s *Service) GetCompany(ctx context.Context, actor *auth.Actor) (any, error
 	}
 	var c Company
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, legal_name, npwp, is_pkp, tax_regime, address, phone, email, logo_url, letterhead, base_currency, fiscal_year_start_month, updated_at
+		SELECT id, name, legal_name, npwp, is_pkp, tax_regime, address, phone, email, logo_url, letterhead, base_currency, fiscal_year_start_month, updated_at, pos_tax_code_id
 		FROM company WHERE id = 'default'
-	`).Scan(&c.ID, &c.Name, &c.LegalName, &c.NPWP, &c.IsPKP, &c.TaxRegime, &c.Address, &c.Phone, &c.Email, &c.LogoURL, &c.Letterhead, &c.BaseCurrency, &c.FiscalYearStartMonth, &c.UpdatedAt)
+	`).Scan(&c.ID, &c.Name, &c.LegalName, &c.NPWP, &c.IsPKP, &c.TaxRegime, &c.Address, &c.Phone, &c.Email, &c.LogoURL, &c.Letterhead, &c.BaseCurrency, &c.FiscalYearStartMonth, &c.UpdatedAt, &c.PosTaxCodeID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, shared.NotFound("Profil perusahaan belum diatur.")
@@ -120,6 +121,7 @@ type UpdateCompanyInput struct {
 	Letterhead           *string `json:"letterhead"`
 	BaseCurrency         *string `json:"baseCurrency"`
 	FiscalYearStartMonth *int    `json:"fiscalYearStartMonth"`
+	PosTaxCodeID         *string `json:"posTaxCodeId"`
 	Reason               string  `json:"reason"`
 }
 
@@ -135,9 +137,9 @@ func (s *Service) UpdateCompany(ctx context.Context, actor *auth.Actor, in Updat
 
 	var prev Company
 	err = tx.QueryRow(ctx, `
-		SELECT id, name, legal_name, npwp, is_pkp, tax_regime, address, phone, email, logo_url, letterhead, base_currency, fiscal_year_start_month, updated_at
+		SELECT id, name, legal_name, npwp, is_pkp, tax_regime, address, phone, email, logo_url, letterhead, base_currency, fiscal_year_start_month, updated_at, pos_tax_code_id
 		FROM company WHERE id = 'default' FOR UPDATE
-	`).Scan(&prev.ID, &prev.Name, &prev.LegalName, &prev.NPWP, &prev.IsPKP, &prev.TaxRegime, &prev.Address, &prev.Phone, &prev.Email, &prev.LogoURL, &prev.Letterhead, &prev.BaseCurrency, &prev.FiscalYearStartMonth, &prev.UpdatedAt)
+	`).Scan(&prev.ID, &prev.Name, &prev.LegalName, &prev.NPWP, &prev.IsPKP, &prev.TaxRegime, &prev.Address, &prev.Phone, &prev.Email, &prev.LogoURL, &prev.Letterhead, &prev.BaseCurrency, &prev.FiscalYearStartMonth, &prev.UpdatedAt, &prev.PosTaxCodeID)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca profil perusahaan.", err)
 	}
@@ -206,18 +208,34 @@ func (s *Service) UpdateCompany(ctx context.Context, actor *auth.Actor, in Updat
 		fiscalMonth = *in.FiscalYearStartMonth
 	}
 
+	posTaxCode := prev.PosTaxCodeID
+	if in.PosTaxCodeID != nil {
+		posTaxCode = nil
+		if id := strings.TrimSpace(*in.PosTaxCodeID); id != "" {
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_code WHERE id = $1 AND active AND tax_kind = 'ppn')`, id).Scan(&ok); err != nil {
+				return nil, shared.Internal("Gagal memeriksa kode pajak.", err)
+			}
+			if !ok {
+				return nil, shared.BadRequest("Kode pajak kasir harus kode PPN yang aktif.")
+			}
+			posTaxCode = &id
+		}
+	}
+
 	var updated Company
 	err = tx.QueryRow(ctx, `
 		UPDATE company
 		SET name = $1, legal_name = $2, npwp = $3, is_pkp = $4, tax_regime = $5,
 		    address = $6, phone = $7, email = $8, logo_url = $9, letterhead = $10,
-		    base_currency = $11, fiscal_year_start_month = $12, updated_by = $13, updated_at = now()
+		    base_currency = $11, fiscal_year_start_month = $12, updated_by = $13, updated_at = now(),
+		    pos_tax_code_id = $14
 		WHERE id = 'default'
-		RETURNING id, name, legal_name, npwp, is_pkp, tax_regime, address, phone, email, logo_url, letterhead, base_currency, fiscal_year_start_month, updated_at
-	`, name, legalName, npwp, isPKP, regime, address, phone, email, logoURL, letterhead, baseCurrency, fiscalMonth, actor.ID).Scan(
+		RETURNING id, name, legal_name, npwp, is_pkp, tax_regime, address, phone, email, logo_url, letterhead, base_currency, fiscal_year_start_month, updated_at, pos_tax_code_id
+	`, name, legalName, npwp, isPKP, regime, address, phone, email, logoURL, letterhead, baseCurrency, fiscalMonth, actor.ID, posTaxCode).Scan(
 		&updated.ID, &updated.Name, &updated.LegalName, &updated.NPWP, &updated.IsPKP, &updated.TaxRegime,
 		&updated.Address, &updated.Phone, &updated.Email, &updated.LogoURL, &updated.Letterhead,
-		&updated.BaseCurrency, &updated.FiscalYearStartMonth, &updated.UpdatedAt,
+		&updated.BaseCurrency, &updated.FiscalYearStartMonth, &updated.UpdatedAt, &updated.PosTaxCodeID,
 	)
 	if err != nil {
 		return nil, shared.Internal("Gagal memperbarui profil perusahaan.", err)

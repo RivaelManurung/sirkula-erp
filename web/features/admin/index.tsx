@@ -29,6 +29,9 @@ const audit = bySetting("/settings/audit");
 export function CompanyScreen() {
   const user = useSession();
   const canEdit = has(user, "admin_settings:create");
+  const taxCodes = (useAll(canEdit ? "/tax-codes" : null) ?? [])
+    .filter((row) => row.taxKind === "ppn" && row.active !== false)
+    .map((row) => ({ value: row.id, label: `${String(row.name ?? row.code)} (${row.priceInclusive ? "harga sudah termasuk pajak" : "pajak ditambahkan di atas harga"})` }));
   const fullProfile = canEdit || has(user, "admin_settings:view");
   const columns = pairs({ name: "Nama", legalName: "Nama badan usaha", baseCurrency: "Mata uang dasar" });
   const taxRegimes: Record<string, string> = {
@@ -43,7 +46,10 @@ export function CompanyScreen() {
     field("taxRegime", "Rezim PPh", { kind: "select", options: Object.entries(taxRegimes).map(([value, label]) => ({ value, label })) }),
     field("address", "Alamat", { kind: "textarea" }), field("phone", "Telepon"), field("email", "Email", { kind: "email" }),
     field("logoUrl", "URL logo"), field("letterhead", "Kop surat", { kind: "textarea" }),
-    field("fiscalYearStartMonth", "Bulan awal tahun buku", { kind: "integer", min: 1, max: 12 }), reason(),
+    field("fiscalYearStartMonth", "Bulan awal tahun buku", { kind: "integer", min: 1, max: 12 }),
+    // Selagi daftar kode pajak belum ada, isian ini disembunyikan agar pilihan tersimpan tidak ikut terhapus.
+    ...(taxCodes.length ? [field("posTaxCodeId", "Kode pajak kasir (kosong = tanpa pajak)", { kind: "select", options: taxCodes })] : []),
+    reason(),
   ];
   return <ResourceList screen={company} config={{
     endpoint: "/company", item: "Profil perusahaan", single: true, columns,

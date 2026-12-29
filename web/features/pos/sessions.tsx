@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, useCallback } from "react";
 import { ArrowDownUp, CircleAlert, Lock, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -15,6 +14,8 @@ import {
   posSessionStatusLabels,
 } from "@/lib/distribution-labels";
 import { Toast } from "@/components/toast";
+import { showDate } from "@/lib/business-date";
+import { SessionDialog } from "./session-report";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; name: string };
@@ -30,8 +31,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
   const cashAccounts = accounts.filter((account) => account.accountType === "cash");
   const [showOpen, setShowOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<Rec | null>(null);
-  const [closeTarget, setCloseTarget] = useState<Rec | null>(null);
-  const [hasDraftConflict, setHasDraftConflict] = useState(false);
+  const [viewing, setViewing] = useState<{ id: string; closing: boolean }>();
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const clearNotice = useCallback(() => setNotice(""), []);
@@ -70,9 +70,12 @@ export function PosSessionsScreen({ path }: { path: string }) {
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat sesi kasir…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada sesi kasir" description="Buka sesi kasir dengan modal awal sebelum melakukan transaksi POS." />
         : <DataTable rows={rows} title="Daftar sesi kasir" columns={[
-          { key: "number", label: "Sesi", render: (r) => String(r.number ?? r.sessionNo ?? "Sesi") },
-          { key: "branchName", label: "Cabang", render: (r) => String(r.branchName ?? "—") },
-          { key: "cashierName", label: "Kasir", render: (r) => String(r.cashierName ?? "—") },
+          { key: "number", label: "Sesi", render: (r) => <><button type="button" className="row-link" onClick={() => setViewing({ id: r.id, closing: false })}>{String(r.number ?? r.sessionNo ?? "Sesi")}</button>
+            <small className="cell-note">{String(r.branchName ?? "")} · {String(r.cashierName ?? "")}</small></>,
+            exportText: (r) => `${String(r.number ?? "Sesi")} - ${String(r.branchName ?? "")} - ${String(r.cashierName ?? "")}` },
+          { key: "openedAt", label: "Dibuka / ditutup", render: (r) => <span className="nowrap">{showDate(String(r.openedAt ?? ""), true)}
+            <small className="cell-note">{r.closedAt ? `Ditutup ${showDate(String(r.closedAt), true)}` : "Belum ditutup"}</small></span>,
+            exportText: (r) => `${showDate(String(r.openedAt ?? ""), true)} - ${showDate(String(r.closedAt ?? ""), true)}` },
           { key: "openingFloat", label: "Modal awal", numeric: true, render: (r) => formatDecimal(String(r.openingFloat ?? "0")) },
           { key: "expectedCash", label: "Kas seharusnya", numeric: true, render: (r) => formatDecimal(String(r.expectedCash ?? "0")) },
           { key: "countedCash", label: "Hitung fisik", numeric: true, render: (r) => r.countedCash !== undefined && r.countedCash !== null ? formatDecimal(String(r.countedCash)) : "—" },
@@ -87,13 +90,8 @@ export function PosSessionsScreen({ path }: { path: string }) {
           } },
           { key: "id", label: "Aksi", render: (r) => r.status === "open" ? (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {canCreate && (
-                <button type="button" className="button" onClick={() => setMoveTarget(r)}>
-                  <ArrowDownUp size={13} /> Kas masuk/keluar
-                </button>
-              )}
               {canPost && (
-                <button type="button" className="button primary" onClick={() => { setHasDraftConflict(false); setCloseTarget(r); }}>
+                <button type="button" className="button primary" onClick={() => setViewing({ id: r.id, closing: true })}>
                   <Lock size={13} /> Tutup sesi
                 </button>
               )}
@@ -155,39 +153,14 @@ export function PosSessionsScreen({ path }: { path: string }) {
       />
     )}
 
-    {closeTarget && (
-      <DocumentForm
-        title={`Tutup Sesi Kasir: ${String(closeTarget.number ?? "Sesi")}`}
-        submitLabel="Tutup & Posting Selisih"
-        fields={[
-          { name: "countedCash", label: "Total uang tunai fisik", kind: "decimal", required: true, value: "" },
-          { name: "notes", label: "Catatan penutupan", kind: "textarea", value: "" },
-        ]}
-        onClose={() => setCloseTarget(null)}
-        renderErrorDetails={() => hasDraftConflict && <p>
-          <Link className="button" href={`/pos/terminal?draftSessionId=${encodeURIComponent(closeTarget.id)}#history`}>Lihat draf sesi ini</Link>
-        </p>}
-        onSave={async (v) => {
-          setHasDraftConflict(false);
-          try {
-            await api(`/pos/sessions/${encodeURIComponent(closeTarget.id)}/close`, {
-              method: "POST",
-              headers: { "Idempotency-Key": makeF5IdempotencyKey("pos-close") },
-              body: JSON.stringify({
-                version: Number(closeTarget.version ?? 1),
-                countedCash: v.countedCash,
-                notes: v.notes,
-              }),
-            });
-          } catch (failure) {
-            setHasDraftConflict(failure instanceof ApiError && failure.status === 409 && /\b(?:draft|draf)\b/i.test(failure.message));
-            throw failure;
-          }
-          setCloseTarget(null);
-          setNotice("Sesi kasir ditutup. Selisih (bila ada) telah diposting ke jurnal.");
-          setRevision((x) => x + 1);
-        }}
-      />
-    )}
+    {viewing && <SessionDialog key={`${viewing.id}-${viewing.closing}`} sessionId={viewing.id} closing={viewing.closing}
+      canMove={canCreate} canClose={canPost} onClose={() => setViewing(undefined)}
+      onMove={(session) => { setViewing(undefined); setMoveTarget(session); }}
+      onStartClose={() => setViewing({ id: viewing.id, closing: true })}
+      onClosed={() => {
+        setViewing({ id: viewing.id, closing: false });
+        setNotice("Sesi kasir ditutup. Selisih (bila ada) telah diposting ke jurnal.");
+        setRevision((x) => x + 1);
+      }} />}
   </>;
 }

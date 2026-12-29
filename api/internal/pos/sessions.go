@@ -40,6 +40,7 @@ type POSSession struct {
 	VarianceJournalID *string           `json:"varianceJournalId"`
 	Notes             *string           `json:"notes"`
 	CashMovements     []POSCashMovement `json:"cashMovements,omitempty"`
+	Summary           *SessionSummary   `json:"summary,omitempty"`
 }
 
 // POSCashMovement records cash in/out during an open POS session (POS-07).
@@ -88,6 +89,8 @@ type CloseSessionInput struct {
 	CountedCash string `json:"countedCash"`
 	PostingDate string `json:"postingDate,omitempty"`
 	Notes       string `json:"notes"`
+	// Lembar per pecahan, misalnya {"100000": 5}. Boleh kosong bila hanya total yang diisi.
+	Denominations map[string]int `json:"denominations,omitempty"`
 }
 
 // ListSessions lists POS sessions accessible to the actor.
@@ -216,6 +219,9 @@ func (s *Service) GetSession(ctx context.Context, actor *auth.Actor, id string) 
 			return nil, shared.Internal("Gagal membaca baris pergerakan kas.", err)
 		}
 		sess.CashMovements = append(sess.CashMovements, mv)
+	}
+	if sess.Summary, err = s.sessionSummary(ctx, id); err != nil {
+		return nil, err
 	}
 	return &sess, nil
 }
@@ -547,7 +553,14 @@ func (s *Service) CloseSession(ctx context.Context, actor *auth.Actor, sessionID
 	expectedCash := shared.RoundMoney(
 		openingFloat.Add(cashSales).Sub(netReturns).Sub(cashVoidedSales).Add(cashIn).Sub(cashOut),
 	)
+	cashCount, err := cashCountJSON(in.Denominations, countedCash)
+	if err != nil {
+		return nil, err
+	}
 	variance := shared.RoundMoney(countedCash.Sub(expectedCash))
+	if !variance.IsZero() && strings.TrimSpace(in.Notes) == "" {
+		return nil, shared.BadRequest("Ada selisih kas. Isi catatan penjelasan sebelum menutup sesi.")
+	}
 
 	var varianceJournalIDPtr *string
 	if !variance.IsZero() {
@@ -599,9 +612,10 @@ func (s *Service) CloseSession(ctx context.Context, actor *auth.Actor, sessionID
 		    variance_amount = $5::numeric,
 		    variance_journal_id = $6,
 		    notes = COALESCE($7, notes),
+		    cash_count = $8::jsonb,
 		    version = version + 1
 		WHERE id = $1
-	`, sessionID, actor.ID, shared.FormatMoney(expectedCash), shared.FormatMoney(countedCash), shared.FormatMoney(variance), varianceJournalIDPtr, nullIfEmpty(in.Notes)); err != nil {
+	`, sessionID, actor.ID, shared.FormatMoney(expectedCash), shared.FormatMoney(countedCash), shared.FormatMoney(variance), varianceJournalIDPtr, nullIfEmpty(in.Notes), cashCount); err != nil {
 		return nil, shared.Internal("Gagal menutup sesi kasir.", err)
 	}
 

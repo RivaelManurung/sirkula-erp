@@ -310,9 +310,10 @@ input.control-native, select.control-native { position: absolute; left: 0; botto
 .stat { display: grid; gap: 6px; padding: 14px 16px; }
 .stat:hover { background: var(--surface); }
 .stat strong { font-size: 22px; font-weight: 600; }
-.report-links { display: grid; justify-items: start; gap: 6px; padding: 4px; }
-.report-links a { color: var(--muted); }
-.report-links a:hover { color: var(--text); text-decoration: underline; }
+.report-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px; }
+.report-links h2 { width: 100%; }
+.report-links a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); }
+.report-links a:hover { color: var(--text); background: var(--surface); }
 
 .sidebar-group > div { gap: 2px; margin-left: 15px; padding: 2px 0 0 9px; border-left: 1px solid var(--border); }
 .filters > details.menu { margin-left: auto; }
@@ -772,3 +773,139 @@ fieldset.form-fields.row-card,
 .toast-close { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 16px; line-height: 1.2; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+/* Layar kasir: barang di kiri, keranjang menetap di kanan. */
+.pos { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: minmax(0, 1fr); height: calc(100dvh - 49px); }
+.pos > * { min-height: 0; }
+.pos-products { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; overflow-y: auto; }
+.pos-search { position: relative; flex: none; }
+.pos-search svg { position: absolute; left: 12px; top: 12px; width: 16px; height: 16px; color: var(--muted); }
+.pos-search input { width: 100%; height: 40px; padding-left: 36px; font-size: 14px; }
+.pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; align-content: start; }
+.pos-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--canvas); color: var(--text); text-align: left; cursor: pointer; }
+.pos-item:hover:not(:disabled) { border-color: var(--accent-button); }
+.pos-item-name { font-weight: 500; line-height: 1.3; min-height: 2.6em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pos-item-sku, .pos-stock { font-size: 11px; color: var(--muted); }
+.pos-item strong { font-size: 14px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.pos-stock.empty { color: var(--red); }
+.pos-cart { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-left: 1px solid var(--border); overflow: hidden; }
+.pos-lines { flex: 1; min-height: 0; overflow-y: auto; }
+.pos-line { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.pos-line-top { display: flex; justify-content: space-between; gap: 12px; }
+.pos-line-top b { font-weight: 500; display: block; }
+.pos-line-top small { color: var(--muted); }
+.pos-line-top strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pos-line-controls { display: flex; align-items: center; gap: 8px; }
+.pos-stepper { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
+.pos-stepper button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; background: transparent; color: var(--text); cursor: pointer; }
+.pos-stepper button:hover { background: var(--control); }
+.pos-stepper svg { width: 14px; height: 14px; }
+.pos-stepper input { width: 48px; height: 30px; border-radius: 0; text-align: center; }
+.pos-price { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+.pos-price span { display: block; font-size: 11px; color: var(--accent-ink); }
+.pos-line-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pos-line-edit label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); }
+.pos-line-edit input { width: 100%; text-align: right; color: var(--text); font-size: 13px; }
+.pos-line-edit .field-error { grid-column: 1 / -1; font-size: 11px; }
+.pos-cart-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; color: var(--muted); }
+.pos-cart-empty strong { color: var(--text); }
+.pos-total { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; }
+.pos-total > div, .pos-tax { display: flex; justify-content: space-between; align-items: baseline; margin: 0; }
+.pos-total strong { font-size: 26px; font-variant-numeric: tabular-nums; }
+.pos-total .button.primary { justify-content: center; min-height: 44px; font-size: 14px; }
+.pos-pay { display: grid; gap: 10px; border: 0; margin: 0; padding: 14px 16px; min-width: 0; }
+.pos-pay-total { display: flex; justify-content: space-between; align-items: baseline; }
+.pos-pay-total strong { font-size: 28px; font-variant-numeric: tabular-nums; }
+.pos-pay-line { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.pos-pay-line input { height: 38px; text-align: right; font-size: 18px; font-variant-numeric: tabular-nums; }
+.pos-pay-bank { grid-column: 1 / -1; display: grid; }
+.pos-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.pos-pay-summary { display: grid; gap: 4px; margin: 0; border-top: 1px solid var(--border); padding-top: 10px; }
+.pos-pay-summary div { display: flex; justify-content: space-between; }
+.pos-pay-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+.pos-pay-summary .change, .pos-pay-summary .short { font-size: 18px; font-weight: 600; }
+.pos-pay-summary .short { color: var(--red); }
+@media (max-width: 900px) {
+  .pos { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .pos-cart { border-left: 0; border-top: 1px solid var(--border); }
+}
+/* Di kasir, toast tidak boleh menutupi tombol Bayar. */
+@media (min-width: 901px) { body:has(.pos) .toasts { right: 396px; } }
+dialog.pos-report[open] { width: min(880px, calc(100vw - 32px)); }
+.pos-report-body { display: grid; gap: 12px; padding: 14px 16px; }
+.pos-facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.pos-facts dt { font-size: 11px; color: var(--muted); }
+.pos-facts dd { margin: 0; }
+.pos-report-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.pos-report-columns section { display: grid; gap: 8px; }
+.pos-report-columns h3 { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
+.pos-recon { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pos-recon td { padding: 5px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.pos-recon td:last-child { text-align: right; white-space: nowrap; }
+.pos-recon small { display: block; color: var(--muted); font-size: 11px; }
+.pos-recon tr.strong td { font-weight: 600; font-size: 14px; }
+.pos-recon tr.good td { color: var(--green); }
+.pos-recon tr.bad td { color: var(--red); }
+.pos-denoms td { padding: 2px 0; }
+.pos-denoms input { width: 72px; min-height: 26px; text-align: right; }
+.pos-denoms td:nth-child(2) { text-align: center; }
+.row-link { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
+@media (max-width: 720px) { .pos-report-columns { grid-template-columns: minmax(0, 1fr); } }
+.cell-note { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.pos-report .form-message .button { margin-left: 8px; }
+
+/* Rincian reservasi dan foto di halaman barang */
+.text-link { color: var(--accent-ink); }
+.text-link:hover { text-decoration: underline; }
+.product-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.item-photo { display: grid; gap: 8px; width: 160px; margin: 0; }
+.item-photo img, .item-photo-empty { width: 160px; height: 160px; object-fit: contain; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.item-photo-empty { display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.item-photo label.button { justify-content: center; cursor: pointer; }
+.item-photo label.button:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.page-section > .detail-rows { width: 100%; max-width: 980px; }
+.page-section > .table-wrap { width: 100%; max-width: 980px; }
+.mini-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.mini-table .current-row td { background: var(--surface); font-weight: 500; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Beranda penjualan */
+.overview { display: grid; gap: 12px; }
+.ov-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 0; }
+.ov-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.ov-tile, .ov-card { border: 1px solid var(--border); border-radius: 10px; }
+.ov-tile { display: grid; gap: 4px; padding: 14px 16px; }
+.ov-tile:hover { background: var(--surface); }
+.ov-tile strong { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ov-tile strong.warn { color: var(--red); }
+.ov-tile small { min-height: 1lh; font-size: 12px; }
+.ov-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 16px; }
+.ov-card header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ov-card header a { color: var(--muted); font-size: 12px; }
+.ov-card header a:hover { color: var(--text); text-decoration: underline; }
+.ov-main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.ov-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.ov-bars, .ov-tasks { list-style: none; margin: 0; padding: 0; }
+.ov-bars { display: grid; gap: 10px; }
+.ov-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+.ov-bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-bars b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.ov-bars li::after { content: ""; grid-area: 2 / 1 / 3 / -1; height: 4px; border-radius: 2px; background: var(--control); }
+.ov-bars i { grid-area: 2 / 1 / 3 / -1; z-index: 1; height: 4px; border-radius: 2px; background: var(--accent-ink); }
+.ov-tasks a { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.ov-tasks li:last-child a { border-bottom: 0; }
+.ov-tasks span { flex: 1; }
+.ov-tasks svg { width: 14px; height: 14px; color: var(--muted); }
+.trend { display: grid; gap: 8px; }
+.trend-readout { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+.trend-readout strong { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.trend-plot { position: relative; display: flex; height: 180px; margin-bottom: 22px; border-bottom: 1px solid var(--border); }
+.trend-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.trend-line { fill: none; stroke: var(--accent-ink); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.trend-area { fill: color-mix(in srgb, var(--accent-ink) 9%, transparent); }
+.trend-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: var(--accent-ink); box-shadow: 0 0 0 2px var(--canvas); pointer-events: none; }
+.trend-plot button { position: relative; flex: 1; padding: 0; border: 0; background: transparent; }
+.trend-plot button.active { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.trend-plot button span { position: absolute; top: calc(100% + 4px); left: 0; right: 0; color: var(--muted); font-size: 11px; }
+@media (max-width: 900px) { .ov-main { grid-template-columns: minmax(0, 1fr); } }

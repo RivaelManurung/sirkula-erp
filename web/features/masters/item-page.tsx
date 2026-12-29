@@ -14,6 +14,7 @@ import { useSession } from "@/components/session";
 import { CustomFieldsInput, useHasCustomFields, withCustomValues } from "@/components/custom-fields";
 import { confirmDialog } from "@/lib/confirm";
 import { Toast } from "@/components/toast";
+import { ItemPhoto } from "@/components/item-photo";
 
 type Item = {
   id: string; sku: string; name: string; active: boolean; baseUomId: string;
@@ -178,6 +179,11 @@ export function ItemPage({ id }: { id: string }) {
         </div>)}
       </fieldset>
     </form>
+
+    {!isNew && item && tab === "rincian" && <section className="page-section">
+      <h2>Foto barang</h2>
+      <ItemPhoto itemId={id} name={String(item.name)} />
+    </section>}
 
     {!isNew && item && tab === "persediaan" && <>
       <section className="page-section">

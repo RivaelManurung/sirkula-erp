@@ -94,7 +94,7 @@ function Summary({ workspace, data }: { workspace: Workspace; data: Record<strin
   </section>;
 }
 
-export function WorkspaceHome({ workspace, children }: { workspace: Workspace; children?: React.ReactNode }) {
+export function WorkspaceHome({ workspace, children, overview }: { workspace: Workspace; children?: React.ReactNode; overview?: React.ReactNode }) {
   const user = useSession();
   const data = useRows([
     ...workspace.steps.map((step) => step.endpoint),
@@ -109,7 +109,7 @@ export function WorkspaceHome({ workspace, children }: { workspace: Workspace; c
     <div className="workspace-home">
       <Guide workspace={workspace} data={data} />
       {children}
-      <Summary workspace={workspace} data={data} />
+      {overview ?? <><Summary workspace={workspace} data={data} />
       <div className="stats">
         {workspace.stats.map((stat) => {
           const rows = data[stat.endpoint];
@@ -118,7 +118,7 @@ export function WorkspaceHome({ workspace, children }: { workspace: Workspace; c
             <strong>{rows ? `${stat.count ? stat.count(rows) : rows.length}${rows.length >= 200 ? "+" : ""}` : "—"}</strong>
           </Link>;
         })}
-      </div>
+      </div></>}
       {!!reports.length && <section className="report-links">
         <h2>Laporan {workspace.module}</h2>
         {reports.map((screen) => <Link key={screen.path} href={screen.path}>{screen.title}</Link>)}

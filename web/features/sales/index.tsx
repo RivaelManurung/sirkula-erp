@@ -24,6 +24,8 @@ import { priceItemsBody, statementDocumentNumber, statementRows, trimDecimal } f
 import { PriceItemsEditor, type PriceItemRow } from "./price-items";
 import { BatchTraceResult } from "./trace";
 import { Toast } from "@/components/toast";
+import { ReservationDetail } from "./reservation-detail";
+import { showDate } from "@/lib/business-date";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -375,6 +377,20 @@ export function StockReservationsScreen({ path }: { path: string }) {
   const config: ListConfig = {
     endpoint: "/stock-reservations",
     item: "reservasi stok",
+    linkableDetail: true,
+    details: [
+      { key: "orderDocNumber", label: "Pesanan", render: (row) => row.salesOrderId
+        ? <Link className="text-link" href={`/sales/orders/${encodeURIComponent(String(row.salesOrderId))}`}>{String(row.orderDocNumber ?? "Draf pesanan")}</Link> : "—" },
+      { key: "itemName", label: "Barang", render: (row) => <Link className="text-link" href={`/inventory/items/${encodeURIComponent(String(row.itemId))}`}>{String(row.itemName)}</Link> },
+      { key: "warehouseName", label: "Gudang" },
+      quantity("qty", "Jumlah reservasi"),
+      quantity("qtyDelivered", "Sudah dikirim"),
+      quantity("remainingQty", "Sisa aktif"),
+      { key: "createdAt", label: "Dibuat", render: (row) => showDate(String(row.createdAt), true) },
+      { key: "updatedAt", label: "Diubah", render: (row) => showDate(String(row.updatedAt), true) },
+    ],
+    detailAlert: (row) => row.releaseReason ? <p className="notice">Alasan dilepas: {String(row.releaseReason)}</p> : null,
+    detailContent: (row) => <ReservationDetail row={row} />,
     columns: [
       { key: "orderDocNumber", label: "Pesanan" },
       { key: "itemName", label: "Barang" },

@@ -43,7 +43,6 @@ export const workspaces: Workspace[] = [
       { label: "Surat jalan", endpoint: "/delivery-notes", href: "/sales/deliveries" },
       { label: "Faktur penjualan", endpoint: "/sales-invoices", href: "/sales/invoices" },
     ],
-    chart: { title: "Faktur per bulan", empty: "Nilai faktur penjualan per bulan.", endpoint: "/sales-invoices", money: true, bars: perMonth },
   },
   {
     slug: "crm", module: "CRM", guide: "Kejar peluang jadi penjualan",
