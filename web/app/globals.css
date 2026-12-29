@@ -715,3 +715,5 @@ fieldset.form-fields.row-card,
 .role-risk ul { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; }
 .dialog .form-group > legend.sr-only + .form-fields { margin-top: 0; }
 .dialog .form-group:has(> legend.sr-only) { border: 0; padding-top: 0; margin-top: 0; }
+
+.action-menu .popover .menu-group :is(button, a) { padding-inline: 0; }

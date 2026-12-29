@@ -20,7 +20,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
-import { addDecimal, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts, validateDiscountPercent } from "@/lib/decimal";
+import { addDecimal, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts, validateDiscountPercent, validateDiscountAmount } from "@/lib/decimal";
 import { billRow, billRows, chainTypeToHref, docSlugToChainType, effectiveTaxRule, formatTerbilangIdr, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString, paymentSchedulePayload, type ScheduleLine } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
@@ -807,7 +807,11 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                   const raw = header[name] || "";
                   const discErr = name === "poDiscountPercent" && raw.trim() !== ""
                     ? validateDiscountPercent(parseIdrQty(raw, 4) ?? raw)
-                    : null;
+                    : name === "poDiscountAmount" && raw.trim() !== ""
+                      ? validateDiscountAmount(parseIdrAmount(raw) ?? raw, rows.reduce((sum, row) => addDecimal(sum, calculateLineAmounts({
+                        qty: row.qty ?? "0", price: row.unitPrice ?? "0", discountPercent: row.discountPercent,
+                      }).net, 2), "0"))?.replace("nilai baris", "total baris") ?? null
+                      : null;
                   return <label key={name} className="form-field">{label}
                     <input inputMode="decimal" aria-invalid={Boolean(discErr) || undefined} value={raw} onChange={(event) => setHeader({ ...header, [name]: event.target.value })} />
                     {discErr && <span className="field-error" role="alert">{discErr}</span>}

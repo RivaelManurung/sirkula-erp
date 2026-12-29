@@ -63,6 +63,21 @@ const configLabels: Record<string, string> = {
   currency: "Mata uang",
   version: "Versi",
   note: "Catatan",
+  pphdepositday: "Batas setor PPh (tanggal)",
+  pphreportday: "Batas lapor SPT Masa PPh (tanggal)",
+  efakturuploadday: "Batas unggah e-Faktur (tanggal)",
+  ppnreportendofnextmonth: "Lapor PPN di akhir bulan berikutnya",
+  eligiblesubjects: "Subjek yang berhak",
+  kelompok1: "Kelompok 1",
+  kelompok2: "Kelompok 2",
+  kelompok3: "Kelompok 3",
+  kelompok4: "Kelompok 4",
+  bangunanpermanen: "Bangunan permanen",
+  bangunannonpermanen: "Bangunan tidak permanen",
+};
+
+const configCodes: Record<string, string> = {
+  orang_pribadi: "Orang pribadi", perseroan_perorangan: "Perseroan perorangan", koperasi: "Koperasi",
 };
 
 function configKeyLabel(key: string) {
@@ -74,6 +89,7 @@ function configKeyLabel(key: string) {
 function configEntryValue(key: string, data: unknown): unknown {
   if (typeof data === "boolean") return data ? "Ya" : "Tidak";
   if (typeof data === "number") return formatDecimal(String(data));
+  if (Array.isArray(data)) return data.map((item) => typeof item === "string" ? configCodes[item] ?? item : item);
   if (data === "belum_diverifikasi") return "Belum diverifikasi";
   if (key === "version" && data === "draft-unverified") return "Draf belum diverifikasi";
   if (typeof data === "string") {
@@ -84,11 +100,13 @@ function configEntryValue(key: string, data: unknown): unknown {
   return data;
 }
 
-function configValue(value: unknown) {
+function configValue(value: unknown): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  // "years" dipakai dua arti: masa manfaat aset (ada tarifnya) dan masa retensi data.
+  const asset = "slRate" in value;
   return Object.fromEntries(Object.entries(value).map(([key, data]) => [
-    configKeyLabel(key),
-    configEntryValue(key, data),
+    asset && key === "years" ? "Masa manfaat (tahun)" : configKeyLabel(key),
+    data && typeof data === "object" && !Array.isArray(data) ? configValue(data) : configEntryValue(key, data),
   ]));
 }
 

@@ -73,7 +73,7 @@ export function TaxCalendarScreen({ path }: { path: string }) {
       <h2>Jatuh tempo setor &amp; lapor</h2>
       {!events ? <EmptyState icon={CircleAlert} title="Memuat jadwal…" />
         : events.length === 0 ? <p className="muted">Tidak ada jadwal pajak untuk tahun ini.</p>
-          : <DataTable rows={events} title="Kalender pajak" columns={[
+          : <DataTable rows={events} title="Kalender pajak" detailTitle={(r) => calendarLabels[strCode(r)] ?? txt(r, "label")} columns={[
             { key: "label", label: "Kewajiban", render: (r) => (calendarLabels[strCode(r)] ?? txt(r, "label")) },
             { key: "originalDueDate", label: "Jadwal asli", render: (r) => txt(r, "originalDueDate") },
             { key: "dueDate", label: "Jatuh tempo", render: (r) => txt(r, "dueDate") },

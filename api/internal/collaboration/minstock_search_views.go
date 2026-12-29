@@ -610,7 +610,7 @@ func (s *Service) GetStagingStatus(ctx context.Context, env string) (*StagingSta
 			{ID: "staging_smoke_test", Label: "Uji alur transaksi utama di lingkungan staging selesai.", Done: false},
 		},
 		RebuildGuidance: []string{
-			"Data transaksi di ledger bersifat append-only dan tidak menyediakan tombol hapus massal di UI.",
+			"Transaksi yang sudah tercatat di buku besar tidak bisa diubah, dan aplikasi tidak menyediakan hapus massal.",
 			"Untuk membersihkan data uji sebelum go-live: buat backup akhir jika diperlukan, lalu bangun ulang database kosong.",
 			"Jalankan seluruh migrasi database (goose up) dan muat kembali master data bersih (COA, cabang, gudang, pengguna, barang, kontak).",
 			"Masukkan saldo awal stok dan saldo awal keuangan sebagai dokumen draft lalu posting setelah diverifikasi.",

@@ -12,7 +12,7 @@ import { api, apiAll, ApiError, has } from "@/lib/api";
 import { showDate } from "@/lib/business-date";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { addDecimal, compareDecimal, formatDecimal, groupTyping, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
+import { addDecimal, compareDecimal, formatDecimal, groupTyping, parseIdrAmount, parseIdrQty, validateDiscountAmount } from "@/lib/decimal";
 import {
   computePosCheckoutBalance,
   computePosLineSubtotal,
@@ -116,6 +116,12 @@ export function PosTerminalScreen({ path }: { path: string }) {
     discountAmount: parseIdrAmount(line.discountAmount) ?? "",
   })), [cart]);
   const grandTotal = sumMoneyStrings(subtotals, 2);
+  const discountErrors = cart.map((line) => {
+    const raw = line.discountAmount.trim();
+    // Subtotal dipotong ke nol, jadi diskon dibandingkan dengan nilai sebelum diskon.
+    const gross = computePosLineSubtotal({ qty: parseIdrQty(line.qty, 6) ?? "", unitPrice: parseIdrQty(line.unitPrice, 6) ?? "" });
+    return validateDiscountAmount(parseIdrAmount(raw) ?? raw, gross);
+  });
   const sessionBanks = bankAccounts.filter((bank) => bank.branchId === activeSession?.branchId);
   const checkout = computePosCheckoutBalance(grandTotal, payments.map((p) => parseIdrAmount(p.amount) ?? "0"));
 
@@ -201,7 +207,8 @@ export function PosTerminalScreen({ path }: { path: string }) {
           const label = `Baris ${index + 1} (${line.sku})`;
           if (qty === null || compareDecimal(qty, "0") <= 0) throw new Error(`${label}: isi jumlah yang lebih dari nol.`);
           if (line.manualPrice && (unitPrice === null || compareDecimal(unitPrice, "0") <= 0)) throw new Error(`${label}: isi harga yang lebih dari nol.`);
-          if (discountAmount === null || compareDecimal(subtotals[index], "0") < 0 || (line.manualPrice && compareDecimal(subtotals[index], "0") <= 0)) throw new Error(`${label}: diskon tidak boleh melebihi nilai baris.`);
+          if (discountErrors[index]) throw new Error(`${label}: ${discountErrors[index]}`);
+          if (discountAmount === null || (line.manualPrice && compareDecimal(subtotals[index], "0") <= 0)) throw new Error(`${label}: diskon tidak boleh melebihi nilai baris.`);
           if (line.hasSerial && (!line.serialNo.trim() || compareDecimal(qty, "1") !== 0)) {
             throw new Error(`${label}: masukkan satu nomor seri untuk setiap unit.`);
           }
@@ -270,7 +277,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
 
-    <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(280px, 1fr)", gap: 20, marginBottom: 28 }}>
+    <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: "12px 16px 0", minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(280px, 1fr)", gap: 20, marginBottom: 28 }}>
       <section>
         <form onSubmit={(e) => void searchCatalog(e)} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
           <input
@@ -322,7 +329,8 @@ export function PosTerminalScreen({ path }: { path: string }) {
                   <input aria-label={`Harga baris ${idx + 1}`} inputMode="decimal" value={line.unitPrice} readOnly={!canOverridePrice} style={{ width: 92, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, unitPrice: value, manualPrice: true } : x)); }} />
                 </td>
                 <td style={{ textAlign: "right" }}>
-                  <input aria-label={`Diskon baris ${idx + 1}`} inputMode="decimal" value={line.discountAmount} style={{ width: 82, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, discountAmount: value } : x)); }} />
+                  <input aria-label={`Diskon baris ${idx + 1}`} inputMode="decimal" value={line.discountAmount} aria-invalid={Boolean(discountErrors[idx]) || undefined} style={{ width: 82, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setProblem(""); setCart((p) => p.map((x, i) => i === idx ? { ...x, discountAmount: value } : x)); }} />
+                  {discountErrors[idx] && <span className="field-error" role="alert" style={{ display: "block", fontSize: 11 }}>{discountErrors[idx]}</span>}
                 </td>
                 <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                   {formatDecimal(subtotals[idx])}

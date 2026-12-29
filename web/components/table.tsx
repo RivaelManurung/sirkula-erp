@@ -95,6 +95,7 @@ export function DataTable<T extends { id: string }>({
   grid = false,
   hideColumnFilters = false,
   listTools = false,
+  quickExclude = [],
   onRefresh,
 }: {
   columns: Column<T>[];
@@ -122,6 +123,8 @@ export function DataTable<T extends { id: string }>({
   grid?: boolean;
   hideColumnFilters?: boolean;
   listTools?: boolean;
+  /** Label kolom yang sudah punya saringan sendiri di layar. */
+  quickExclude?: string[];
   onRefresh?: () => void;
 }) {
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -205,7 +208,7 @@ export function DataTable<T extends { id: string }>({
   }
   const shownColumns = columns.filter((column) => !column.detailOnly && (!isAction(column) || rows.some((row) => hasAction(column.render(row)))));
   const dataColumns = shownColumns.filter((column) => !isAction(column) && !/(^id$|Id$)/.test(column.key));
-  const quickColumns = dataColumns.filter((column) => !column.numeric).slice(0, 4);
+  const quickColumns = dataColumns.filter((column) => !column.numeric && !quickExclude.includes(column.label)).slice(0, 4);
   const cellClass = (column: Column<T>) => [column.numeric && "numeric", (column.nowrap ?? /^(code|sku|number|docNo|docNumber|[a-zA-Z]*[dD]ate|updatedAt|createdAt)$/.test(column.key)) && "cell-nowrap", isAction(column) && "cell-actions"].filter(Boolean).join(" ") || undefined;
 
   function exportList() {

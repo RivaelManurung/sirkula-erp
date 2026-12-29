@@ -404,7 +404,7 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
       </div>
     </form>
     <details>
-      <summary className="form-header" style={{ cursor: "pointer", gap: 8, justifyContent: "flex-start" }}>
+      <summary className="form-header" style={{ cursor: "pointer", gap: 8, justifyContent: "flex-start", borderBottom: 0 }}>
         <Download size={15} /> <span>Unduh templat impor</span>
       </summary>
       <div className="form-fields">

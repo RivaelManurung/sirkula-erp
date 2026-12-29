@@ -26,6 +26,7 @@ const status: Record<string, string> = {
 
 function labelOf(key: string) {
   if (Object.hasOwn(labels, key)) return labels[key];
+  if (key.includes(" ")) return key; // sudah berupa label
   const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
   return words.charAt(0).toLocaleUpperCase("id") + words.slice(1);
 }
