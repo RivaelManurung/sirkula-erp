@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { Banknote, CircleAlert, Plus, RefreshCw, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -10,6 +10,7 @@ import { api, apiAll, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { accountOptions, named, periodField, post, rateInput, text, useList, useOptions, type Row } from "./common";
+import { Toast } from "@/components/toast";
 
 export function CurrenciesScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -22,6 +23,7 @@ export function CurrenciesScreen({ path }: { path: string }) {
   const invoices = useOptions("/sales-invoices?status=posted");
   const [form, setForm] = useState<"currency" | "rate" | "revalue" | "realized" | null>(null);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const done = (message: string) => { setForm(null); setNotice(message); currencies.reload(); rates.reload(); revaluations.reload(); };
@@ -45,7 +47,7 @@ export function CurrenciesScreen({ path }: { path: string }) {
       </>}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rates.rows ? <EmptyState icon={CircleAlert} title="Memuat kurs…" />
       : rates.rows.length === 0 ? <EmptyState icon={Banknote} title="Belum ada kurs" />

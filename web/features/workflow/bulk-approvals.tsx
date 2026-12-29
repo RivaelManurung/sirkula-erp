@@ -12,6 +12,7 @@ import { formatDecimal } from "@/lib/decimal";
 import { computeBulkApprovalTotal } from "@/lib/asset-budget-labels";
 import { screens } from "@/lib/navigation";
 import { approvalDocumentHref, docLabel } from "./labels";
+import { confirmDialog } from "@/lib/confirm";
 
 type Approval = { id: string; docType: string; docNumber: string | null; amount: string; requiredRole: string; requestedAt: string; docId?: string; partyName?: string; docDate?: string; canDecide: boolean };
 type BulkResult = {
@@ -45,7 +46,7 @@ export function BulkApprovalsScreen({ path }: { path: string }) {
   async function decide(decision: "setujui" | "tolak") {
     if (decision === "tolak" && !reason.trim()) { setProblem("Alasan wajib diisi untuk menolak."); return; }
     const total = formatDecimal(computeBulkApprovalTotal(chosen));
-    if (!window.confirm(`${decision === "setujui" ? "Setujui" : "Tolak"} ${chosen.length} dokumen senilai ${total}?`)) return;
+    if (!await confirmDialog(`${decision === "setujui" ? "Setujui" : "Tolak"} ${chosen.length} dokumen senilai ${total}?`)) return;
     setBusy(true); setProblem(""); setResult(undefined);
     try {
       const r = await api<{ data: BulkResult }>("/approvals/bulk-decide", {

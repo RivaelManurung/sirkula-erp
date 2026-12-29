@@ -1,7 +1,7 @@
 "use client";
 
 import { today } from "@/lib/business-date";
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Users } from "lucide-react";
 import { ActionMenu } from "@/components/action-menu";
 import { PageHeader } from "@/components/page-header";
@@ -13,6 +13,7 @@ import { has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { ActivityForm } from "./activity-form";
 import { leadStatusLabels, options, post, useList, type Lead, type Named } from "./shared";
+import { Toast } from "@/components/toast";
 
 const leadSources: Record<string, string> = { canvassing: "Kunjungan langsung", referral: "Referensi", website: "Situs web", exhibition: "Pameran", instagram: "Instagram", other: "Lainnya" };
 
@@ -27,6 +28,7 @@ export function LeadsScreen({ path }: { path: string }) {
   const [search, setSearch] = useState("");
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [form, setForm] = useState<{ kind: "edit" | "opportunity" | "customer" | "activity"; lead?: Lead } | null>(null);
   const query = new URLSearchParams({ ...(status && { status }), ...(search.trim() && { search: search.trim() }) }).toString();
   const { rows, problem } = useList<Lead>(`/crm/leads${query ? `?${query}` : ""}`, revision);
@@ -51,7 +53,7 @@ export function LeadsScreen({ path }: { path: string }) {
       </Select>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat calon pelanggan…" />
       : rows.length === 0 ? <EmptyState icon={Users} title="Belum ada calon pelanggan" description="Catat calon pelanggan di sini." />

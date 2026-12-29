@@ -21,6 +21,11 @@ var publicOrSessionRoutes = map[string]bool{
 	"/api/auth/logout":          true,
 	"/api/auth/me":              true,
 	"/api/auth/change-password": true,
+	// Tanda tangan: milik akun sendiri, dan halaman verifikasi publik.
+	"/api/signing/status":  true,
+	"/api/signing/enroll":  true,
+	"/api/signing/confirm": true,
+	"/api/verify/:token":   true,
 }
 
 // routePrefixPermission maps every protected API prefix to a registered permission key.
@@ -84,6 +89,7 @@ var routePrefixPermission = []struct {
 	{"/api/pricing", "pricing:view"},
 	{"/api/promos", "pricing:view"},
 	{"/api/quotations", "sales_orders:view"},
+	{"/api/signatures/", "sales_orders:view"},
 	{"/api/sales-orders", "sales_orders:view"},
 	{"/api/sales/", "sales_orders:view"},
 	{"/api/salespersons", "sales_orders:view"},

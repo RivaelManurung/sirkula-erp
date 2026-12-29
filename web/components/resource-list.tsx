@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { displayCode } from "@/lib/display-labels";
 import { displayDateValue } from "@/lib/business-date";
@@ -29,6 +29,8 @@ import { SavedViewsBar } from "./saved-views";
 import { documentHref, entityForEndpoint } from "@/lib/document-links";
 import { apiListRules, compareListValues, matchesListRules, operatorLabels, parseRules, serverListFields, type ListField } from "@/lib/list-filters";
 import { formatDecimal } from "@/lib/decimal";
+import { toast } from "@/lib/toast";
+import { Toast } from "@/components/toast";
 
 export type Row = { id: string; [key: string]: unknown };
 export type Pair = { key: string; label: string; numeric?: boolean; nowrap?: boolean; render?: (row: Row) => ReactNode;
@@ -251,6 +253,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const [meta, setMeta] = useState<{ endpoint: string; revision: number; data: Record<string, DocMeta> }>();
   const [edit, setEdit] = useState<Edit>();
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
+  const [failure, setFailure] = useState("");
   const pendingDetail = useRef<AbortController | null>(null);
   const retry = useRef<{ payload: string; key: string } | null>(null);
   const newButton = useRef<HTMLElement | null>(null);
@@ -310,7 +314,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   }
 
   async function openDetail(row: Row) {
-    setNotice("");
+    setNotice(""); setFailure("");
     pendingDetail.current?.abort();
     if (!config.detailEndpoint) {
       setDetail(row);
@@ -323,7 +327,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       const [full] = await completeRows([result.data], user.branches);
       if (!controller.signal.aborted) setDetail(full);
     } catch (error) {
-      if (!controller.signal.aborted) setNotice((error as Error).message);
+      if (!controller.signal.aborted) setFailure((error as Error).message);
     }
   }
 
@@ -353,13 +357,13 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   async function openEdit(factory: () => Edit | Promise<Edit>) {
     if (opening.current) return;
     opening.current = true;
-    setNotice("");
+    setNotice(""); setFailure("");
     try {
       const next = await factory();
       retry.current = null;
       setEdit(next);
     } catch (error) {
-      setNotice((error as Error).message);
+      setFailure((error as Error).message);
     } finally {
       opening.current = false;
     }
@@ -475,7 +479,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         }),
       ]);
     } catch (error) {
-      setNotice((error as Error).message);
+      setFailure((error as Error).message);
     }
   }
   const editPage = creatingFull || (!!shown && !!edit && (edit.page ?? edit.label === "Simpan"));
@@ -498,7 +502,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
     previous={!edit && position > 0 ? () => showDetail(rows[position - 1]) : undefined}
     next={!edit && position >= 0 && position < rows.length - 1 ? () => showDetail(rows[position + 1]) : undefined}
     tabs={!editPage ? config.detailTabs?.(shown) : undefined}>
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
+    {failure && <p className="form-message" role="alert">{failure}</p>}
     {!editPage && config.detailAlert?.(shown)}
     {!editPage && <DetailCards row={shown} columns={config.details ?? config.columns} />}
     {!editPage && config.detailContent?.(shown, () => openDetail(shown))}
@@ -541,7 +546,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
           {(canCsv || rules.length > 0) && tableRows.length > 0 && <button type="button" onClick={() => downloadCsv(screen.title, visibleColumns, tableRows)}>Unduh CSV halaman ini</button>}
         </div>}
         {has(user, "admin_settings:view") && <div className="menu-group"><strong>Akses</strong><Link href="/settings/users?bagian=peran">Pengguna &amp; peran</Link></div>}
-        <button type="button" onClick={() => void copyLink(window.location.href).then(() => setNotice("Tautan disalin."), () => setNotice("Tautan gagal disalin."))}>Salin tautan</button>
+        <button type="button" onClick={() => void copyLink(window.location.href).then(() => setNotice("Tautan disalin."), () => toast("Tautan gagal disalin.", "warn"))}>Salin tautan</button>
       </ActionMenu>
       <div className="inline-actions create-split">{createButton(true)}
         {(config.create || config.createHref) && (importHref || !!config.createOptions?.length) && <ActionMenu label="Aksi buat lainnya" icon={<ChevronDown />}>
@@ -555,7 +560,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       onChange={(key, value) => update({ [key]: value, offset: "" })} onClear={clear}
       rules={rules} ruleFields={filterFields} onRules={(value) => update({ filters: value.length ? JSON.stringify(value) : "", offset: "" })}
       sort={sort} sortBy={sortBy} sortFields={sortFields} onColumnSort={(field, dir) => update({ sortBy: field, sortDir: field ? dir : "", urut: "", offset: "" })} />}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
+    {failure && !creatingFull && <p className="form-message" role="alert">{failure}</p>}
     {!current ? <EmptyState icon={screen.icon} title="Memuat data…" />
       : current.error ? <EmptyState icon={CircleAlert} title={denied ? "Akses ditolak" : "Data gagal dimuat"}
         description={current.error.message} action={!denied && <button className="button" onClick={refresh}>Coba lagi</button>} />
@@ -572,7 +578,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         bulkActions={<ActionMenu label="Aksi">
           <button type="button" onClick={() => downloadExcel(screen.title, exportColumns, pickedRows)}>Ekspor terpilih (Excel)</button>
           <button type="button" onClick={() => void navigator.clipboard.writeText(pickedRows.map(labelOf).join("\n"))
-            .then(() => setNotice("Pilihan disalin."), () => setNotice("Pilihan gagal disalin."))}>Salin nama atau nomor</button>
+            .then(() => setNotice("Pilihan disalin."), () => toast("Pilihan gagal disalin.", "warn"))}>Salin nama atau nomor</button>
           {entity && pickedRows.every((row) => metadata?.[row.id]) && <button type="button" onClick={() => setBulk("tag")}>Tambah tag</button>}
           {entity && has(user, "admin_settings:view") && pickedRows.every((row) => row.branchId && metadata?.[row.id]) && <button type="button" onClick={() => setBulk("assign")}>Tugaskan</button>}
           {pickedRows.length === 1 && config.actions?.(pickedRows[0]).filter((action) => /^(Cetak|Nonaktifkan|Hapus)/.test(action.label)).map(renderAction)}
@@ -591,9 +597,9 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
       onClose={() => setBulk(undefined)} onSaved={() => { setPicked([]); refresh(); }} />}
     {creatingFull && !edit && <PageHeader title={`${config.item} baru`}>
       <button type="button" className="button" onClick={() => update({ new: "", document: "" })}>Kembali</button>
-      {notice && <button type="button" className="button" onClick={() => config.create && void openEdit(async () => ({ ...await config.create!(true), isNew: true }))}>Coba lagi</button>}
+      {failure && <button type="button" className="button" onClick={() => config.create && void openEdit(async () => ({ ...await config.create!(true), isNew: true }))}>Coba lagi</button>}
     </PageHeader>}
-    {creatingFull && notice && <p role="alert" className="notice">{notice}</p>}
+    {creatingFull && failure && <p role="alert" className="form-message">{failure}</p>}
     {/* Form lengkap tidak boleh sempat tampil sebagai modal setelah Back: modal itu akan mundur sekali lagi. */}
     {edit && !(edit.fullOnly && !creatingFull) && <DocumentForm key={`${shown?.id ?? "new"}:${creatingFull}:${edit.title}`} page={editPage} fullPage={creatingFull} pageList={{ label: screen.title, href: pathname }} size={edit.dialogSize} fullHref={!shown && !creatingFull ? edit.fullHref ?? (edit.isNew ? `${pathname}?new=1` : undefined) : undefined}
       title={edit.title} description={edit.description} renderErrorDetails={edit.renderErrorDetails} fields={edit.fields} submitLabel={edit.label}
@@ -612,7 +618,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         const result = await api<{ warnings?: { label: string }[] }>(edit.path, {
           method: edit.method ?? "POST", body, headers: key ? { "Idempotency-Key": key } : undefined,
         });
-        setNotice(result.warnings?.length ? result.warnings.map((warning) => warning.label).join(" · ") : edit.successMessage ?? "Perubahan tersimpan.");
+        if (result.warnings?.length) toast(result.warnings.map((warning) => warning.label).join(" · "), "warn");
+        else setNotice(edit.successMessage ?? "Perubahan tersimpan.");
         setEdit(undefined);
         if (creatingFull) update({ new: "" });
         // tetap di halaman detail, muat ulang isinya

@@ -1,7 +1,8 @@
 "use client";
 
 import { showDate, today } from "@/lib/business-date";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { Toast } from "@/components/toast";
 import { ChevronLeft, ChevronRight, CircleAlert, Plus, Settings2, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -32,6 +33,7 @@ export function PipelineScreen({ path }: { path: string }) {
   const [form, setForm] = useState<FormState | null>(null);
   const [showStages, setShowStages] = useState(false);
   const [message, setMessage] = useState("");
+  const clearMessage = useCallback(() => setMessage(""), []);
   const [error, setError] = useState("");
   const [moving, setMoving] = useState(false);
   const focusId = useRef("");
@@ -99,7 +101,7 @@ export function PipelineScreen({ path }: { path: string }) {
       {canEdit && <span className="muted">Shift + panah kiri/kanan memindah kartu yang difokus.</span>}
     </div>
     {(problem || error) && <div className="form-message" role="alert"><p>{error || problem}</p></div>}
-    <p className="sr-only" role="status">{message}</p>
+    <Toast message={message} onShown={clearMessage} />
 
     {showStages && <>
       <DataTable rows={stages} title="Tahap pipeline" compact columns={[

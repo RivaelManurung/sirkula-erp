@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { Select } from "@/components/select";
 import { today } from "@/lib/business-date";
@@ -10,6 +10,7 @@ import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
+import { Toast } from "@/components/toast";
 
 const calendarLabels: Record<string, string> = { pph_deposit: "Setor PPh", pph_report: "Lapor SPT Masa PPh", ppn_report: "Setor dan lapor PPN" };
 const strCode = (r: Rec) => String(r.code ?? r.label);
@@ -29,6 +30,7 @@ export function TaxCalendarScreen({ path }: { path: string }) {
   const [addHoliday, setAddHoliday] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export function TaxCalendarScreen({ path }: { path: string }) {
       <label className="form-field"><span>Tahun</span><Select value={year} onChange={(e) => setYear(e.target.value)}>{Array.from({ length: 16 }, (_, index) => 2020 + index).map((option) => <option key={option} value={option}>{option}</option>)}</Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     <section style={{ marginBottom: 24 }}>
       <h2>Jatuh tempo setor &amp; lapor</h2>

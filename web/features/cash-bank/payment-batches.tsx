@@ -3,7 +3,7 @@
 import { today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -14,6 +14,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { compareDecimal, formatDecimal, parseIdrAmount, sumDecimals } from "@/lib/decimal";
 import { buildPaymentBatchPayload, paymentBatchStatusLabels } from "@/lib/finance-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { value: string; label: string };
@@ -39,6 +40,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
   const [rejectTarget, setRejectTarget] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   const [branchId, setBranchId] = useState("");
@@ -145,7 +147,7 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
       Batch pembayaran menghasilkan dokumen pembayaran berstatus <strong>Draf</strong>.
     </p>
     {!creating && problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {creating && <Dialog trackChanges size="wide" title="Buat batch" onClose={() => setCreating(false)}>
       <form onSubmit={saveBatch}>

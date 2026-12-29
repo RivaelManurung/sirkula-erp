@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, UserCheck } from "lucide-react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
@@ -9,6 +9,7 @@ import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { formatDate } from "./labels";
+import { Toast } from "@/components/toast";
 
 type Delegation = {
   id: string; delegatorId: string; delegatorName: string; delegateId: string; delegateName: string;
@@ -30,6 +31,7 @@ export function ApprovalDelegationsScreen({ path }: { path: string }) {
   const [editing, setEditing] = useState<Delegation | "new">();
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -55,7 +57,7 @@ export function ApprovalDelegationsScreen({ path }: { path: string }) {
       <button type="button" className="button primary" onClick={() => setEditing("new")}><Plus size={15} /> Tambah Delegasi</button>
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat delegasi…" />
       : rows.length === 0 ? <EmptyState icon={UserCheck} title="Belum ada delegasi" description="Tunjuk pengganti yang memutuskan persetujuan selama Anda berhalangan." />
         : <DataTable rows={rows} title="Daftar delegasi" columns={[

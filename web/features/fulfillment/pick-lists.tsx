@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, PackageCheck, Plus, Printer, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -10,6 +10,7 @@ import { loadAll } from "../catalog/options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { makeF5IdempotencyKey, pickListStatusLabels } from "@/lib/distribution-labels";
+import { Toast } from "@/components/toast";
 
 // API memakai status "picked" setelah konfirmasi.
 const statusLabels = { ...pickListStatusLabels, picked: { label: "Diambil", tone: "warn" as const } };
@@ -27,6 +28,7 @@ export function PickListsScreen({ path }: { path: string }) {
   const [packTarget, setPackTarget] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export function PickListsScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat daftar ambil…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada daftar ambil" description="Buat daftar ambil (picking) dari pesanan penjualan, lalu kemas (packing) dan cetak label koli." />
         : <DataTable rows={rows} title="Daftar ambil dan kemas" columns={[

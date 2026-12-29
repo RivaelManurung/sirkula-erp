@@ -3,7 +3,7 @@
 import { today, currentMonthStart } from "@/lib/business-date";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { CircleAlert, Printer, ShieldAlert } from "lucide-react";
 import { DocumentForm } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
@@ -23,6 +23,7 @@ import { salesDocPerms } from "./model";
 import { priceItemsBody, statementDocumentNumber, statementRows, trimDecimal } from "./payload";
 import { PriceItemsEditor, type PriceItemRow } from "./price-items";
 import { BatchTraceResult } from "./trace";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -403,6 +404,7 @@ export function SalesSettingsScreen({ path }: { path: string }) {
   const canEdit = has(user, ["admin_settings:create"]);
   const [data, setData] = useState<Record<string, unknown>>();
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [err, setErr] = useState("");
   const [editing, setEditing] = useState(false);
 
@@ -424,7 +426,7 @@ export function SalesSettingsScreen({ path }: { path: string }) {
       </PageHeader>
       <div className="doc-body">
         {err && <div className="form-message" role="alert"><CircleAlert size={16} /><p>{err}</p></div>}
-        {notice && <p className="notice success-notice" role="status">{notice}</p>}
+        <Toast message={notice} onShown={clearNotice} />
         {data && (
           <dl className="detail-grid" style={{ maxWidth: 640, fontSize: 13 }}>
             <dt>Wajib SO sebelum faktur</dt>
@@ -508,6 +510,7 @@ export function BatchTraceScreen({ path }: { path: string }) {
   const [result, setResult] = useState<Record<string, unknown>>();
   const [err, setErr] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [holdOpen, setHoldOpen] = useState(false);
 
   useEffect(() => {
@@ -565,7 +568,7 @@ export function BatchTraceScreen({ path }: { path: string }) {
           </div>
         </div>
         {err && <div className="form-message" role="alert"><CircleAlert size={16} /><p>{err}</p></div>}
-        {notice && <p className="notice success-notice" role="status">{notice}</p>}
+        <Toast message={notice} onShown={clearNotice} />
         {result && <BatchTraceResult result={result} />}
       </div>
       {holdOpen && (

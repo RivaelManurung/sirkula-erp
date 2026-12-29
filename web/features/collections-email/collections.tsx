@@ -1,7 +1,7 @@
 "use client";
 
 import { today } from "@/lib/business-date";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { BellRing, CalendarClock, CircleAlert, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { compareDecimal, formatDecimal } from "@/lib/decimal";
 import { promiseStatusLabels, reminderChannelLabels } from "@/lib/distribution-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -23,6 +24,7 @@ export function CollectionsScreen({ path }: { path: string }) {
   const [promiseTarget, setPromiseTarget] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -56,7 +58,7 @@ export function CollectionsScreen({ path }: { path: string }) {
   return <>
     <PageHeader title={screen.title} />
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!overdue ? <EmptyState icon={CircleAlert} title="Memuat penagihan piutang…" />
       : overdue.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada faktur lewat jatuh tempo" description="Semua piutang jatuh tempo sudah tertagih atau belum melewati tanggal jatuh tempo." />

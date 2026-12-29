@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useFormHistory } from "./use-form-history";
 import { X } from "lucide-react";
+import { confirmDialog } from "@/lib/confirm";
 
 type DialogProps = {
   title: ReactNode;
@@ -29,8 +30,8 @@ export function Dialog({ title, description, children, onClose, busy, size, clas
   const [dirty, setDirty] = useState(false);
   useFormHistory(titleId, !!trackChanges && !!onClose, !!busy, dirty, () => onClose?.(), skipBackRef);
 
-  function close() {
-    if (!busy && (!dirty || window.confirm("Buang perubahan yang belum disimpan?"))) onClose?.();
+  async function close() {
+    if (!busy && (!dirty || await confirmDialog("Buang perubahan yang belum disimpan?"))) onClose?.();
   }
 
   useEffect(() => {

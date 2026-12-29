@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { CircleAlert, FileMinus, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { writeoffStatusLabels } from "@/lib/asset-budget-labels";
 import { accountOptions, post, text, useList, useOptions, type Row } from "./common";
+import { Toast } from "@/components/toast";
 
 export function BadDebtWriteoffsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -20,6 +21,7 @@ export function BadDebtWriteoffsScreen({ path }: { path: string }) {
   const accounts = useOptions("/accounts");
   const [form, setForm] = useState<"create" | Row | null>(null);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const can = (action: string) => has(user, [`invoices_payments:${action}`, `accounting:${action}`]);
@@ -39,7 +41,7 @@ export function BadDebtWriteoffsScreen({ path }: { path: string }) {
       {can("create") && <button type="button" className="button primary" onClick={() => setForm("create")}><Plus size={15} /> Ajukan penghapusan</button>}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat penghapusan piutang…" />
       : rows.length === 0 ? <EmptyState icon={FileMinus} title="Belum ada penghapusan piutang" description="Harus disetujui orang lain sebelum bisa diposting." />

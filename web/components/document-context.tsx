@@ -12,6 +12,7 @@ import { documentHref, documentWritePermissions } from "@/lib/document-links";
 import type { DetailIdentity } from "./detail-layout";
 import { DocumentForm } from "./document-form";
 import { useSession } from "./session";
+import { SignaturePanel } from "./signature-panel";
 
 type Tag = { id: string; name: string };
 type Attachment = { id: string; fileName: string };
@@ -164,7 +165,7 @@ export function AssignmentForm({ entity, rows, onClose, onSaved }: {
 
 export function DocumentContext({ identity }: { identity: DetailIdentity }) {
   const user = useSession();
-  const { entity, id, branchId, updatedAt, createdAt } = identity;
+  const { entity, id, branchId, updatedAt, createdAt, postedAt } = identity;
   const [revision, setRevision] = useState(0);
   const [action, setAction] = useState<"tag" | "assign" | Attachment>();
   const [problem, setProblem] = useState("");
@@ -178,6 +179,8 @@ export function DocumentContext({ identity }: { identity: DetailIdentity }) {
   const files = useDocumentData<Attachment[]>(`/attachments?${query}`, revision);
   const assignments = useDocumentData<Assignment[]>(`/assignments?${query}&scope=${admin ? "all" : "mine"}`, revision);
   const history = useHistory(entity, id);
+  // Tanda tangan tercatat di riwayat tetapi tidak mengubah dokumen.
+  const edited = history?.data?.find((item) => item.action !== "doc_sign");
   const created = history?.data?.find((item) => /(^|[_.])(create|insert)$/.test(item.action));
   const write = !!files && !files.error && has(user, documentWritePermissions(entity)) && (!branchId || user.branchIds.includes(branchId));
   async function run(request: () => Promise<unknown>) {
@@ -189,6 +192,7 @@ export function DocumentContext({ identity }: { identity: DetailIdentity }) {
   }
   return <>
     {problem && <p className="form-message" role="alert">{problem}</p>}
+    <SignaturePanel entity={entity} id={id} posted={!!postedAt} updatedAt={updatedAt} onSigned={changed} />
     <section>
       <h3>Penugasan</h3>
       {assignments?.data?.map((item) => <p key={item.id}>{(item.assigneeName !== item.assigneeId && item.assigneeName) || "Petugas"}{item.dueDate && ` · ${showDate(item.dueDate)}`}</p>)}
@@ -234,7 +238,7 @@ export function DocumentContext({ identity }: { identity: DetailIdentity }) {
       {tags?.data && <button type="button" className="button" onClick={() => setAction("tag")}>Tambah tag</button>}
     </section>
     <section className="stamps">
-      {(updatedAt || history?.data?.[0]?.at) && <Stamp label="Diubah" at={(updatedAt || history?.data?.[0]?.at)!} name={history?.data?.[0]?.actorName || history?.data?.[0]?.actorEmail} />}
+      {(updatedAt || edited?.at) && <Stamp label="Diubah" at={(updatedAt || edited?.at)!} name={edited?.actorName || edited?.actorEmail} />}
       {(createdAt || created) && <Stamp label="Dibuat" at={(createdAt || created?.at)!} name={created?.actorName || created?.actorEmail} />}
     </section>
     {action === "tag" && <TagForm entity={entity} ids={[id]} onClose={() => setAction(undefined)} onSaved={changed} />}

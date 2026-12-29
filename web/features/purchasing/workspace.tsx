@@ -14,7 +14,7 @@ import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CircleAlert, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
@@ -27,6 +27,8 @@ import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, 
 import "@/components/document-page.css";
 import { Select } from "@/components/select";
 import { OrderQuotePicker, OrderSchedule, orderAddresses, type OrderQuote } from "./order-options";
+import { confirmDialog } from "@/lib/confirm";
+import { Toast } from "@/components/toast";
 
 type Currency = { code: string; name: string; active: boolean };
 type Rate = { rate: string; rateDate: string };
@@ -70,6 +72,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const [ctx, setCtx] = useState<Ctx>({ poLines: [], receiptLines: [] });
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
+  const [emptySource, setEmptySource] = useState("");
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(!id);
   const unitsByItem = useItemUnits(editing ? rows.map((row) => row.itemId) : []);
@@ -208,7 +212,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         ...(isBill ? { paymentTermId: h.paymentTermId || String(po.paymentTermId ?? "") } : { warehouseId: String(po.warehouseId ?? h.warehouseId) }),
       }));
       setRows(next.length ? next : [cfg.emptyRow ? cfg.emptyRow() : {}]);
-      setNotice(next.length ? "" : isBill ? "Belum ada barang diterima atau jasa yang bisa ditagih dari pesanan ini." : "Tidak ada sisa barang yang perlu diterima dari pesanan ini.");
+      setEmptySource(next.length ? "" : isBill ? "Belum ada barang diterima atau jasa yang bisa ditagih dari pesanan ini." : "Tidak ada sisa barang yang perlu diterima dari pesanan ini.");
     }).catch((e: unknown) => { if (live) setProblem(e instanceof Error ? e.message : "Gagal memuat pesanan pembelian."); });
     return () => { live = false; };
   }, [cfg, poId, editing, billFromReceipt]);
@@ -541,8 +545,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     finally { setScanning(false); }
   }
 
-  function importQuote(quote: OrderQuote) {
-    if (rows.some((row) => row.itemId) && !window.confirm("Ganti baris pesanan dengan baris penawaran yang dipilih?")) return;
+  async function importQuote(quote: OrderQuote) {
+    if (rows.some((row) => row.itemId) && !await confirmDialog("Ganti baris pesanan dengan baris penawaran yang dipilih?")) return;
     setHeader((current) => ({
       ...current, vendorId: quote.vendorId, sourceRfqQuoteId: quote.quoteId, purchaseRequestId: "",
       ...(current.vendorId !== quote.vendorId ? { vendorAddressId: "", vendorContactId: "", vendorAddressSnapshot: "", vendorContactSnapshot: "" } : {}),
@@ -740,13 +744,14 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       {linkedOrderHeld && <p className="notice" role="alert">Pesanan pembelian ditahan. Penerimaan dan penagihan menunggu pelepasan tahanan.</p>}
       {doc?.onHold === true && <p className="notice" role="status">Pesanan ditahan. {String(doc.holdReason ?? "")}</p>}
       {typeof doc?.fxVatWarning === "string" && <p className="notice" role="status">{doc.fxVatWarning}</p>}
-      {notice && <p className="document-notice muted" role="status">{notice}</p>}
+      {emptySource && <p className="notice" role="status">{emptySource}</p>}
+      <Toast message={notice} onShown={clearNotice} />
       <section className={["cash-transfers", "cash-transactions"].includes(cfg.slug) ? "document-section cash-document-section" : "document-section"} aria-label="Rincian dokumen">
         {editing ? <>
           <DocTabs fields={fields} values={header}
             lockedFields={isOrder ? [...(id || header.sourceRfqQuoteId ? ["branchId"] : []), ...(header.sourceRfqQuoteId ? ["vendorId", "purchaseRequestId"] : [])] : []}
             onChange={(next) => {
-              if (next.paymentTermId !== header.paymentTermId && schedule.length && window.confirm("Gunakan jadwal dari termin yang baru?")) setSchedule([]);
+              if (next.paymentTermId !== header.paymentTermId && schedule.length) void confirmDialog("Gunakan jadwal dari termin yang baru?").then((ok) => { if (ok) setSchedule([]); });
               const selectedReceipt = cfg.slug === "purchase-returns" && next.receiptId !== header.receiptId
                 ? opts?.receipts.find((r) => r.value === next.receiptId)
                 : undefined;

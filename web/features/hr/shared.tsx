@@ -1,7 +1,7 @@
 "use client";
 
 import { showDate, today } from "@/lib/business-date";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Inbox, ShieldAlert, type LucideIcon } from "lucide-react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
@@ -11,6 +11,7 @@ import { DataTable, EmptyState, Status, type Column } from "@/components/table";
 import { api, has, type SessionUser } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { parseIdrQty } from "@/lib/decimal";
+import { Toast } from "@/components/toast";
 
 export type Row = { id: string };
 export type Employee = {
@@ -85,6 +86,7 @@ export function useHr(path: string) {
   const screen = screens.find((item) => item.path === path);
   const [form, setForm] = useState<FormState | null>(null);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [problem, setProblem] = useState("");
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision((x) => x + 1);
@@ -104,7 +106,7 @@ export function useHr(path: string) {
   const canDecide = has(user, ["hr_payroll:approve", "hr_payroll:post"]);
   const messages = <>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {form && <DocumentForm key={form.title} title={form.title} description={form.description} fields={form.fields} submitLabel={form.submitLabel}
       onClose={() => setForm(null)}
       onSave={async (values) => { const message = await form.save(values); setForm(null); setNotice(message); reload(); }} />}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Download, Printer } from "lucide-react";
@@ -14,6 +14,8 @@ import { api, ApiError, has } from "@/lib/api";
 import { settings } from "@/lib/navigation";
 import { activeStatus, choices, field, pairs, q, withValues } from "@/lib/screen-fields";
 import "@/components/document-page.css";
+import { confirmDialog, guardLink } from "@/lib/confirm";
+import { Toast } from "@/components/toast";
 
 const branches = settings.find((item) => item.path === "/settings/branches")!;
 const columns = [...pairs({ code: "Kode", name: "Nama", nitku: "NITKU", docSeries: "Seri dokumen" }), activeStatus];
@@ -50,6 +52,7 @@ export function BranchPage({ id }: { id?: string }) {
   const [loadError, setLoadError] = useState<Error>();
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -85,10 +88,10 @@ export function BranchPage({ id }: { id?: string }) {
       if (!(event.target instanceof Element) || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const link = event.target.closest<HTMLAnchorElement>("a[href]");
       if (!link || link.target === "_blank" || link.hasAttribute("download") || link.href === window.location.href) return;
-      if (pendingSave.current || (dirty && !window.confirm("Buang perubahan yang belum disimpan?"))) {
+      if (pendingSave.current) {
         event.preventDefault();
         event.stopPropagation();
-      }
+      } else if (dirty) guardLink(event, link, "Buang perubahan yang belum disimpan?");
     }
     window.addEventListener("keydown", keyboard);
     window.addEventListener("beforeunload", beforeUnload);
@@ -175,8 +178,8 @@ export function BranchPage({ id }: { id?: string }) {
       print={!showForm && row && <a className="button outline" href={`/api${endpoint}/pdf`} target="_blank" rel="noopener noreferrer"><Printer /> Cetak</a>}
       actions={[
         !showForm && row && canExport && <a key="csv" className="button outline" href={`/api${endpoint}/export`}><Download /> Unduh CSV</a>,
-        editing && <button key="cancel" className="button" disabled={saving} onClick={() => {
-          if (dirty && !window.confirm("Buang perubahan yang belum disimpan?")) return;
+        editing && <button key="cancel" className="button" disabled={saving} onClick={async () => {
+          if (dirty && !await confirmDialog("Buang perubahan yang belum disimpan?")) return;
           setEditing(false);
           setDirty(false);
           setProblem("");
@@ -190,7 +193,7 @@ export function BranchPage({ id }: { id?: string }) {
       {problem && <div ref={summary} tabIndex={-1} className="document-summary">
         <p className="form-message" role="alert">{problem}</p>
       </div>}
-      {notice && <p role="status" className="document-section muted">{notice}</p>}
+      <Toast message={notice} onShown={clearNotice} />
       <DetailSection title="Informasi cabang">
         {showForm ? <form id="branch-form" ref={form} onSubmit={save} onChange={() => { setDirty(true); setProblem(""); }}>
           <fieldset className="form-fields document-fields" disabled={saving}>

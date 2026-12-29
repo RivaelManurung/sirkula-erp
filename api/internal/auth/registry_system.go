@@ -15,6 +15,18 @@ func init() {
 			ActionExport: "Mengekspor pengaturan atau informasi sistem.",
 		},
 	)
+	RegisterPermission(PermissionDef{
+		Key:           "signatures:approve",
+		Module:        mod,
+		ModuleLabel:   modLabel,
+		Resource:      "signatures",
+		ResourceLabel: "Tanda tangan elektronik",
+		Action:        "approve",
+		ActionLabel:   ActionLabels["approve"],
+		Label:         "Menandatangani dokumen secara elektronik",
+		Description:   "Membubuhkan tanda tangan elektronik atas nama sendiri pada dokumen yang sudah diposting.",
+		Sensitive:     true,
+	})
 	registerStandardResource(mod, modLabel, "audit_log", "Audit log", std,
 		map[string]bool{ActionExport: true},
 		nil,

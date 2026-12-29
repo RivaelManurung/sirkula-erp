@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { ScanBarcode, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, Status } from "@/components/table";
@@ -10,6 +10,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatQty } from "@/lib/decimal";
 import { makeF5IdempotencyKey, warehouseMobileActionLabels } from "@/lib/distribution-labels";
+import { Toast } from "@/components/toast";
 
 type Option = { id: string; code?: string; name: string; branchId?: string };
 type LookupResult = Record<string, unknown>;
@@ -29,6 +30,7 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
   const [lookup, setLookup] = useState<LookupResult | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
 
   useEffect(() => {
     api<{ data: Option[] }>("/branches").then((r) => {
@@ -124,7 +126,7 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
       </form>
 
       {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-      {notice && <p className="notice" role="status">{notice}</p>}
+      <Toast message={notice} onShown={clearNotice} />
 
       {lookup && (
         <section style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>

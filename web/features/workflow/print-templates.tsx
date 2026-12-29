@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { ArrowUp, CircleAlert, FileText, Plus, ShieldAlert } from "lucide-react";
 import { DocumentForm } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
@@ -9,6 +9,7 @@ import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { docLabel, printDocTypes } from "./labels";
+import { Toast } from "@/components/toast";
 
 type PrintColumn = { key: string; label: string; visible: boolean };
 type Template = {
@@ -51,6 +52,7 @@ export function PrintTemplatesScreen({ path }: { path: string }) {
   const [preview, setPreview] = useState<Template>();
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -90,7 +92,7 @@ export function PrintTemplatesScreen({ path }: { path: string }) {
       {canEdit && <button type="button" className="button primary" onClick={() => open("new")}><Plus size={15} /> Tambah Template</button>}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat template…" />
       : rows.length === 0 ? <EmptyState icon={FileText} title="Belum ada template" description="Tanpa template, dokumen dicetak dengan tata letak bawaan." />
         : <DataTable rows={rows} title="Template cetak" columns={[

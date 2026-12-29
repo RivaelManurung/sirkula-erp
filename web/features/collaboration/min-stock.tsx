@@ -1,7 +1,7 @@
 "use client";
 
 import { Select } from "@/components/select";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal, formatQty } from "@/lib/decimal";
 import { compareDecimalStrings, computeShortageQty } from "@/lib/finance-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -28,6 +29,7 @@ export function MinStockScreen({ path }: { path: string }) {
   const [editTarget, setEditTarget] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -60,7 +62,7 @@ export function MinStockScreen({ path }: { path: string }) {
       </label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat stok minimum…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada barang di bawah batas minimum" description="Semua stok tersedia berada di atas batas minimum atau batas belum diatur." />
         : <DataTable rows={rows} title="Daftar stok minimum" columns={[

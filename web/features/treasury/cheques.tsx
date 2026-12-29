@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { CircleAlert, CreditCard, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { chequeStatusLabels } from "@/lib/asset-budget-labels";
 import { named, post, text, useList, useOptions, type Row } from "./common";
+import { Toast } from "@/components/toast";
 
 const directions = [{ value: "incoming", label: "Diterima dari pelanggan" }, { value: "outgoing", label: "Diberikan ke pemasok" }];
 const actions = { deposit: "Setor", clear: "Cair", bounce: "Tolak" } as const;
@@ -26,6 +27,7 @@ export function PostDatedChequesScreen({ path }: { path: string }) {
   const [creating, setCreating] = useState(false);
   const [move, setMove] = useState<{ row: Row; action: Action } | null>(null);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const done = (message: string) => { setCreating(false); setMove(null); setNotice(message); reload(); };
@@ -37,7 +39,7 @@ export function PostDatedChequesScreen({ path }: { path: string }) {
       {has(user, "invoices_payments:create") && <button type="button" className="button primary" onClick={() => setCreating(true)}><Plus size={15} /> Catat giro</button>}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat giro…" />
       : rows.length === 0 ? <EmptyState icon={CreditCard} title="Belum ada giro mundur" description="Pelunasan tetap dicatat lewat penerimaan atau pembayaran saat giro cair." />

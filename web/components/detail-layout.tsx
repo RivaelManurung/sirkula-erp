@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Children, useEffect, useState, type ReactNode, type Ref } from "react";
+import { Children, useEffect, useState, type ReactNode, type Ref, useCallback } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Ellipsis, PanelRight } from "lucide-react";
 import { ActionMenu, copyLink } from "./action-menu";
 import { DocumentContext, RelatedDocuments } from "./document-context";
 import { CommentsPanel } from "./comments-panel";
+import { toast } from "@/lib/toast";
+import { Toast } from "@/components/toast";
 
 export type DetailIdentity = {
   entity: string; id: string; branchId?: string; updatedAt?: string; createdAt?: string; postedAt?: string;
@@ -30,6 +32,7 @@ export function DetailLayout({ list, title, status, identity, children, actions,
   const [tab, setTab] = useState("Rincian");
   const [panel, setPanel] = useState(true);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const context = !editing && identity;
   const entries = [...(context || related ? [{
     label: "Terkait", content: <>{context && <RelatedDocuments identity={context} />}{related}</>,
@@ -54,7 +57,7 @@ export function DetailLayout({ list, title, status, identity, children, actions,
         {!editing && <ActionMenu label="Opsi dokumen" icon={<Ellipsis />}>
           {reload && <button type="button" onClick={reload}>Muat ulang</button>}
           <button type="button" onClick={() => void copyLink(href ?? window.location.href)
-            .then(() => setNotice("Tautan disalin."), () => setNotice("Tautan gagal disalin."))}>Salin tautan</button>
+            .then(() => setNotice("Tautan disalin."), () => toast("Tautan gagal disalin.", "warn"))}>Salin tautan</button>
           {print}
           {createHref && <Link href={createHref}>Buat baru</Link>}
         </ActionMenu>}
@@ -62,7 +65,7 @@ export function DetailLayout({ list, title, status, identity, children, actions,
         {primary}
       </div>
     </header>
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {labels.length > 1 && <div className="tabs doc-tabs detail-tabs" role="tablist" aria-label="Bagian dokumen">
       {labels.map((label) => <button key={label} type="button" role="tab" aria-selected={active === label} onClick={() => formTabs ? formTabs.onChange(label) : setTab(label)}>{label}</button>)}
     </div>}

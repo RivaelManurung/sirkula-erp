@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Plus, Timer } from "lucide-react";
 import { formatDecimal } from "@/lib/decimal";
+import { confirmDialog } from "@/lib/confirm";
 import {
   BranchFilter, Header, StatusText, Table, decimalValue, employeeOptions, post, showDate, useHr, useList,
   type Employee, type FormState,
@@ -65,7 +66,7 @@ export function OvertimeScreen({ path }: { path: string }) {
           <button type="button" className="button" onClick={() => act(r.id, "reject", "Lembur ditolak.")}>Tolak</button>
         </>}
         {(r.status === "pending" || r.status === "approved") && hr.can("cancel") &&
-          <button type="button" className="button" onClick={() => window.confirm("Batalkan lembur ini?") && act(r.id, "cancel", "Lembur dibatalkan.")}>Batalkan</button>}
+          <button type="button" className="button" onClick={async () => await confirmDialog("Batalkan lembur ini?", "Batalkan lembur") && act(r.id, "cancel", "Lembur dibatalkan.")}>Batalkan</button>}
       </span> },
     ]} />
   </>;

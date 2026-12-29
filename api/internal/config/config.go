@@ -24,16 +24,19 @@ type Config struct {
 	GotenbergURL        string
 	BackupPassphrase    string
 	HRDataKey           string
-	BackupDir           string
-	BackupOffsiteDir    string
-	BackupAutoEnabled   bool
-	UploadDir           string
-	SeedAdminName       string
-	SeedAdminEmail      string
-	SeedAdminPassword   string
-	EmbeddedPGPort      uint32
-	EmbeddedPGData      string
-	AppDBPassword       string
+	// SigningKey (min. 32 karakter) mengaktifkan tanda tangan elektronik.
+	SigningKey        string
+	PublicBaseURL     string
+	BackupDir         string
+	BackupOffsiteDir  string
+	BackupAutoEnabled bool
+	UploadDir         string
+	SeedAdminName     string
+	SeedAdminEmail    string
+	SeedAdminPassword string
+	EmbeddedPGPort    uint32
+	EmbeddedPGData    string
+	AppDBPassword     string
 }
 
 var placeholderSecrets = map[string]bool{
@@ -119,6 +122,8 @@ func Load() (*Config, error) {
 		TrustedProxies:      trustedProxies,
 		GotenbergURL:        strings.TrimSpace(os.Getenv("GOTENBERG_URL")),
 		BackupPassphrase:    strings.TrimSpace(os.Getenv("BACKUP_PASSPHRASE")),
+		SigningKey:          strings.TrimSpace(os.Getenv("SIGNING_KEY")),
+		PublicBaseURL:       strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")),
 		HRDataKey:           strings.TrimSpace(os.Getenv("HR_DATA_KEY")),
 		BackupDir:           getEnv("BACKUP_DIR", "./backups"),
 		BackupOffsiteDir:    strings.TrimSpace(os.Getenv("BACKUP_OFFSITE_DIR")),

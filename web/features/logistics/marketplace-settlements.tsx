@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CheckCircle2, CircleAlert, Plus, ShieldAlert, Store } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -10,6 +10,7 @@ import { api, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { formatDecimal, parseIdrAmount } from "@/lib/decimal";
 import { computeSettlementDiff, settlementStatusLabels, sumF6Decimals } from "@/lib/asset-budget-labels";
+import { Toast } from "@/components/toast";
 
 type Settlement = {
   id: string; number: string; branchName: string; customerName: string; platform: string; period: string; payoutDate: string;
@@ -45,6 +46,7 @@ export function MarketplaceSettlementsScreen({ path }: { path: string }) {
   const [confirm, setConfirm] = useState<Settlement | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function MarketplaceSettlementsScreen({ path }: { path: string }) {
     </PageHeader>
     <p className="notice" role="status">Bruto − fee − ongkir − pajak − PPh 22 = dana cair. Tarif PPh 22 dari konfigurasi bertanggal efektif (belum diverifikasi).</p>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat settlement…" />
       : rows.length === 0 ? <EmptyState icon={Store} title="Belum ada settlement marketplace" description="Masukkan laporan pencairan untuk mencocokkan faktur dan dana cair." />

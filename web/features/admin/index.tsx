@@ -154,6 +154,10 @@ export function UsersScreen() {
           title: "Cabut sesi pengguna", label: "Cabut sesi", path: `${path}/revoke-sessions`,
           description: "Semua sesi aktif pengguna ini akan berakhir.", fields: [reason()],
         }) }] : []),
+        ...(canManage(row) ? [{ label: "Reset tanda tangan", edit: () => ({
+          title: `Reset tanda tangan — ${str(row, "name")}`, label: "Reset tanda tangan", path: `${path}/signing/reset`,
+          description: "Untuk ponsel yang hilang. Pengguna harus mengaktifkan ulang; tanda tangan lama tetap berlaku.", fields: [reason(true)],
+        }) }] : []),
         ...(canEdit && (row.lockedUntil || Number.isInteger(row.failedLoginAttempts) && row.failedLoginAttempts !== 0) ? [{ label: "Buka kunci", edit: () => ({
           title: "Buka kunci pengguna", label: "Buka kunci", path: `${path}/unlock`, fields: [reason()],
         }) }] : []),

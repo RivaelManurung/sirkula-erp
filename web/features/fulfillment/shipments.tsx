@@ -1,7 +1,7 @@
 "use client";
 
 import { today } from "@/lib/business-date";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Truck } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { loadAll } from "../catalog/options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { makeF5IdempotencyKey, shipmentStatusLabels } from "@/lib/distribution-labels";
+import { Toast } from "@/components/toast";
 
 const statusLabels = { ...shipmentStatusLabels, in_transit: { label: "Dalam perjalanan", tone: "warn" as const } };
 const eventOptions = [
@@ -33,6 +34,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
   const [eventTarget, setEventTarget] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat pengiriman…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada pengiriman" description="Catat ekspedisi, sopir, kendaraan, nomor resi, dan bukti terima surat jalan." />
         : <DataTable rows={rows} title="Daftar pengiriman dan ekspedisi" columns={[

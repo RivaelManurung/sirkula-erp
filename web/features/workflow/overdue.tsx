@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { BellRing, CircleAlert, Clock, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Select } from "@/components/select";
@@ -9,6 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { docLabel, formatDate } from "./labels";
+import { Toast } from "@/components/toast";
 
 type Overdue = {
   id: string; docType: string; docNumber: string | null; branchName: string; amount: string;
@@ -21,6 +22,7 @@ export function OverdueApprovalsScreen({ path }: { path: string }) {
   const [hours, setHours] = useState("24");
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export function OverdueApprovalsScreen({ path }: { path: string }) {
       <button type="button" className="button primary" disabled={busy || !rows?.length} onClick={() => void escalate()}><BellRing size={15} /> Kirim Pengingat</button>
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     <div className="filters">
       <label className="filter-field"><span>Menunggu lebih dari</span>
         <Select value={hours} onChange={(e) => setHours(e.target.value)}>

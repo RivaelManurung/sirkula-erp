@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { CalendarClock, CircleAlert, Play, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { recurringFrequencyLabels, recurringKindLabels } from "@/lib/asset-budget-labels";
 import { accountOptions, named, post, text, useList, useOptions, type Row } from "./common";
+import { Toast } from "@/components/toast";
 
 const frequencies = Object.entries(recurringFrequencyLabels).map(([value, label]) => ({ value, label }));
 
@@ -22,6 +23,7 @@ export function RecurringJournalsScreen({ path }: { path: string }) {
   const accounts = useOptions("/accounts");
   const [form, setForm] = useState<"create" | "run" | Row | null>(null);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const canCreate = has(user, "accounting:create");
@@ -33,7 +35,7 @@ export function RecurringJournalsScreen({ path }: { path: string }) {
       {canCreate && <button type="button" className="button primary" onClick={() => setForm("create")}><Plus size={15} /> Tambah template</button>}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat jurnal berulang…" />
       : rows.length === 0 ? <EmptyState icon={CalendarClock} title="Belum ada jurnal berulang" description="Template menghasilkan draft jurnal per periode." />

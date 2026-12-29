@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { BarChart3, CircleAlert, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -12,6 +12,7 @@ import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { budgetControlModeLabels } from "@/lib/asset-budget-labels";
 import { accountOptions, named, post, text, useList, useOptions, type Row } from "./common";
+import { Toast } from "@/components/toast";
 
 const modes = [{ value: "warn", label: "Peringatan" }, { value: "block", label: "Blokir" }];
 
@@ -30,6 +31,7 @@ export function BudgetsScreen({ path }: { path: string }) {
   const projects = useOptions("/dimensions?kind=project");
   const [form, setForm] = useState<"create" | Row | null>(null);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const canCreate = has(user, "accounting:create");
@@ -61,7 +63,7 @@ export function BudgetsScreen({ path }: { path: string }) {
       </Select></label>
     </div>
     {(budgets.problem || actual.problem) && <div className="form-message" role="alert"><p>{budgets.problem || actual.problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!budgets.rows ? <EmptyState icon={CircleAlert} title="Memuat anggaran…" />
       : budgets.rows.length === 0 ? <EmptyState icon={BarChart3} title="Belum ada anggaran" description="Anggaran per akun, cabang, dan dimensi." />

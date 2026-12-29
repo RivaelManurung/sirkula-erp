@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, ShieldAlert } from "lucide-react";
 import { ClosingChecks, closingErrorDetails, type ClosingCheck } from "@/components/closing-checks";
 import { PageHeader } from "@/components/page-header";
@@ -10,6 +10,7 @@ import { api, ApiError, has } from "@/lib/api";
 import { showDate } from "@/lib/business-date";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -53,6 +54,7 @@ export function ClosingScreen({ path }: { path: string }) {
   const [reopenYear, setReopenYear] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -99,7 +101,7 @@ export function ClosingScreen({ path }: { path: string }) {
   return <>
     <PageHeader title={screen.title} />
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     <section style={{ marginBottom: 24 }}>
       <h2>Tutup periode bulanan</h2>

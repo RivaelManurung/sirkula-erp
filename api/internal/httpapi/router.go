@@ -29,6 +29,7 @@ import (
 	"sirkula/api/internal/purchasing"
 	"sirkula/api/internal/sales"
 	"sirkula/api/internal/shared"
+	"sirkula/api/internal/signing"
 	"sirkula/api/internal/system"
 	"sirkula/api/internal/tax"
 )
@@ -87,6 +88,12 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 		collections:   collections.NewService(pool),
 	}
 
+	baseURL := cfg.PublicBaseURL
+	if baseURL == "" && len(cfg.TrustedOrigins) > 0 {
+		baseURL = cfg.TrustedOrigins[0]
+	}
+	signing.Configure(pool, cfg.SigningKey, baseURL)
+
 	r := gin.New()
 	if len(cfg.TrustedProxies) > 0 {
 		if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
@@ -109,12 +116,15 @@ func NewRouter(cfg *config.Config, pool *pgxpool.Pool, authSvc *auth.Service, sy
 	api.POST("/auth/sign-in/email", s.handleLogin) // Alias guarded with the exact same handler!
 	api.POST("/auth/logout", s.handleLogout)
 
+	s.registerPublicSigningRoutes(api)
+
 	// Protected endpoints: ALL require valid session cookie
 	prot := api.Group("")
 	prot.Use(s.requireAuth())
 
 	// Auth
 	prot.GET("/auth/me", s.handleMe)
+	s.registerSigningRoutes(prot)
 
 	// Company (ADM-05)
 	prot.GET("/company", s.handleGetCompany)

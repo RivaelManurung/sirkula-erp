@@ -13,7 +13,7 @@ import { DocTabs } from "@/components/doc-tabs";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
@@ -54,6 +54,8 @@ import {
 import { DecimalInput } from "./decimal-input";
 import "@/components/document-page.css";
 import { Select } from "@/components/select";
+import { toast } from "@/lib/toast";
+import { Toast } from "@/components/toast";
 
 function emptyHeader(cfg: SalesDocConfig, o: SalesOpts, ctx: SalesCtx): Dict {
   const out: Dict = {};
@@ -136,6 +138,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   ]), (ids) => setRows((current) => current.filter((_, index) => !ids.includes(index))));
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(!id);
   const unitsByItem = useItemUnits(editing ? rows.map((row) => row.itemId) : []);
@@ -528,7 +531,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
       }
       if (res.data) setDoc(res.data);
       setEditing(false);
-      setNotice([msg, res.data?.priceWarning].filter(Boolean).join(" "));
+      setNotice(msg ?? "");
+      if (res.data?.priceWarning) toast(String(res.data.priceWarning), "warn");
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Aksi gagal.");
     } finally {
@@ -579,7 +583,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         );
         setNotice(`Batch dengan kedaluwarsa terdekat dipilih: ${String(first.batchNo)}.`);
       } else {
-        setNotice("Tidak ada batch tersedia yang memenuhi syarat sisa umur.");
+        toast("Tidak ada batch tersedia yang memenuhi syarat sisa umur.", "warn");
       }
     } catch (e: unknown) {
       setProblem(e instanceof ApiError ? e.message : "Gagal memuat saran batch.");
@@ -848,11 +852,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             <p>{problem}</p>
           </div>
         )}
-        {notice && (
-          <p className="notice success-notice" role="status">
-            {notice}
-          </p>
-        )}
+        <Toast message={notice} onShown={clearNotice} />
 
 
         {cfg.slug === "sales-orders" && exposure && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, FolderTree, Plus, ShieldAlert } from "lucide-react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
@@ -10,6 +10,7 @@ import { api, has } from "@/lib/api";
 import { assetMethodLabels, fiscalGroupLabels } from "@/lib/asset-budget-labels";
 import { screens } from "@/lib/navigation";
 import { accountOptions, type Account } from "./shared";
+import { Toast } from "@/components/toast";
 
 type Category = {
   id: string;
@@ -38,6 +39,7 @@ export function AssetCategoriesScreen({ path }: { path: string }) {
   const [editing, setEditing] = useState<Category | "new" | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -75,7 +77,7 @@ export function AssetCategoriesScreen({ path }: { path: string }) {
     </PageHeader>
 
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat kategori aset…" />
       : rows.length === 0 ? <EmptyState icon={FolderTree} title="Belum ada kategori aset" description="Tambahkan kategori beserta akun dan kelompok penyusutan fiskalnya." />

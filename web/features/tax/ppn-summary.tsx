@@ -3,7 +3,7 @@
 import { showDate, today } from "@/lib/business-date";
 import { Select } from "@/components/select";
 import { MonthInput } from "@/components/month-input";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -14,6 +14,7 @@ import { screens } from "@/lib/navigation";
 import { readCsv } from "@/lib/csv";
 import { formatDecimal, parseIdrAmount } from "@/lib/decimal";
 import { formatPeriodLabel, inputVatMatchStatusLabels } from "@/lib/finance-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -44,6 +45,7 @@ export function PPNSummaryScreen({ path }: { path: string }) {
   const [readingFile, setReadingFile] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -130,7 +132,7 @@ export function PPNSummaryScreen({ path }: { path: string }) {
         </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {importing && (
       <form onSubmit={importMatches} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16, marginBottom: 16, maxWidth: 820 }}>

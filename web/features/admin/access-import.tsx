@@ -1,7 +1,7 @@
 "use client";
 
 import { FileInput } from "@/components/file-input";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, useCallback } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FileFormatInput, TransferColumns } from "@/components/transfer-options";
@@ -16,6 +16,7 @@ import { useSession } from "@/components/session";
 import { DataTable, EmptyState } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { Select } from "@/components/select";
+import { Toast } from "@/components/toast";
 
 function findSetting(path: string) {
   return settings.find((item) => item.path === path)!;
@@ -32,6 +33,7 @@ export function UserDefaultsScreen() {
     resolvedWarehouseId: string | null;
   }>();
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [error, setError] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("");
   const [defaultWarehouse, setDefaultWarehouse] = useState("");
@@ -83,7 +85,7 @@ export function UserDefaultsScreen() {
         <KeyRound /> Ganti kata sandi
       </button>
     </PageHeader>
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {error && <p className="form-message" style={{ margin: "12px 16px" }} role="alert">{error}</p>}
     <div className="panel" style={{ maxWidth: 640 }}>
       <form onSubmit={saveDefaults} className="form-fields">
@@ -250,6 +252,7 @@ const purchaseOrderImport: ImportKind = {
 export function PurchaseOrderImportScreen() {
   const user = useSession();
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   if (!canImportKind(user, purchaseOrderImport.kind)) {
     return <EmptyState icon={ShieldCheck} title="Akses impor pesanan pembelian ditolak" />;
   }
@@ -274,6 +277,7 @@ export function ImportsScreen() {
   const [kindError, setKindError] = useState("");
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState<{ message: string; kind: string }>();
+  const clearNotice = useCallback(() => setNotice(undefined), []);
   useEffect(() => {
     const controller = new AbortController();
     api<{ data: ImportKind[] | null }>("/imports/kinds", { signal: controller.signal })
@@ -286,8 +290,8 @@ export function ImportsScreen() {
   const requested = allowed.find((entry) => entry.kind === requestedKind);
   return <>
     <PageHeader title={screen.title} />
-    {notice && (notice.kind === "purchase_orders" ? <PurchaseOrderImportNotice message={notice.message} />
-      : <p className="notice" role="status">{notice.message}</p>)}
+    {notice?.kind === "purchase_orders" && <PurchaseOrderImportNotice message={notice.message} />}
+    <Toast message={notice?.kind === "purchase_orders" ? "" : notice?.message} onShown={clearNotice} />
     {kindError ? <p className="form-message" role="alert">{kindError}</p> : !kinds ? <p className="muted" role="status">Memuat jenis impor…</p>
       : requestedKind === "purchase_orders" && !requested ? <p className="notice">Impor pesanan pembelian tidak tersedia untuk akun ini.</p>
       : allowed.length ? <ImportWizard key={requestedKind} kinds={allowed} requestedKind={requestedKind} onCommit={(message, kind) => {

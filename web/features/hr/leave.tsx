@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalendarDays, Plus } from "lucide-react";
 import { formatQty } from "@/lib/decimal";
+import { confirmDialog } from "@/lib/confirm";
 import {
   BranchFilter, Denied, Header, StatusText, Table, Tabs, decimalValue, employeeOptions, post, showDate, todayIso, useHr, useList,
   type Employee, type FormState,
@@ -88,7 +89,7 @@ export function LeaveScreen({ path }: { path: string }) {
           <button type="button" className="button" onClick={() => decide(r.id, "reject", "Pengajuan ditolak.")}>Tolak</button>
         </>}
         {(r.status === "pending" || r.status === "approved") && hr.can("cancel") &&
-          <button type="button" className="button" onClick={() => window.confirm("Batalkan pengajuan ini?") && decide(r.id, "cancel", "Pengajuan dibatalkan.")}>Batalkan</button>}
+          <button type="button" className="button" onClick={async () => await confirmDialog("Batalkan pengajuan ini?", "Batalkan pengajuan") && decide(r.id, "cancel", "Pengajuan dibatalkan.")}>Batalkan</button>}
       </span> },
     ]} /> : <>
       <Table list={balances} title="Saldo cuti" hint="Gunakan Berikan hak cuti atau Penyesuaian." columns={[

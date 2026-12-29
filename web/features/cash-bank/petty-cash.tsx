@@ -5,7 +5,7 @@ import { showDate, today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { ResourceList, type ListConfig, type Pair, str } from "@/components/resource-list";
 import { PageHeader } from "@/components/page-header";
@@ -18,6 +18,7 @@ import { screens } from "@/lib/navigation";
 import { formatDecimal, formatUnitPrice, parseIdrAmount } from "@/lib/decimal";
 import { expenseKindLabels, makeIdempotencyKey } from "@/lib/finance-labels";
 import { statusColumn } from "@/lib/screen-fields";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { value: string; label: string };
@@ -121,6 +122,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
   const [taxes, setTaxes] = useState<Option[]>([]);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
   const [kindFilter, setKindFilter] = useState("");
   const [creating, setCreating] = useState(false);
@@ -267,7 +269,7 @@ export function ExpenseClaimsScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     {!creating && problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice success-notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {creating && <Dialog trackChanges size="wide" title={editing ? "Ubah draf klaim" : "Klaim baru"} onClose={() => setCreating(false)}>
       <form onSubmit={saveClaim}>

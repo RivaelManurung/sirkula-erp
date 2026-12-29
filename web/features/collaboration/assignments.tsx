@@ -1,7 +1,7 @@
 "use client";
 
 import { Select } from "@/components/select";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { assignmentStatusLabels } from "@/lib/finance-labels";
 import { documentKinds, documentOptions, type DocumentOption } from "@/lib/document-options";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { value: string; label: string };
@@ -33,6 +34,7 @@ export function AssignmentsScreen({ path }: { path: string }) {
   const [documents, setDocuments] = useState<DocumentOption[]>([]);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -71,7 +73,7 @@ export function AssignmentsScreen({ path }: { path: string }) {
         </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat tugas…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada tugas" description="Dokumen yang ditugaskan ke Anda akan muncul di sini." />
         : <DataTable rows={rows} title="Daftar penugasan dokumen" columns={[

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
+import { confirmDialog } from "@/lib/confirm";
 
 export function useFormHistory(
   id: string,
@@ -27,8 +28,10 @@ export function useFormHistory(
     function back() {
       if (isCurrent() || window.location.href !== entry.url) return;
       const current = leave.current;
-      if (current.busy || (current.dirty && !window.confirm("Buang perubahan yang belum disimpan?"))) {
+      if (current.busy || current.dirty) {
+        // Tetap di halaman dulu; tutup hanya bila pengguna setuju membuang isian.
         push();
+        if (!current.busy) void confirmDialog("Buang perubahan yang belum disimpan?").then((ok) => { if (ok) current.onClose(); });
         return;
       }
       current.onClose();

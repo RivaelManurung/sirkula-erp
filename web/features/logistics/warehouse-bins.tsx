@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, CircleAlert, MapPin, Plus, Search, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { api, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { parseIdrQty, formatQty } from "@/lib/decimal";
 import { makeF6IdempotencyKey } from "@/lib/asset-budget-labels";
+import { Toast } from "@/components/toast";
 
 type Bin = {
   id: string; warehouseId: string; warehouseName: string; code: string; zone: string; aisle: string;
@@ -38,6 +39,7 @@ export function WarehouseBinsScreen({ path }: { path: string }) {
   const [plan, setPlan] = useState<PickPlan | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -86,7 +88,7 @@ export function WarehouseBinsScreen({ path }: { path: string }) {
       </Select>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat lokasi bin…" />
       : rows.length === 0 ? <EmptyState icon={MapPin} title="Belum ada lokasi bin/rak" description="Definisikan lokasi untuk putaway dan pengambilan barang." />

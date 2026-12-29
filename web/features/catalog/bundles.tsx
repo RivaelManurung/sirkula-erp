@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Layers, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState } from "@/components/table";
@@ -11,6 +11,7 @@ import { bundleBody } from "./payload";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatQty } from "@/lib/decimal";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -23,6 +24,7 @@ export function BundlesScreen({ path }: { path: string }) {
   const [showCreate, setShowCreate] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export function BundlesScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat paket jual…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada paket jual" description="Paket jual (bundle) adalah barang induk tanpa stok yang mengeluarkan komponennya saat terjual." />
         : <DataTable rows={rows} title="Daftar paket jual" columns={[

@@ -1,7 +1,7 @@
 "use client";
 
 import { today } from "@/lib/business-date";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState } from "@/components/table";
@@ -15,6 +15,7 @@ import { formatDecimal, formatQty } from "@/lib/decimal";
 import { parseVendorPriceListCsv } from "@/lib/distribution-labels";
 import { itemOptions, loadAll, type ItemOption } from "../catalog/options";
 import { priceListBody, priceListImportBody } from "./payload";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; name: string };
@@ -37,6 +38,7 @@ export function VendorPriceListsScreen({ path }: { path: string }) {
   const [csvText, setCsvText] = useState("");
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -115,7 +117,7 @@ export function VendorPriceListsScreen({ path }: { path: string }) {
     </PageHeader>
 
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat daftar harga pemasok…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada daftar harga pemasok" description="Tambahkan harga per pemasok dengan masa berlaku dan lead time." />

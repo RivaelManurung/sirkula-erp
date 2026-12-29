@@ -8,6 +8,7 @@ import {
 } from "@/lib/rbac";
 import { useRbacData } from "./rbac-data";
 import { PermissionText, RiskWarnings } from "./permission-display";
+import { confirmDialog } from "@/lib/confirm";
 
 export type RoleEdit = { mode: "create" } | { mode: "edit" | "copy"; role: Role };
 
@@ -171,8 +172,8 @@ export function RoleEditor({ edit, catalog, branches, onClose, onSaved }: {
   const initial = useRef(body);
   const dirty = !!reason || !!code || name !== (copying ? "" : role?.name ?? "")
     || description !== (role?.description ?? "") || body !== initial.current;
-  function close() {
-    if (!dirty || window.confirm("Buang perubahan peran yang belum disimpan?")) onClose();
+  async function close() {
+    if (!dirty || await confirmDialog("Buang perubahan peran yang belum disimpan?")) onClose();
   }
 
   return <Dialog className="rbac-dialog" title={copying ? `Salin peran ${role?.name}` : role ? `Ubah peran ${role.name}` : "Tambah peran"}

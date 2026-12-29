@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState } from "@/components/table";
@@ -10,6 +10,7 @@ import { api, ApiError, has } from "@/lib/api";
 import { loadAll } from "./options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; sku?: string; name: string };
@@ -23,6 +24,7 @@ export function ItemVariantsScreen({ path }: { path: string }) {
   const [showCreate, setShowCreate] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -59,7 +61,7 @@ export function ItemVariantsScreen({ path }: { path: string }) {
       </label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat varian…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada varian" description="Tambahkan varian ukuran atau warna untuk barang induk yang dipilih." />
         : <DataTable rows={rows} title="Daftar varian barang" columns={[
@@ -105,6 +107,7 @@ export function ItemSubstitutesScreen({ path }: { path: string }) {
   const [showCreate, setShowCreate] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -151,7 +154,7 @@ export function ItemSubstitutesScreen({ path }: { path: string }) {
       </label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat barang pengganti…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada barang pengganti" description="Tentukan alternatif satu atau dua arah untuk barang yang dipilih." />
         : <DataTable rows={rows} title="Daftar barang pengganti" columns={[
@@ -200,6 +203,7 @@ export function PartnerItemCodesScreen({ path }: { path: string }) {
   const [showCreate, setShowCreate] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -235,7 +239,7 @@ export function PartnerItemCodesScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat kode barang pihak lain…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada kode barang pihak lain" description="Simpan SKU versi pelanggan atau pemasok agar muncul di dokumen cetak." />
         : <DataTable rows={rows} title="Daftar kode barang pemasok dan pelanggan" columns={[

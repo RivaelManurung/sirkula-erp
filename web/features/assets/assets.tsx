@@ -5,7 +5,7 @@ import { Dialog } from "@/components/dialog";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { DetailLayout, DetailSection } from "@/components/detail-layout";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { ArrowLeftRight, Calculator, CircleAlert, History, Landmark, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { ExportButton } from "@/components/export-button";
@@ -18,6 +18,7 @@ import { formatDecimal, formatQty } from "@/lib/decimal";
 import { assetMethodLabels, assetStatusLabels, fiscalGroupLabels, makeF6IdempotencyKey } from "@/lib/asset-budget-labels";
 import { screens } from "@/lib/navigation";
 import { accountOptions, type Account } from "./shared";
+import { Toast } from "@/components/toast";
 
 type Asset = {
   id: string;
@@ -84,6 +85,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
   const [history, setHistory] = useState<{ asset: Asset; rows: HistoryRow[] } | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
 
   useEffect(() => {
     // Daftar pendukung boleh gagal (mis. tanpa hak lihat tagihan); form tetap terbuka.
@@ -289,7 +291,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
         ]}
         primary={canCreate && asset.status !== "disposed" && <button className="button primary" type="button" onClick={() => setOpen({ kind: "edit", asset })}>Ubah</button>}>
         {problem && <p className="form-message" role="alert">{problem}</p>}
-        {notice && <p className="notice" role="status">{notice}</p>}
+        <Toast message={notice} onShown={clearNotice} />
         <DetailSection title="Identitas aset"><dl className="detail-grid">
           <div><dt>Kode</dt><dd>{asset.code}</dd></div><div><dt>Kategori</dt><dd>{asset.categoryName || "—"}</dd></div>
           <div><dt>Cabang</dt><dd>{asset.branchName || "—"}</dd></div><div><dt>Lokasi</dt><dd>{asset.location || "—"}</dd></div>
@@ -315,7 +317,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
       Parameter penyusutan fiskal (PMK 72/2023) <strong>belum diverifikasi</strong>. Periksa sebelum pelaporan SPT.
     </p>}
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat aset tetap…" />
       : rows.length === 0 ? <EmptyState icon={Landmark} title="Belum ada aset tetap" description="Daftarkan aset untuk dikapitalisasi, disusutkan, dipindahkan, atau dilepas." />

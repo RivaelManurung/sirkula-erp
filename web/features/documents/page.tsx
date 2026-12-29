@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CircleAlert, Printer, ShieldAlert } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, useCallback } from "react";
 import { DocumentForm, FormFields, readFormValues, type Field } from "@/components/document-form";
 import { DetailLayout, useDetailNeighbors } from "@/components/detail-layout";
 import { PageHeader } from "@/components/page-header";
@@ -15,6 +15,8 @@ import { documents } from "@/lib/navigation";
 import { documentStatuses, field, options, reason } from "@/lib/screen-fields";
 import { displayDate, documentApiPath, documentHref, documentStatus, documentTitle, type FoundationDocument, type LedgerEvent } from "./model";
 import "@/components/document-page.css";
+import { confirmDialog, guardLink } from "@/lib/confirm";
+import { Toast } from "@/components/toast";
 
 type Transition = "submit" | "approve" | "reject" | "post" | "cancel" | "amend";
 type Problem = { message: string; status?: number };
@@ -93,6 +95,7 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
   const [formVersion, setFormVersion] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -148,10 +151,7 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
       if (!(event.target instanceof Element) || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const link = event.target.closest<HTMLAnchorElement>("a[href]");
       if (!link || link.target === "_blank" || link.hasAttribute("download") || link.href === window.location.href) return;
-      if (!window.confirm("Buang perubahan yang belum disimpan?")) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      guardLink(event, link, "Buang perubahan yang belum disimpan?");
     }
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", checkNavigation, true);
@@ -181,8 +181,8 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
     return () => window.removeEventListener("keydown", shortcut);
   }, [canPost, dirty, showForm, showSave]);
 
-  function reload() {
-    if (dirty && !window.confirm("Muat ulang dan buang perubahan yang belum disimpan?")) return;
+  async function reload() {
+    if (dirty && !await confirmDialog("Muat ulang dan buang perubahan yang belum disimpan?")) return;
     setAction(undefined);
     setReadProblem(undefined);
     setProblem(undefined);
@@ -324,8 +324,8 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
         }}>Ubah dokumen</button>,
         ...(showActions ? actions.filter((name) => name !== primaryAction).map((name) => <button type="button" key={name}
           aria-keyshortcuts={name === "post" ? "Control+Enter Meta+Enter" : undefined} onClick={() => openAction(name)}>{transitions[name].label}</button>) : []),
-        editing && <button key="cancel" type="button" disabled={saving} onClick={() => {
-          if (dirty && !window.confirm("Buang perubahan yang belum disimpan?")) return;
+        editing && <button key="cancel" type="button" disabled={saving} onClick={async () => {
+          if (dirty && !await confirmDialog("Buang perubahan yang belum disimpan?")) return;
           setDirty(false);
           setEditing(false);
           setProblem(undefined);
@@ -348,7 +348,7 @@ function DocumentWorkspace({ id, copyFrom, user }: { id?: string; copyFrom?: str
         {readProblem && <div className="form-message" role="alert">
           <p>{readProblem.message}</p><button className="button" onClick={reload}>Muat ulang dokumen</button>
         </div>}
-        {notice && <p className="document-notice muted" role="status">{notice}</p>}
+        <Toast message={notice} onShown={clearNotice} />
       </div>
       {canReadLedger && <nav className="document-tabs" aria-label="Bagian dokumen">
         <button className="button" aria-pressed={detailsVisible} onClick={() => setTab("details")}>Rincian</button>

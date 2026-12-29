@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { CalendarRange, CircleAlert, Play, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { deferredKindLabels } from "@/lib/asset-budget-labels";
 import { accountOptions, named, periodField, post, text, useList, useOptions } from "./common";
+import { Toast } from "@/components/toast";
 
 const statuses: Record<string, { label: string; tone?: "good" | "bad" }> = {
   active: { label: "Berjalan" }, completed: { label: "Selesai", tone: "good" }, cancelled: { label: "Dibatalkan", tone: "bad" },
@@ -24,6 +25,7 @@ export function DeferredSchedulesScreen({ path }: { path: string }) {
   const accounts = useOptions("/accounts");
   const [form, setForm] = useState<"create" | "recognize" | null>(null);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
   const done = (message: string) => { setForm(null); setNotice(message); reload(); };
@@ -34,7 +36,7 @@ export function DeferredSchedulesScreen({ path }: { path: string }) {
       {has(user, "accounting:create") && <button type="button" className="button primary" onClick={() => setForm("create")}><Plus size={15} /> Tambah jadwal</button>}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat jadwal…" />
       : rows.length === 0 ? <EmptyState icon={CalendarRange} title="Belum ada jadwal" description="Pendapatan atau beban yang diakui bertahap sesuai periode layanan." />

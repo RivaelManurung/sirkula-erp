@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sirkula/api/internal/shared"
+	"sirkula/api/internal/signing"
 )
 
 // Field adalah pasangan label dan isi pada blok informasi.
@@ -140,7 +141,7 @@ thead{display:table-header-group}tr{break-inside:avoid}
 .body .totals tr.grand td{border-top:2px solid #16181d;border-bottom:1px solid #16181d;padding:7px 8px;font-size:14px;font-weight:700;color:#16181d}
 .sched{margin-top:16px;break-inside:avoid}
 .signs{display:flex;justify-content:space-between;gap:24px;margin-top:34px;break-inside:avoid}.sign{width:52mm;text-align:center}
-.sign .space{height:64px;border-bottom:1px solid #16181d;margin-bottom:5px}.sign small{display:block;color:#6b7280}
+.sign .space{height:64px;border-bottom:1px solid #16181d;margin-bottom:5px}.sign small{display:block;color:#6b7280}.sign .qr{width:26mm;height:26mm;margin:4px auto;display:block;image-rendering:pixelated}
 .foot{margin-top:auto;padding-top:10px;border-top:1px solid #e5e7eb;display:flex;justify-content:space-between;color:#9ca3af;font-size:10px}
 .wm{position:absolute;top:45%;left:0;right:0;text-align:center;font-size:96px;font-weight:800;letter-spacing:10px;color:rgba(185,28,28,.09);transform:rotate(-24deg);pointer-events:none}
 @media print{body{background:#fff}.sheet{width:auto;min-height:265mm;margin:0;padding:0;box-shadow:none;overflow:visible}.hint{display:none}}`
@@ -377,12 +378,33 @@ func Render(ctx context.Context, q querier, d Document) string {
 			signers = append(signers, signer)
 		}
 	}
+	// Tanda tangan elektronik yang masih sah menggantikan kotak manual terakhir.
+	var signed []signing.Signature
+	if list, err := signing.Current().List(ctx, q, d.DocType, d.ID); err == nil {
+		for _, g := range list {
+			if g.State == "valid" {
+				signed = append(signed, g)
+			}
+		}
+	}
+	if len(signed) > 0 {
+		// Hanya kotak penyetuju kita yang diganti; kotak penerima atau pemasok tetap.
+		for i, signer := range signers {
+			if signer.Label == "Hormat kami" || signer.Label == "Disetujui oleh" || strings.Contains(signer.Name, "{{disetujui_oleh}}") {
+				signers = append(signers[:i:i], signers[i+1:]...)
+				break
+			}
+		}
+	}
 	for _, signer := range signers {
 		under := `<small>Nama jelas dan tanggal</small>`
 		if who := strings.TrimSpace(fill.Replace(signer.Name)); who != "" {
 			under = `<strong>` + esc(who) + `</strong>`
 		}
 		w(`<div class="sign"><div>` + esc(fill.Replace(signer.Label)) + `</div><div class="space"></div>` + under + `</div>`)
+	}
+	for _, g := range signed {
+		w(`<div class="sign"><div>Disetujui secara elektronik</div><img class="qr" alt="QR verifikasi" src="` + signing.QR(g) + `"><strong>` + esc(g.Name) + `</strong><small>` + esc(shared.FormatWIB(g.At)) + `</small></div>`)
 	}
 	w(`</div><div style="height:16px"></div><footer class="foot"><span>` + esc(strings.TrimSpace(name+" · "+d.Number)) + `</span><span>Dicetak: ` + esc(shared.FormatWIB(time.Now())) + `</span></footer></main></body></html>`)
 	return b.String()

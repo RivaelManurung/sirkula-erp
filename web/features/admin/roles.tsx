@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, useCallback } from "react";
 import { ResourceList, type Row } from "@/components/resource-list";
 import { DetailSection } from "@/components/detail-layout";
 import { Dialog } from "@/components/dialog";
@@ -13,6 +13,8 @@ import { choices, pairs, q } from "@/lib/screen-fields";
 import { PermissionText, RiskWarnings } from "./permission-display";
 import { useRbacData } from "./rbac-data";
 import { RoleEditor, type RoleEdit } from "./role-editor";
+import { toast } from "@/lib/toast";
+import { Toast } from "@/components/toast";
 
 export function AccessSelection({ roles, catalog, assigned }: { roles: Role[]; catalog: RoleCatalog; assigned: string[] }) {
   const [selected, setSelected] = useState(assigned);
@@ -106,6 +108,7 @@ export function RoleList({ screen, toolbar, canEdit }: { screen: Screen; toolbar
   const [edit, setEdit] = useState<RoleEdit>();
   const [audit, setAudit] = useState<Role>();
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
   const roleInfo = pairs({ name: "Nama peran", code: "Kode", description: "Deskripsi" });
   const canOpenEditor = canEdit && !!catalog.data && !branchList.loading;
@@ -116,7 +119,7 @@ export function RoleList({ screen, toolbar, canEdit }: { screen: Screen; toolbar
   }
 
   return <>
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {(catalog.error || branchList.error) && <p className="form-message" role="alert">
       {catalog.error || branchList.error} <button type="button" className="button" onClick={catalog.error ? catalog.retry : branchList.retry}>Coba lagi</button>
     </p>}
@@ -144,7 +147,8 @@ export function RoleList({ screen, toolbar, canEdit }: { screen: Screen; toolbar
     }} />
     {edit && catalog.data && <RoleEditor edit={edit} catalog={catalog.data} branches={branches} onClose={() => setEdit(undefined)}
       onSaved={(warnings) => {
-        setNotice(warnings.length ? warnings.join(" · ") : "Peran tersimpan.");
+        if (warnings.length) toast(warnings.join(" · "), "warn");
+        else setNotice("Peran tersimpan.");
         setEdit(undefined);
         setRevision((current) => current + 1);
       }} />}

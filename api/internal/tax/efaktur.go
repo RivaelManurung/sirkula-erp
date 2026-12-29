@@ -338,7 +338,7 @@ func (s *Service) UpdateEFakturStatus(ctx context.Context, actorID, invoiceID st
 	`, invID).Scan(
 		&out.InvoiceID, &out.DocNumber, &out.BranchID, &out.CustomerID, &out.CustomerName, &out.CustomerNPWP,
 		&out.DocDate, &out.PostingDate, &out.Period,
-		&out.Subtotal, &out.DiscountTotal, &out.DPP, &out.TaxTotal, &out.GrandTotal,
+		&out.Subtotal, &out.DiscountTotal, &out.NetAmount, &out.DPP, &out.TaxTotal, &out.GrandTotal,
 		&out.EFakturStatus, &out.EFakturNumber, &out.TaxTransactionCode,
 		&out.EFakturReplacementOf, &out.EFakturReason,
 		&out.EFakturExportedAt, &out.EFakturApprovedAt, &out.StampDutyRequired,

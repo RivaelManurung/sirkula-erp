@@ -3,7 +3,7 @@
 import { currentMonthStart, showDate, today } from "@/lib/business-date";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Printer, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -15,6 +15,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { addDecimal, compareDecimal, formatDecimal, parseSignedIdrAmount, subDecimal } from "@/lib/decimal";
 import { parseBankStatementCsv, sha256Hex } from "@/lib/finance-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { value: string; label: string };
@@ -49,6 +50,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
   const [unmatchTarget, setUnmatchTarget] = useState<{ statementLineId: string; journalLineId: string } | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   const [bankAccountId, setBankAccountId] = useState("");
@@ -190,7 +192,7 @@ export function BankReconciliationScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     {!importing && problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {importing && <Dialog trackChanges size="wide" title="Impor rekening koran" onClose={() => setImporting(false)}>
       <form onSubmit={handleImport}>

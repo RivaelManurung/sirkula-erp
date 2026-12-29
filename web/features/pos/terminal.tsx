@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { CircleAlert, Printer, RotateCcw, Search, ShieldAlert, ShoppingCart, Trash2, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -22,6 +22,7 @@ import {
   sumMoneyStrings,
 } from "@/lib/distribution-labels";
 import { returnableLines, returnBody, type ReturnLine } from "./payload";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type CartLine = {
@@ -73,6 +74,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
   const [returnTarget, setReturnTarget] = useState<{ sale: Rec; lines: ReturnLine[] } | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const submission = useRef(false);
   const attempt = useRef<{ body: string; createKey: string; postKey: string; sale?: Rec } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -275,7 +277,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
     </PageHeader>
 
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: "12px 16px 0", minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(280px, 1fr)", gap: 20, marginBottom: 28 }}>
       <section>

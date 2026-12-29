@@ -10,6 +10,7 @@ import type { Option } from "./filter-bar";
 import { Select } from "@/components/select";
 import { MonthInput } from "./month-input";
 import { DateInput } from "@/components/date-input";
+import { confirmDialog, guardLink } from "@/lib/confirm";
 
 export type Field = {
   name: string;
@@ -51,8 +52,8 @@ export function DocumentForm({ title, description, fields, size, submitLabel = "
   const [errorDetails, setErrorDetails] = useState<unknown>();
   const [conflict, setConflict] = useState(false);
 
-  function close() {
-    if (!busy && (!dirty || window.confirm("Buang perubahan yang belum disimpan?"))) onClose();
+  async function close() {
+    if (!busy && (!dirty || await confirmDialog("Buang perubahan yang belum disimpan?"))) onClose();
   }
 
   useFormHistory(formId, !fullPage || dirty || busy, busy, dirty, onClose, skipBackRef);
@@ -122,10 +123,11 @@ export function DocumentForm({ title, description, fields, size, submitLabel = "
       </div>
       {!pageForm && <footer className="form-footer">
         {fullHref && <Link replace className="button form-full-link" href={fullHref} onClick={(event) => {
-          if (busy || (dirty && !window.confirm("Buka form lengkap dan buang perubahan di modal?"))) {
+          if (busy) {
             event.preventDefault();
             return;
           }
+          if (dirty && guardLink(event, event.currentTarget, "Buka form lengkap dan buang perubahan di modal?")) return;
           skipBackRef.current = true;
         }}>Buka form lengkap</Link>}
         {buttons}

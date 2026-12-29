@@ -484,7 +484,7 @@ tbody tr.clickable { cursor: pointer; }
 :root[data-table-density="comfortable"] { --table-row-height: 42px; }
 :focus-visible { outline-color: var(--accent-ink); }
 .button.primary, .button.primary:hover:not(:disabled) { background: var(--accent-button); color: #fff; }
-.sidebar-link[aria-current], .rail-button[aria-current] { box-shadow: inset 2px 0 var(--accent-ink); color: var(--accent-ink); }
+.sidebar-link[aria-current], .rail-button[aria-current] { color: var(--accent-ink); }
 .company-logo, .company-logo-preview { display: block; width: 32px; height: 32px; object-fit: contain; border-radius: 6px; }
 .company-logo-preview { width: 52px; height: 52px; }
 /* Kepala tabel berupa pita lembut membulat dengan pemisah kolom pendek. */
@@ -750,3 +750,25 @@ fieldset.form-fields.row-card,
 .stamp p { display: grid; margin: 0; font-size: 12px; line-height: 1.45; }
 .stamp strong { font-weight: 500; }
 @media (max-width: 600px) { .timeline dl > div { grid-template-columns: 1fr; gap: 0; } .timeline time { margin-left: 0; width: 100%; } }
+
+.signature-row { display: grid; gap: 2px; margin-bottom: 10px; font-size: 12px; }
+.signing-enroll { display: grid; justify-items: center; gap: 8px; }
+.signing-enroll code { overflow-wrap: anywhere; user-select: all; }
+/* Ikon navigasi lebih besar dari ikon kontrol biasa. */
+.rail-button { width: 38px; height: 38px; }
+.rail-button svg { width: 21px; height: 21px; }
+.sidebar-link { min-height: 34px; gap: 10px; }
+.sidebar-link svg { width: 19px; height: 19px; }
+.confirm-dialog { width: min(360px, calc(100vw - 32px)); padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--canvas); color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / .18); }
+.confirm-dialog::backdrop { background: rgb(0 0 0 / .35); }
+.confirm-dialog p { margin: 0 0 16px; }
+.confirm-dialog div { display: flex; justify-content: flex-end; gap: 8px; }
+.toasts { position: fixed; inset: auto 16px 16px auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; width: min(360px, calc(100vw - 32px)); }
+.toasts:popover-open { display: flex; flex-direction: column; gap: 8px; }
+.toast { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--canvas); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .14); animation: toast-in .16s ease-out; }
+.toast::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--green); }
+.toast.warn::before { background: var(--amber); }
+.toast p { flex: 1; margin: 0; }
+.toast-close { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 16px; line-height: 1.2; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

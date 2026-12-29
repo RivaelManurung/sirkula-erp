@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
 import { SecretDialog } from "./secret-dialog";
+import { confirmDialog } from "@/lib/confirm";
 
 type Token = {
   id: string; name: string; prefix: string; userName: string; scopes: string[]; branchNames: string[];
@@ -47,7 +48,7 @@ export function ApiTokensScreen({ path }: { path: string }) {
   };
 
   async function revoke(row: Token) {
-    if (!window.confirm(`Cabut token "${row.name}"? Aplikasi yang memakainya langsung ditolak.`)) return;
+    if (!await confirmDialog(`Cabut token "${row.name}"? Aplikasi yang memakainya langsung ditolak.`)) return;
     try { await api(`/api-tokens/${encodeURIComponent(row.id)}/revoke`, { method: "POST" }); setRevision((current) => current + 1); }
     catch (failure) { setProblem((failure as Error).message); }
   }

@@ -12,6 +12,8 @@ import { FormFields, readFormValues, type Field } from "@/components/document-fo
 import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
 import { CustomFieldsInput, useHasCustomFields, withCustomValues } from "@/components/custom-fields";
+import { confirmDialog } from "@/lib/confirm";
+import { Toast } from "@/components/toast";
 
 type Item = {
   id: string; sku: string; name: string; active: boolean; baseUomId: string;
@@ -39,6 +41,7 @@ export function ItemPage({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   const load = useCallback(async () => {
@@ -155,15 +158,15 @@ export function ItemPage({ id }: { id: string }) {
       formTabs={{ labels: tabs.map(({ label }) => label), active: tab === "related" ? "Terkait" : tabs.find((entry) => entry.key === tab)?.label ?? "Rincian",
         onChange: (label) => setTab(label === "Terkait" ? "related" : tabs.find((entry) => entry.label === label)?.key ?? "rincian") }}
       editing={isNew} createHref={canEdit ? "/inventory/items/new" : undefined} {...neighbors}
-      reload={() => {
-        if (dirty && !window.confirm("Buang perubahan yang belum disimpan?")) return;
+      reload={async () => {
+        if (dirty && !await confirmDialog("Buang perubahan yang belum disimpan?")) return;
         void load().then(() => { setDirty(false); setRevision((value) => value + 1); }, (error: Error) => setError(error.message));
       }}
       reports={item && has(user, "inventory:view") ? <><Link href={`/inventory/stock-card?itemId=${encodeURIComponent(id)}`}>Kartu stok</Link>
         <Link href={`/inventory/stock?itemId=${encodeURIComponent(id)}`}>Saldo stok</Link></> : undefined}
       primary={canEdit && <button type="submit" form="item-form" className="button primary" disabled={busy}>{busy ? "Memproses…" : "Simpan"}</button>}>
     {error && <p className="form-message" role="alert">{error}</p>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {/* Semua tab tetap terpasang supaya satu kali simpan membawa seluruh isian. */}
     <form id="item-form" key={revision} onChange={() => setDirty(true)}
@@ -220,7 +223,7 @@ export function ItemPage({ id }: { id: string }) {
           <tbody>{item.barcodes.map((row) => <tr key={row.id}>
             <td>{row.barcode}</td><td>{row.uomCode || uomName(row.uomId)}</td>
             <td>{canEdit && <button type="button" className="button icon-button" aria-label={`Hapus barcode ${row.barcode}`} disabled={busy}
-              onClick={() => window.confirm(`Hapus barcode ${row.barcode}?`) && void run(() => api(`/items/${encodeURIComponent(id)}/barcodes/${encodeURIComponent(row.id)}`, { method: "DELETE" }), "Barcode dihapus.")}><Trash2 /></button>}</td>
+              onClick={async () => await confirmDialog(`Hapus barcode ${row.barcode}?`, "Hapus") && void run(() => api(`/items/${encodeURIComponent(id)}/barcodes/${encodeURIComponent(row.id)}`, { method: "DELETE" }), "Barcode dihapus.")}><Trash2 /></button>}</td>
           </tr>)}</tbody>
         </table> : <p className="muted">Belum ada barcode.</p>}
         {canEdit && <form className="row-inputs" onSubmit={(event) => {

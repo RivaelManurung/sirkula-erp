@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { ArrowDownUp, CircleAlert, Lock, Plus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -14,6 +14,7 @@ import {
   makeF5IdempotencyKey,
   posSessionStatusLabels,
 } from "@/lib/distribution-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; name: string };
@@ -33,6 +34,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
   const [hasDraftConflict, setHasDraftConflict] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -64,7 +66,7 @@ export function PosSessionsScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat sesi kasir…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada sesi kasir" description="Buka sesi kasir dengan modal awal sebelum melakukan transaksi POS." />
         : <DataTable rows={rows} title="Daftar sesi kasir" columns={[

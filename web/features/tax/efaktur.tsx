@@ -3,7 +3,7 @@
 import { today } from "@/lib/business-date";
 import { Select } from "@/components/select";
 import { MonthInput } from "@/components/month-input";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Download, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -13,6 +13,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/decimal";
 import { efakturStatusLabels } from "@/lib/finance-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 const txt = (r: Rec, k: string, fallback = "—") => (r[k] == null || r[k] === "" ? fallback : String(r[k]));
@@ -31,6 +32,7 @@ export function EFakturScreen({ path }: { path: string }) {
   const [editTarget, setEditTarget] = useState<Rec | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -94,7 +96,7 @@ export function EFakturScreen({ path }: { path: string }) {
         </Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat e-Faktur…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada faktur pajak keluaran" description="Faktur penjualan yang sudah diposting akan tampil di sini." />
         : <DataTable

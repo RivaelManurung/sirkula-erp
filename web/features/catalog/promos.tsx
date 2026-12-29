@@ -1,7 +1,7 @@
 "use client";
 
 import { today } from "@/lib/business-date";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -12,6 +12,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal, formatQty } from "@/lib/decimal";
 import { promoTypeLabels } from "@/lib/distribution-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; sku?: string; name: string };
@@ -26,6 +27,7 @@ export function PromosScreen({ path }: { path: string }) {
   const [evalResult, setEvalResult] = useState<Rec[] | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export function PromosScreen({ path }: { path: string }) {
       </div>
     </PageHeader>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat aturan promo…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada aturan promo" description="Atur diskon persen, diskon nominal, atau gratis barang beserta prioritas dan penggabungannya." />
         : <DataTable rows={rows} title="Daftar aturan promo" columns={[

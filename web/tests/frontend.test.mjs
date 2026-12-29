@@ -565,6 +565,8 @@ test("menu dan kerangka detail merender navigasi, status, dan aksi yang tersedia
     "./action-menu": menu,
     "./document-context": { DocumentContext: () => h("p", null, "Lampiran"), RelatedDocuments: () => h("p", null, "Dokumen terkait") },
     "./comments-panel": { CommentsPanel: () => h("p", null, "Komentar") },
+    "@/lib/toast": { toast: () => {} },
+    "@/components/toast": { Toast: () => null },
   });
   const props = {
     list: { label: "Barang", href: "/inventory/items" },

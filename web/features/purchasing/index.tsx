@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { docPerms, routeToSlug } from "./model";
 import { useSession } from "@/components/session";
 import { approvalDocumentHref } from "@/features/workflow/labels";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, ShieldAlert } from "lucide-react";
 import { ResourceList, type Edit, type ListConfig, type Pair, type Row, str } from "@/components/resource-list";
 import { PageHeader } from "@/components/page-header";
@@ -19,6 +19,7 @@ import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
 import { ActionMenu } from "@/components/action-menu";
 import { PurchaseOrderImportScreen } from "@/features/admin/access-import";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -314,6 +315,7 @@ export function ApprovalsScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const [rows, setRows] = useState<Record<string, unknown>[]>();
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [problem, setProblem] = useState("");
   const [revision, setRevision] = useState(0);
   const [reason, setReason] = useState("");
@@ -347,7 +349,7 @@ export function ApprovalsScreen({ path }: { path: string }) {
   return <>
     <PageHeader title={screen.title} />
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     <div className="report-filters inline-filters">
       <label className="form-field"><span>Status</span>
         <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>

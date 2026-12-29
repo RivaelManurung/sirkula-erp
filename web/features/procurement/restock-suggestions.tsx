@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, PackagePlus, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -11,6 +11,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { formatDecimal, formatQty } from "@/lib/decimal";
 import { isPositiveDecimalString } from "@/lib/distribution-labels";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 type Option = { id: string; code?: string; name: string; active?: boolean; type?: string; branchId?: string };
@@ -27,6 +28,7 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
   const [showPrModal, setShowPrModal] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -87,7 +89,7 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
     </div>
 
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat saran restock…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada saran restock" description="Semua barang memiliki proyeksi stok di atas batas minimum atau batas minimum belum diatur." />

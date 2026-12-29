@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
+import { Toast } from "@/components/toast";
 import { Upload } from "lucide-react";
 import { DataTable } from "@/components/table";
 import { formatQty } from "@/lib/decimal";
@@ -26,6 +27,7 @@ export function ForecastsScreen() {
   const [importing, setImporting] = useState(false);
   const [preview, setPreview] = useState<{ branchId: unknown; rows: ReturnType<typeof forecastImportRows>; names: Record<string, string> }>();
   const [summary, setSummary] = useState("");
+  const clearSummary = useCallback(() => setSummary(""), []);
   const [revision, setRevision] = useState(0);
   const items = useAll("/items?active=true");
   const branchField = pick("branchId", "Cabang", picks(user.branches), user.branches.length === 1 ? user.branches[0].id : "");
@@ -60,7 +62,7 @@ export function ForecastsScreen() {
       create: canCreate ? () => edit() : undefined,
       actions: (row) => canCreate ? [{ label: "Ubah kuantitas", edit: () => edit(row) }] : [],
       headerAction: () => canCreate ? <button type="button" className="button" onClick={() => setImporting(true)}><Upload /> Impor CSV</button> : null,
-      toolbar: summary && <p className="notice" role="status">{summary}</p>,
+      toolbar: <Toast message={summary} onShown={clearSummary} />,
     }} />
     {importing && <DocumentForm title="Impor prakiraan permintaan" submitLabel="Pratinjau"
       description={'Gunakan kolom sku,periode,kuantitas,catatan. Contoh baris: FG,2027-01,"1.000,5",Promo Januari. Unggahan untuk barang dan periode yang sama akan memperbarui prakiraan.'}

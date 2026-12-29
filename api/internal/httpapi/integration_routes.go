@@ -76,7 +76,7 @@ func tokenRouteAllowed(actor *auth.Actor, method, route string) error {
 	}) {
 		return shared.Forbidden("Token API ini hanya boleh membaca.")
 	}
-	if under("/api/users", "/api/roles", "/api/webhooks", "/api/system", "/api/user", "/api/saved-views") {
+	if under("/api/signing", "/api/signatures", "/api/users", "/api/roles", "/api/webhooks", "/api/system", "/api/user", "/api/saved-views") {
 		return denied
 	}
 	for _, word := range []string{"approv", "reject", "decide", "escalat"} {

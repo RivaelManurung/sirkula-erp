@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Mail, Send, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -10,6 +10,7 @@ import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 import { emailOutboxStatusLabels } from "@/lib/distribution-labels";
 import { documentKinds, documentOptions } from "@/lib/document-options";
+import { Toast } from "@/components/toast";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -33,6 +34,7 @@ export function EmailSettingsScreen({ path }: { path: string }) {
   const [sendOptions, setSendOptions] = useState<{ value: string; label: string }[] | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -93,7 +95,7 @@ export function EmailSettingsScreen({ path }: { path: string }) {
     </PageHeader>
 
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     <form onSubmit={(e) => void saveSettings(e)} style={{ maxWidth: 640, marginBottom: 28 }}>
       <div className="form-fields">

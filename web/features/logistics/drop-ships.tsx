@@ -1,7 +1,7 @@
 "use client";
 
 import { today } from "@/lib/business-date";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2, Truck } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
@@ -12,6 +12,7 @@ import { api, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { formatDecimal, parseIdrQty } from "@/lib/decimal";
 import { dropShipStatusLabels } from "@/lib/asset-budget-labels";
+import { Toast } from "@/components/toast";
 
 type DropShip = {
   id: string; number: string; branchName: string; vendorName: string; customerName: string;
@@ -36,6 +37,7 @@ export function DropShipsScreen({ path }: { path: string }) {
   const [action, setAction] = useState<{ row: DropShip; kind: "dispatch" | "deliver" | "cancel" } | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -88,7 +90,7 @@ export function DropShipsScreen({ path }: { path: string }) {
     </PageHeader>
     <p className="notice" role="status">Pemasok mengirim langsung ke pelanggan tanpa mutasi stok gudang.</p>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat drop-ship…" />
       : rows.length === 0 ? <EmptyState icon={Truck} title="Belum ada drop-ship" description="Catat pengiriman langsung pemasok ke pelanggan." />

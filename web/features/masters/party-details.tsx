@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { DocumentForm, type Field } from "@/components/document-form";
 import { str, type Row } from "@/components/resource-list";
 import { DataTable, EmptyState } from "@/components/table";
 import { Contact } from "lucide-react";
 import { api } from "@/lib/api";
 import { choices, field, idPath, pairs, withValues } from "@/lib/screen-fields";
+import { Toast } from "@/components/toast";
 
 const addressTypes: Record<string, string> = { billing: "Penagihan", shipping: "Pengiriman", other: "Lainnya" };
 
@@ -38,6 +39,7 @@ export function PartyDetails({ party, canCreate, canUpdate }: { party: Row; canC
   const [revision, setRevision] = useState(0);
   const [action, setAction] = useState<Action>();
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const base = idPath("/parties", party);
   const isBank = tab === "bankAccounts";
   const section = tabs[tab];
@@ -72,7 +74,7 @@ export function PartyDetails({ party, canCreate, canUpdate }: { party: Row; canC
     <div className="page-section"><h2>{section.label}</h2>
       {canEdit && <button type="button" className="button outline" onClick={() => { setNotice(""); setAction({ kind: "add" }); }}>Tambah {section.label.toLocaleLowerCase("id")}</button>}
     </div>
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <Toast message={notice} onShown={clearNotice} />
     {current?.error ? <p className="form-message" role="alert">{current.error}</p>
       : !rows ? <p className="muted" role="status">Memuat {section.label.toLocaleLowerCase("id")}…</p>
       : rows.length ? <DataTable<Row> rows={rows} title={section.label} columns={[
