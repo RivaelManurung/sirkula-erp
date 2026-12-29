@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { compareDecimal, formatDecimal, groupTyping, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, formatQty, groupTyping, parseIdrAmount, parseIdrQty } from "@/lib/decimal";
 
 export function DecimalInput({
   value,
   onChange,
   qty = false,
+  trim = false,
   label,
   max,
   maxMessage,
@@ -15,23 +16,26 @@ export function DecimalInput({
   value: string;
   onChange: (v: string) => void;
   qty?: boolean;
+  /** Jumlah dan persen: tampil tanpa desimal nol. */
+  trim?: boolean;
   label?: string;
   max?: string;
   maxMessage?: string;
   error?: string | null;
 }) {
+  const show = trim ? formatQty : formatDecimal;
   const parse = (t: string) => (qty ? parseIdrQty(t, 6) : parseIdrAmount(t));
-  const [text, setText] = useState(() => (value ? formatDecimal(value) : ""));
+  const [text, setText] = useState(() => (value ? show(value) : ""));
   const [bad, setBad] = useState(false);
   const [rangeError, setRangeError] = useState("");
 
   useEffect(() => {
     setText((t) => {
-      if (t === "") return value ? formatDecimal(value) : "";
+      if (t === "") return value ? show(value) : "";
       const parsed = parse(t);
       if (parsed !== null && parsed === value) return t;
       if (parsed === null && t === value) return t;
-      return value ? formatDecimal(value) : "";
+      return value ? show(value) : "";
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
@@ -81,7 +85,7 @@ export function DecimalInput({
           if (parsed !== null) {
             checkRange(parsed, text);
             onChange(parsed);
-            setText(formatDecimal(parsed));
+            setText(show(parsed));
           } else if (text.trim() !== "") {
             setBad(true);
             checkRange(null, text);

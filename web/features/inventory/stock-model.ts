@@ -1,5 +1,5 @@
 // Bentuk data dan payload transfer serta opname stok, mengikuti api/internal/inventory/documents.go.
-import { addDecimal, compareDecimal, formatDecimal, hasFractionalQuantity, isZeroDecimal, parseIdrQty, subDecimal, sumDecimals } from "../../lib/decimal.ts";
+import { addDecimal, compareDecimal, formatDecimal, formatQty, hasFractionalQuantity, isZeroDecimal, parseIdrQty, subDecimal, sumDecimals } from "../../lib/decimal.ts";
 
 export type Allocation = {
   batchId?: string; serialId?: string; batchNo?: string; serialNo?: string;
@@ -38,9 +38,9 @@ export function initialReceipt(lines: TransferLine[]) {
     const allocations = line.allocations ?? [];
     // Setelah penerimaan sebagian, API tidak mencatat batch mana yang sudah masuk: isi ulang manual.
     const untouched = isZeroDecimal(line.receivedBaseQty) && isZeroDecimal(line.resolvedBaseQty);
-    if (!allocations.length) values[receiveKey(line)] = formatDecimal(remaining);
+    if (!allocations.length) values[receiveKey(line)] = formatQty(remaining);
     else allocations.forEach((allocation, index) => {
-      values[receiveKey(line, index)] = untouched ? formatDecimal(allocation.baseQty ?? "0") : "";
+      values[receiveKey(line, index)] = untouched ? formatQty(allocation.baseQty ?? "0") : "";
     });
   }
   return values;
@@ -61,7 +61,7 @@ export function receivePayload(lines: TransferLine[], values: Record<string, str
       : entered(receiveKey(line));
     if (isZeroDecimal(qty)) continue;
     if (compareDecimal(addDecimal(qty, "0", 6), remaining) > 0) {
-      throw new Error(`Jumlah diterima melebihi sisa dalam perjalanan (${formatDecimal(remaining)}).`);
+      throw new Error(`Jumlah diterima melebihi sisa dalam perjalanan (${formatQty(remaining)}).`);
     }
     result.push({ lineId: line.id, receivedBaseQty: qty, ...(allocations.length ? { allocations } : {}) });
   }
@@ -75,7 +75,7 @@ export function countLine(source: Partial<Record<keyof CountLine, string | null>
     key, itemId: text("itemId"), uomId: text("uomId"), batchId: text("batchId"), batchNo: text("batchNo"),
     expiryDate: text("expiryDate"), serialNo: text("serialNo"), countedAt: text("countedAt"),
     countedBaseQty: text("countedBaseQty"), unitCost: text("unitCost"),
-    countedText: source.countedBaseQty ? formatDecimal(source.countedBaseQty) : "",
+    countedText: source.countedBaseQty ? formatQty(source.countedBaseQty) : "",
     costText: source.unitCost && !isZeroDecimal(source.unitCost) ? formatDecimal(source.unitCost) : "",
   };
 }
@@ -85,7 +85,7 @@ export function countPayload(lines: CountLine[], now: string) {
   const filled = lines.filter((line) => line.itemId);
   if (!filled.length) throw new Error("Minimal 1 baris barang wajib diisi.");
   return filled.map((line) => {
-    const unchanged = line.countedBaseQty && line.countedText === formatDecimal(line.countedBaseQty);
+    const unchanged = line.countedBaseQty && line.countedText === formatQty(line.countedBaseQty);
     const counted = unchanged ? line.countedBaseQty
       : line.countedText.trim() ? parseQtyInput(line.countedText, "Jumlah fisik") : "";
     const cost = line.unitCost && line.costText === formatDecimal(line.unitCost) ? line.unitCost

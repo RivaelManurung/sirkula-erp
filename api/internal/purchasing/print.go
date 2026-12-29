@@ -3,10 +3,8 @@ package purchasing
 import (
 	"context"
 	"errors"
-	"fmt"
-	"html"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -25,6 +23,9 @@ type printLine struct {
 }
 
 type printDoc struct {
+	ID              string
+	PartyID         string
+	Currency        string
 	DocType         string
 	Title           string
 	Number          string
@@ -106,7 +107,7 @@ func (s *Service) PrintPurchaseOrder(ctx context.Context, actor *auth.Actor, id 
 		paySched = po.PaymentSchedule
 	}
 	d := printDoc{Title: "PESANAN PEMBELIAN", Number: deref(po.Number), DocDate: po.DocDate, PostingDate: po.PostingDate,
-		Party: po.VendorName, PartyAddress: vendorAddr, PartyContact: deref(po.VendorContactSnapshot),
+		ID: po.ID, PartyID: po.VendorID, Currency: po.Currency, Party: po.VendorName, PartyAddress: vendorAddr, PartyContact: deref(po.VendorContactSnapshot),
 		ShippingAddress: deref(po.ShippingAddressSnapshot), BillingAddress: deref(po.BillingAddressSnapshot),
 		PaymentTerm: payTermName, PaymentSchedule: paySched, Warehouse: po.WarehouseName,
 		TermsText: deref(po.TermsText), Status: po.Status, Notes: deref(po.Notes), Lines: lines, SignLabel: "Disetujui oleh",
@@ -128,7 +129,7 @@ func (s *Service) PrintGoodsReceipt(ctx context.Context, actor *auth.Actor, id s
 	for i, l := range g.Lines {
 		lines = append(lines, printLine{No: i + 1, Description: strings.TrimSpace(l.ItemName + " " + deref(l.Description)), Qty: l.QtyReceived, Unit: l.UOMName, Price: l.UnitCost, Total: l.LineValue})
 	}
-	d := printDoc{Title: "PENERIMAAN BARANG", Number: deref(g.Number), DocDate: g.DocDate, PostingDate: g.PostingDate, Party: g.VendorName,
+	d := printDoc{Title: "PENERIMAAN BARANG", Number: deref(g.Number), DocDate: g.DocDate, PostingDate: g.PostingDate, ID: g.ID, PartyID: g.VendorID, Party: g.VendorName,
 		Status: g.Status, Notes: deref(g.Notes), Lines: lines, SignLabel: "Diterima oleh"}
 	_ = s.bumpPrintCount(ctx, "goods_receipt", id)
 	d.DocType = "goods_receipt"
@@ -156,7 +157,7 @@ func (s *Service) PrintVendorBill(ctx context.Context, actor *auth.Actor, id str
 		unit := s.lookupUOMName(ctx, deref(l.UOMID))
 		lines = append(lines, printLine{No: i + 1, Description: desc, Qty: l.Qty, Unit: unit, Price: l.UnitPrice, Total: l.LineTotal})
 	}
-	d := printDoc{Title: "TAGIHAN PEMASOK", Number: deref(b.Number), DocDate: b.DocDate, PostingDate: b.PostingDate, Party: b.VendorName,
+	d := printDoc{Title: "TAGIHAN PEMASOK", Number: deref(b.Number), DocDate: b.DocDate, PostingDate: b.PostingDate, ID: b.ID, PartyID: b.VendorID, Party: b.VendorName,
 		Status: b.Status, Notes: deref(b.Notes), Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: [][2]string{{"Subtotal", b.Subtotal}, {"Diskon", b.DiscountTotal}, {"Pajak", b.TaxTotal}, {"Biaya", b.ChargesTotal}, {"Total", b.GrandTotal}, {"Potongan PPh", b.WithholdingAmount}, {"Jumlah dibayar", b.AmountPayable}}}
 	_ = s.bumpPrintCount(ctx, "vendor_bill", id)
@@ -187,7 +188,7 @@ func (s *Service) PrintPayment(ctx context.Context, actor *auth.Actor, id string
 		}
 		lines = append(lines, printLine{No: i + 1, Description: desc, Qty: "", Unit: "", Price: a.Amount, Total: a.Amount})
 	}
-	d := printDoc{Title: title, Number: deref(p.Number), DocDate: p.DocDate, PostingDate: p.PostingDate, Party: p.VendorName,
+	d := printDoc{Title: title, Number: deref(p.Number), DocDate: p.DocDate, PostingDate: p.PostingDate, ID: p.ID, PartyID: p.VendorID, Party: p.VendorName,
 		Status: p.Status, Notes: deref(p.Notes), Lines: lines, SignLabel: "Dibayar oleh",
 		Totals: [][2]string{{"Jumlah", p.Amount}, {"Potongan PPh", p.PPhAmount}, {"Biaya bank", p.FeeAmount}, {"Dibayar dari kas/bank", p.BankAmount}}}
 	_ = s.bumpPrintCount(ctx, "payment", id)
@@ -209,7 +210,7 @@ func (s *Service) PrintPurchaseReturn(ctx context.Context, actor *auth.Actor, id
 		lines = append(lines, printLine{No: i + 1, Description: l.ItemName, Qty: l.Qty, Unit: s.lookupUOMName(ctx, l.UOMID), Price: l.UnitCost, Total: l.TotalAmount})
 		total = shared.FormatMoney(mustDec(total).Add(mustDec(l.TotalAmount)).Add(mustDec(l.GrniAmount)))
 	}
-	d := printDoc{Title: "RETUR PEMBELIAN", Number: deref(r.Number), DocDate: r.DocDate, PostingDate: r.PostingDate, Party: r.VendorName,
+	d := printDoc{Title: "RETUR PEMBELIAN", Number: deref(r.Number), DocDate: r.DocDate, PostingDate: r.PostingDate, ID: r.ID, PartyID: r.VendorID, Party: r.VendorName,
 		Status: r.Status, Notes: r.Reason, Lines: lines, SignLabel: "Disetujui oleh", Totals: [][2]string{{"Nilai retur", total}}}
 	_ = s.bumpPrintCount(ctx, "purchase_return", id)
 	d.DocType = "purchase_return"
@@ -232,7 +233,7 @@ func (s *Service) PrintDebitNote(ctx context.Context, actor *auth.Actor, id stri
 	for i, l := range d.Lines {
 		lines = append(lines, printLine{No: i + 1, Description: l.Description, Qty: l.Qty, Unit: "", Price: l.UnitPrice, Total: l.LineTotal})
 	}
-	pd := printDoc{Title: title, Number: deref(d.Number), DocDate: d.DocDate, PostingDate: d.PostingDate, Party: d.VendorName,
+	pd := printDoc{Title: title, Number: deref(d.Number), DocDate: d.DocDate, PostingDate: d.PostingDate, ID: d.ID, PartyID: d.VendorID, Party: d.VendorName,
 		Status: d.Status, Notes: d.Reason, Lines: lines, SignLabel: "Disetujui oleh",
 		Totals: [][2]string{{"Subtotal", d.Subtotal}, {"Pajak", d.TaxTotal}, {"Total", d.GrandTotal}}}
 	_ = s.bumpPrintCount(ctx, "debit_note", id)
@@ -246,102 +247,37 @@ func (s *Service) bumpPrintCount(ctx context.Context, table, id string) error {
 }
 
 func (s *Service) renderPrintHTML(ctx context.Context, branchID string, d printDoc) (string, error) {
-	var companyName, companyAddr, branchName string
-	if err := s.pool.QueryRow(ctx, `SELECT name, COALESCE(address, '') FROM company LIMIT 1`).Scan(&companyName, &companyAddr); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", shared.Internal("Gagal membaca data perusahaan untuk cetak.", err)
-	}
-	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM branch WHERE id = $1`, branchID).Scan(&branchName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", shared.Internal("Gagal membaca data cabang untuk cetak.", err)
-	}
-	status := strings.ToLower(d.Status)
-	watermark := ""
-	statusLabel := ""
-	switch status {
-	case "draft", "pending_approval", "approved":
-		watermark = `<div class="wm">DRAF</div>`
-		statusLabel = "DRAF - belum diposting"
-	case "cancelled":
-		watermark = `<div class="wm">DIBATALKAN</div>`
-		statusLabel = "DIBATALKAN"
-	case "posted":
-		statusLabel = "Diposting"
-	}
-	var b strings.Builder
-	b.WriteString(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>` + html.EscapeString(d.Title+" "+d.Number) + `</title>`)
-	b.WriteString(`<style>body{font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#111;margin:24px;position:relative}
-.wm{position:fixed;top:40%;left:10%;font-size:96px;color:rgba(200,0,0,.15);transform:rotate(-24deg);font-weight:bold;letter-spacing:8px}
-h1{font-size:16px;margin:0 0 4px}.head{display:flex;justify-content:space-between;border-bottom:2px solid #333;padding-bottom:8px;margin-bottom:12px}
-table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #999;padding:4px 6px;text-align:left}
-td.num,th.num{text-align:right}.meta td{border:none;padding:2px 6px}.tot td{border:none;padding:2px 6px;font-weight:bold}
-.sign{margin-top:40px;display:flex;justify-content:space-between}.sign div{width:200px;text-align:center;border-top:1px solid #333;padding-top:4px}
-.note{margin-top:10px;font-style:italic}</style></head><body>`)
-	b.WriteString(watermark)
-	b.WriteString(`<div class="head"><div><h1>` + html.EscapeString(companyName) + `</h1><div>` + html.EscapeString(companyAddr) + `</div><div>Cabang: ` + html.EscapeString(branchName) + `</div></div>`)
-	b.WriteString(`<div><h1>` + html.EscapeString(d.Title) + `</h1><div>No: ` + html.EscapeString(orDash(d.Number)) + `</div><div>Status: ` + html.EscapeString(statusLabel) + `</div></div></div>`)
-	tpl := printtpl.Load(ctx, s.pool, d.DocType)
-	b.WriteString(tpl.Header())
-	b.WriteString(`<table class="meta"><tr><td>Tanggal dokumen</td><td>` + html.EscapeString(d.DocDate) + `</td><td>Tanggal posting</td><td>` + html.EscapeString(d.PostingDate) + `</td></tr>`)
-	b.WriteString(`<tr><td>Pihak</td><td>` + html.EscapeString(d.Party) + `</td>`)
-	if d.Warehouse != "" {
-		b.WriteString(`<td>Gudang tujuan</td><td>` + html.EscapeString(d.Warehouse) + `</td>`)
-	} else {
-		b.WriteString(`<td colspan="2"></td>`)
-	}
-	b.WriteString(`</tr>`)
-	if d.PartyAddress != "" || d.PaymentTerm != "" {
-		b.WriteString(`<tr><td>Alamat</td><td>` + html.EscapeString(orDash(d.PartyAddress)) + `</td><td>Termin bayar</td><td>` + html.EscapeString(orDash(d.PaymentTerm)) + `</td></tr>`)
-	}
-	if d.PartyContact != "" {
-		b.WriteString(`<tr><td>Kontak pemasok</td><td colspan="3">` + html.EscapeString(d.PartyContact) + `</td></tr>`)
-	}
-	if d.ShippingAddress != "" || d.BillingAddress != "" {
-		b.WriteString(`<tr><td>Alamat kirim</td><td>` + html.EscapeString(orDash(d.ShippingAddress)) + `</td><td>Alamat tagih</td><td>` + html.EscapeString(orDash(d.BillingAddress)) + `</td></tr>`)
-	}
-	b.WriteString(`</table>`)
-	tplLines := make([]printtpl.Line, len(d.Lines))
+	lines := make([]printtpl.Line, len(d.Lines))
 	for i, l := range d.Lines {
-		tplLines[i] = printtpl.Line(l)
+		lines[i] = printtpl.Line(l)
 	}
-	if table := tpl.LineTable(false, tplLines); table != "" {
-		b.WriteString(table)
-	} else {
-		b.WriteString(`<table><thead><tr><th>No</th><th>Uraian</th><th class="num">Jumlah</th><th>Satuan</th><th class="num">Harga</th><th class="num">Total</th></tr></thead><tbody>`)
-		for _, l := range d.Lines {
-			fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td>%s</td><td class="num">%s</td><td class="num">%s</td></tr>`,
-				l.No, html.EscapeString(l.Description), html.EscapeString(l.Qty), html.EscapeString(l.Unit), html.EscapeString(l.Price), html.EscapeString(l.Total))
+	doc := printtpl.Document{
+		DocType: d.DocType, ID: d.ID, Title: d.Title, Number: d.Number, Status: d.Status, BranchID: branchID, Currency: d.Currency,
+		PartyID: d.PartyID, PartyName: d.Party, PartyLabel: "Pemasok", PartyAddress: d.PartyAddress, PartyContact: d.PartyContact,
+		Meta:  []printtpl.Field{{Label: "Tanggal", Value: printtpl.Date(d.DocDate)}, {Label: "Termin bayar", Value: d.PaymentTerm}, {Label: "Gudang tujuan", Value: d.Warehouse}},
+		Info:  []printtpl.Field{{Label: "Alamat kirim", Value: d.ShippingAddress}, {Label: "Alamat tagih", Value: d.BillingAddress}},
+		Lines: lines, Totals: d.Totals, Notes: d.Notes, Terms: d.TermsText,
+		Signers: []string{"Dibuat oleh", d.SignLabel},
+	}
+	if d.DocType == "purchase_order" {
+		doc.Signers = append(doc.Signers, "Konfirmasi pemasok")
+	}
+	for _, t := range d.Totals {
+		if t[0] == "Pajak" && strings.Trim(t[1], "0.") != "" {
+			doc.TaxInLines = true
 		}
-		b.WriteString(`</tbody></table>`)
 	}
 	if len(d.Totals) > 0 {
-		b.WriteString(`<table class="tot">`)
-		for _, t := range d.Totals {
-			fmt.Fprintf(&b, `<tr><td style="text-align:right;width:80%%">%s</td><td class="num" style="width:20%%">%s</td></tr>`, html.EscapeString(t[0]), html.EscapeString(t[1]))
-		}
-		b.WriteString(`</table>`)
-	}
-	if len(d.Totals) > 0 {
-		last := d.Totals[len(d.Totals)-1]
-		b.WriteString(`<div class="note">Terbilang: ` + html.EscapeString(TerbilangRupiah(last[1])) + `</div>`)
+		doc.Words = TerbilangRupiah(d.Totals[len(d.Totals)-1][1])
 	}
 	if len(d.PaymentSchedule) > 0 {
-		b.WriteString(`<div style="margin-top:12px"><strong>Jadwal Bayar</strong><table><thead><tr><th>No</th><th>Jatuh Tempo</th><th class="num">Porsi (%)</th><th class="num">Nilai</th><th>Keterangan</th></tr></thead><tbody>`)
+		section := &printtpl.Section{Title: "Jadwal bayar", Head: []string{"No", "Jatuh tempo", "Porsi (%)", "Nilai", "Keterangan"}}
 		for _, ps := range d.PaymentSchedule {
-			fmt.Fprintf(&b, `<tr><td>%d</td><td>%s</td><td class="num">%s</td><td class="num">%s</td><td>%s</td></tr>`,
-				ps.LineNo, html.EscapeString(ps.DueDate), html.EscapeString(ps.PortionPercent), html.EscapeString(ps.Amount), html.EscapeString(orDash(deref(ps.Description))))
+			section.Rows = append(section.Rows, []string{strconv.Itoa(ps.LineNo), printtpl.Date(ps.DueDate), printtpl.Qty(ps.PortionPercent), printtpl.Money(ps.Amount), deref(ps.Description)})
 		}
-		b.WriteString(`</tbody></table></div>`)
+		doc.Schedule = section
 	}
-	if d.Notes != "" {
-		b.WriteString(`<div class="note">Catatan: ` + html.EscapeString(d.Notes) + `</div>`)
-	}
-	if d.TermsText != "" {
-		b.WriteString(`<div class="note">Syarat &amp; Ketentuan: ` + html.EscapeString(d.TermsText) + `</div>`)
-	}
-	b.WriteString(tpl.Footer())
-	b.WriteString(`<div class="sign"><div>Dibuat oleh</div><div>` + html.EscapeString(d.SignLabel) + `</div></div>`)
-	b.WriteString(`<div class="note">Dicetak: ` + shared.FormatWIB(time.Now()) + `</div>`)
-	b.WriteString(`</body></html>`)
-	return b.String(), nil
+	return printtpl.Render(ctx, s.pool, doc), nil
 }
 
 func (s *Service) lookupUOMName(ctx context.Context, uomID string) string {
@@ -355,16 +291,6 @@ func (s *Service) lookupUOMName(ctx context.Context, uomID string) string {
 	}
 	return strings.TrimPrefix(strings.ToUpper(uomID), "UOM-")
 }
-
-func orDash(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return "-"
-	}
-	return s
-}
-
-var _ = errors.Is
-var _ = pgx.ErrNoRows
 
 // TerbilangRupiah converts an amount string to Indonesian words (DOC-10).
 func TerbilangRupiah(amount string) string {

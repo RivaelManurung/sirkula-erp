@@ -11,7 +11,7 @@ import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
 import { has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
-import { formatDecimal, sumDecimals } from "@/lib/decimal";
+import { formatDecimal, sumDecimals, formatQty } from "@/lib/decimal";
 import { ActivityForm } from "./activity-form";
 import { QuoteForm } from "./quote-form";
 import { options, post, useList, type Named, type Opportunity, type Stage } from "./shared";
@@ -105,7 +105,7 @@ export function PipelineScreen({ path }: { path: string }) {
       <DataTable rows={stages} title="Tahap pipeline" compact columns={[
         { key: "name", label: "Tahap", render: (s) => s.name },
         { key: "sortOrder", label: "Urutan", numeric: true, render: (s) => s.sortOrder },
-        { key: "probability", label: "Probabilitas (%)", numeric: true, render: (s) => formatDecimal(s.probability) },
+        { key: "probability", label: "Probabilitas (%)", numeric: true, render: (s) => formatQty(s.probability) },
         { key: "active", label: "Aktif", render: (s) => s.active ? "Ya" : "Tidak" },
         { key: "actions", label: "Aksi", render: (s) => <button type="button" className="button" onClick={() => setForm({ kind: "stage", stage: s })}>Ubah</button> },
       ]} />
@@ -139,7 +139,7 @@ export function PipelineScreen({ path }: { path: string }) {
                 }}>
                 <strong>{row.title}</strong>
                 <span className="muted">{row.subjectName}</span>
-                <span>Rp {formatDecimal(row.value)} · {formatDecimal(row.probability)}%</span>
+                <span>Rp {formatDecimal(row.value)} · {formatQty(row.probability)}%</span>
                 <span className="muted">{row.ownerName}{row.expectedCloseDate && ` · tutup ${showDate(row.expectedCloseDate)}`}</span>
                 {row.expectedCloseDate && row.expectedCloseDate < today() && !["won", "lost"].includes(row.stageKind)
                   && <Status tone="warn">Lewat perkiraan tutup</Status>}
@@ -176,7 +176,7 @@ export function PipelineScreen({ path }: { path: string }) {
         ]),
         { name: "title", label: "Judul", value: editing?.title, required: !!editing, hint: editing ? undefined : "Kosongkan untuk memakai nama lead." },
         { name: "value", label: "Nilai", kind: "decimal", required: true, value: editing?.value },
-        ...(editing ? [{ name: "probability", label: "Probabilitas (%)", value: formatDecimal(editing.probability).replace(",00", ""), required: true }] : []),
+        ...(editing ? [{ name: "probability", label: "Probabilitas (%)", value: formatQty(editing.probability).replace(",00", ""), required: true }] : []),
         { name: "expectedCloseDate", label: "Perkiraan tutup", kind: "date", value: editing?.expectedCloseDate },
         { name: "ownerId", label: "Sales", kind: "select", value: editing?.ownerId, options: options(owners) },
       ]}
@@ -222,7 +222,7 @@ export function PipelineScreen({ path }: { path: string }) {
       fields={[
         { name: "name", label: "Nama", required: true, value: stage?.name },
         { name: "sortOrder", label: "Urutan", kind: "integer", required: true, value: stage?.sortOrder ?? 50 },
-        { name: "probability", label: "Probabilitas (%)", required: true, value: stage ? formatDecimal(stage.probability).replace(",00", "") : "" },
+        { name: "probability", label: "Probabilitas (%)", required: true, value: stage ? formatQty(stage.probability).replace(",00", "") : "" },
         ...(stage?.kind === "open" ? [{ name: "active", label: "Aktif", kind: "check" as const, value: stage.active }] : []),
       ]}
       onClose={() => setForm(null)}

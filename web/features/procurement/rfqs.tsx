@@ -9,7 +9,7 @@ import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { makeF5IdempotencyKey, rfqStatusLabels } from "@/lib/distribution-labels";
 import { itemOptions, loadAll, type ItemOption } from "../catalog/options";
 import { quoteBody, rfqBody } from "./payload";
@@ -174,7 +174,7 @@ export function RfqsScreen({ path }: { path: string }) {
             title="Harga per baris"
             columns={[
               { key: "itemName", label: "Barang", render: (r) => String(r.itemName ?? "—") },
-              { key: "qty", label: "Jumlah", numeric: true, render: (r) => `${formatDecimal(String(r.qty))} ${String(r.uomCode ?? "")}` },
+              { key: "qty", label: "Jumlah", numeric: true, render: (r) => `${formatQty(String(r.qty))} ${String(r.uomCode ?? "")}` },
               { key: "vendorName", label: "Pemasok", render: (r) => String(r.vendorName ?? "—") },
               { key: "unitPrice", label: "Harga satuan", numeric: true, render: (r) => formatDecimal(String(r.unitPrice)) },
               { key: "lineTotal", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.lineTotal)) },
@@ -232,7 +232,7 @@ export function RfqsScreen({ path }: { path: string }) {
           { name: "vendorId", label: "Pemasok", kind: "select", required: true, value: quoteVendors[0]?.value ?? "", options: quoteVendors },
           { name: "quoteDate", label: "Tanggal penawaran", kind: "date", required: true, value: today() },
           ...(quoteTarget.lines ?? []).map((line) => ({
-            name: `price_${line.id}`, label: `Harga satuan ${line.itemName ?? line.sku ?? "barang"} (${formatDecimal(line.qty)} ${line.uomCode ?? ""})`, kind: "decimal" as const, value: "",
+            name: `price_${line.id}`, label: `Harga satuan ${line.itemName ?? line.sku ?? "barang"} (${formatQty(line.qty)} ${line.uomCode ?? ""})`, kind: "decimal" as const, value: "",
           })),
           { name: "leadTimeDays", label: "Waktu tunggu (hari)", kind: "integer", required: true, value: "7" },
           { name: "paymentTerms", label: "Syarat pembayaran", value: "NET 30" },

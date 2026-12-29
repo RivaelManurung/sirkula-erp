@@ -8,7 +8,7 @@ import { Select } from "@/components/select";
 import { api, ApiError } from "@/lib/api";
 import { loadAll } from "../catalog/options";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatQty } from "@/lib/decimal";
 
 type Option = { id: string; code?: string; sku?: string; name: string };
 type AtpResult = Record<string, unknown>;
@@ -95,10 +95,10 @@ export function AtpScreen({ path }: { path: string }) {
       <section style={{ borderTop: "1px solid var(--border)", paddingTop: 16, maxWidth: 680 }}>
         <h2 style={{ marginTop: 0, fontSize: 15 }}>Ketersediaan kirim</h2>
         <dl className="detail-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px 24px" }}>
-          <div><dt className="muted">Stok fisik</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>{formatDecimal(String(result.onHandQty ?? "0"))}</dd></div>
-          <div><dt className="muted">Reservasi aktif</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>{formatDecimal(String(result.reservedQty ?? "0"))}</dd></div>
-          <div><dt className="muted">Stok tersedia</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}><strong>{formatDecimal(String(result.availableQty ?? "0"))}</strong></dd></div>
-          <div><dt className="muted">Rencana terima PO</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>{formatDecimal(String(result.incomingQty ?? "0"))}</dd></div>
+          <div><dt className="muted">Stok fisik</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>{formatQty(String(result.onHandQty ?? "0"))}</dd></div>
+          <div><dt className="muted">Reservasi aktif</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>{formatQty(String(result.reservedQty ?? "0"))}</dd></div>
+          <div><dt className="muted">Stok tersedia</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}><strong>{formatQty(String(result.availableQty ?? "0"))}</strong></dd></div>
+          <div><dt className="muted">Rencana terima PO</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>{formatQty(String(result.incomingQty ?? "0"))}</dd></div>
           <div>
             <dt className="muted">Tanggal janji kirim</dt>
             <dd style={{ margin: 0 }}>

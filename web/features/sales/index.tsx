@@ -12,7 +12,7 @@ import { useAll } from "@/lib/use-all";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
-import { formatDecimal, formatUnitPrice } from "@/lib/decimal";
+import { formatDecimal, formatUnitPrice, formatQty } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { reason as reasonField, statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
@@ -25,6 +25,13 @@ import { PriceItemsEditor, type PriceItemRow } from "./price-items";
 import { BatchTraceResult } from "./trace";
 
 type Rec = Record<string, unknown> & { id: string };
+
+const quantity = (key: string, label: string) => ({
+  key,
+  label,
+  numeric: true,
+  render: (r: Rec) => formatQty(str(r, key) || "0"),
+});
 
 const money = (key: string, label: string) => ({
   key,
@@ -371,8 +378,8 @@ export function StockReservationsScreen({ path }: { path: string }) {
       { key: "orderDocNumber", label: "Pesanan" },
       { key: "itemName", label: "Barang" },
       { key: "warehouseName", label: "Gudang" },
-      money("qty", "Jumlah reservasi"),
-      money("remainingQty", "Sisa aktif"),
+      quantity("qty", "Jumlah reservasi"),
+      quantity("remainingQty", "Sisa aktif"),
       statusColumn("status", "Status", { aktif: "Aktif", terpenuhi: "Terpenuhi", dilepas: "Dilepas" }, ["aktif", "terpenuhi"]),
     ],
     filters: [
@@ -825,7 +832,7 @@ export function SalesReportScreen({ path }: { path: string }) {
       ? [
           { ...money("cogs", "HPP bersih"), sum: true },
           { ...money("grossMargin", "Margin"), sum: true },
-          { key: "marginPercent", label: "Margin %", numeric: true, render: (r: Rec) => r.marginPercent == null ? "—" : formatDecimal(str(r, "marginPercent")) },
+          { key: "marginPercent", label: "Margin %", numeric: true, render: (r: Rec) => r.marginPercent == null ? "—" : formatQty(str(r, "marginPercent")) },
         ]
       : []),
   ];
@@ -887,10 +894,10 @@ export function DeliveredNotInvoicedScreen({ path }: { path: string }) {
             textCol("customerName", "Pelanggan"),
             textCol("itemName", "Barang"),
             textCol("uomName", "Satuan"),
-            money("deliveredBaseQty", "Jumlah kirim"),
-            money("invoicedBaseQty", "Jumlah faktur"),
-            money("returnedBaseQty", "Jumlah retur"),
-            money("pendingBaseQty", "Sisa belum faktur"),
+            quantity("deliveredBaseQty", "Jumlah kirim"),
+            quantity("invoicedBaseQty", "Jumlah faktur"),
+            quantity("returnedBaseQty", "Jumlah retur"),
+            quantity("pendingBaseQty", "Sisa belum faktur"),
           ]}
         />
       </div>

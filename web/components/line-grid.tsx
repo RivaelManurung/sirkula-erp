@@ -2,14 +2,7 @@
 
 import { useRef, type ClipboardEvent, type KeyboardEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import {
-  calculateLineAmounts,
-  formatDecimal, groupTyping,
-  isZeroDecimal,
-  parseIdrAmount,
-  parseIdrQty,
-  validateDiscountPercent,
-} from "@/lib/decimal";
+import { calculateLineAmounts, formatDecimal, groupTyping, isZeroDecimal, parseIdrAmount, parseIdrQty, validateDiscountPercent, formatQty } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
 import "./line-grid.css";
 import { Select } from "@/components/select";
@@ -271,7 +264,7 @@ export function LineGrid({
               });
               const hasAllocations = Boolean(line.tracked || (line.allocations && line.allocations.length > 0));
               const allocationSummary = line.allocations?.length
-                ? line.allocations.map((a) => `${a.label} ${formatDecimal(a.qty)}`).join(" · ")
+                ? line.allocations.map((a) => `${a.label} ${formatQty(a.qty)}`).join(" · ")
                 : "Belum dialokasikan";
 
               return (
@@ -299,7 +292,7 @@ export function LineGrid({
                     </td>
                     <td role="gridcell" className="col-qty">
                       {readOnly ? (
-                        <span className="numeric">{line.qty ? formatDecimal(line.qty) : "—"}</span>
+                        <span className="numeric">{line.qty ? formatQty(line.qty) : "—"}</span>
                       ) : (
                         <input
                           className="grid-input numeric"
@@ -309,7 +302,7 @@ export function LineGrid({
                           aria-label={`Jumlah baris ${index + 1}`}
                           aria-invalid={Boolean(line.fieldErrors?.qty)}
                           placeholder="0"
-                          value={line.qty ? formatDecimal(line.qty) : ""}
+                          value={line.qty ? formatQty(line.qty) : ""}
                           onChange={(e) => {
                             groupTyping(e.target, e.nativeEvent);
                             const raw = e.target.value;
@@ -367,7 +360,7 @@ export function LineGrid({
                     {!hideCost && (
                       <td role="gridcell" className="col-discount">
                         {readOnly ? (
-                          <span className="numeric">{line.discountPercent ? `${formatDecimal(line.discountPercent)}%` : "0%"}</span>
+                          <span className="numeric">{line.discountPercent ? `${formatQty(line.discountPercent)}%` : "0%"}</span>
                         ) : (
                         <input
                           className="grid-input numeric"
@@ -377,7 +370,7 @@ export function LineGrid({
                           aria-label={`Diskon persen baris ${index + 1}`}
                           aria-invalid={Boolean(line.fieldErrors?.discountPercent || validateDiscountPercent(line.discountPercent || ""))}
                           placeholder="0"
-                          value={line.discountPercent ? formatDecimal(line.discountPercent) : ""}
+                          value={line.discountPercent ? formatQty(line.discountPercent) : ""}
                           onChange={(e) => {
                             groupTyping(e.target, e.nativeEvent);
                             const raw = e.target.value;

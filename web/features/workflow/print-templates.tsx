@@ -13,7 +13,7 @@ import { docLabel, printDocTypes } from "./labels";
 type PrintColumn = { key: string; label: string; visible: boolean };
 type Template = {
   id: string; docType: string; name: string; headerHtml: string; columnsJson: PrintColumn[];
-  footerNotes: string; isDefault: boolean; active: boolean;
+  footerNotes: string; signers: string; isDefault: boolean; active: boolean;
 };
 
 const defaultColumns: PrintColumn[] = [
@@ -22,6 +22,7 @@ const defaultColumns: PrintColumn[] = [
   { key: "price", label: "Harga", visible: true }, { key: "total", label: "Total", visible: true },
 ];
 const columnNames: Record<string, string> = Object.fromEntries(defaultColumns.map((c) => [c.key, c.label]));
+const mergeFields = "{{nomor}} {{tanggal}} {{pihak}} {{total}} {{terbilang}} {{cabang}} {{perusahaan}} {{dibuat_oleh}} {{disetujui_oleh}}";
 const noPriceTypes = ["delivery_note", "sales_return"];
 
 const escapeText = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -34,7 +35,11 @@ function previewDocument(t: Template) {
     + `<style>body{font:12px Arial,sans-serif;color:#111;margin:16px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #999;padding:4px 6px;text-align:left}</style>`
     + t.headerHtml
     + `<table><tr>${cols.map((c) => `<th>${escapeText(c.label)}</th>`).join("")}</tr><tr>${cols.map(() => "<td>…</td>").join("")}</tr></table>`
-    + `<div style="white-space:pre-line;font-style:italic">${escapeText(t.footerNotes)}</div>`;
+    + `<div style="white-space:pre-line;font-style:italic">${escapeText(t.footerNotes)}</div>`
+    + `<div style="display:flex;gap:24px;margin-top:20px;text-align:center">${(t.signers || "").split("\n").filter((line) => line.trim()).map((line) => {
+      const [label, name = ""] = line.split("|");
+      return `<div style="width:150px">${escapeText(label.trim())}<div style="height:36px;border-bottom:1px solid #111"></div>${escapeText(name.trim())}</div>`;
+    }).join("")}</div>`;
 }
 
 export function PrintTemplatesScreen({ path }: { path: string }) {
@@ -110,9 +115,10 @@ export function PrintTemplatesScreen({ path }: { path: string }) {
       fields={[
         ...(current ? [] : [{ name: "docType", label: "Jenis dokumen", kind: "select" as const, required: true, options: printDocTypes.map((v) => ({ value: v, label: docLabel(v) })) }]),
         { name: "name", label: "Nama template", required: true, value: current?.name },
-        { name: "headerHtml", label: "Kop tambahan", kind: "textarea", value: current?.headerHtml, hint: "Boleh memakai tag sederhana seperti <b>, <p>, <br>. Tag lain dibuang." },
+        { name: "headerHtml", label: "Kop tambahan", kind: "textarea", value: current?.headerHtml, hint: `Boleh memakai <b>, <p>, <br>. Kolom isian: ${mergeFields}` },
         { name: "columns", label: "Kolom tabel", render: columnEditor },
         { name: "footerNotes", label: "Catatan kaki", kind: "textarea", value: current?.footerNotes },
+        { name: "signers", label: "Tanda tangan", kind: "textarea", value: current?.signers, hint: "Satu kotak per baris: Jabatan | Nama. Contoh: Dibuat oleh | {{dibuat_oleh}}. Kosongkan untuk tata letak bawaan." },
         { name: "isDefault", label: "Pakai sebagai bawaan", kind: "check", value: current?.isDefault ?? true },
         { name: "active", label: "Aktif", kind: "check", value: current?.active ?? true },
       ]}

@@ -18,6 +18,7 @@ import (
 	"sirkula/api/internal/inventory"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
+	"sirkula/api/internal/workflow/printtpl"
 )
 
 // CatalogItem represents a fast-lookup POS catalog row (POS-02).
@@ -1467,7 +1468,7 @@ func (s *Service) PrintReceiptHTML(ctx context.Context, actor *auth.Actor, saleI
 	}
 	buf.WriteString(`</div><div class="hr"></div>`)
 	buf.WriteString(`No: ` + esc(num) + `<br>`)
-	buf.WriteString(`Tgl: ` + esc(sale.DocDate) + `<br>`)
+	buf.WriteString(`Tgl: ` + esc(printtpl.Date(sale.DocDate)) + `<br>`)
 	buf.WriteString(`Jenis: ` + esc(label(receiptKindLabels, sale.Kind)) + ` (` + esc(label(receiptStatusLabels, sale.Status)) + `)<br>`)
 	buf.WriteString(`Pelanggan: ` + esc(cust) + `<br>`)
 	buf.WriteString(`<div class="hr"></div><table>`)

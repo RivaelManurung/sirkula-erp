@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { DecimalInput } from "./decimal-input";
 import { DateInput } from "@/components/date-input";
 import { Select } from "@/components/select";
@@ -76,7 +76,7 @@ export function RevisePOLinesDialog({ doc, lines, warehouses, onClose, onSaved }
         {error && <div className="form-message wide" role="alert">{error}</div>}
         <label className="form-field wide"><span>Baris PO *</span>
           <Select value={lineId} onChange={(e) => selectLine(e.target.value)}>
-            {lines.map((l, i) => <option key={String(l.id)} value={String(l.id)}>{i + 1}. {String(l.itemName ?? "Barang")} ({formatDecimal(String(l.qty ?? "0"))})</option>)}
+            {lines.map((l, i) => <option key={String(l.id)} value={String(l.id)}>{i + 1}. {String(l.itemName ?? "Barang")} ({formatQty(String(l.qty ?? "0"))})</option>)}
           </Select>
         </label>
         <label className="form-field"><span>Jumlah baru *</span>

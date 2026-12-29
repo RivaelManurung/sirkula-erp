@@ -8,7 +8,7 @@ import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
 import { showDate } from "@/lib/business-date";
 import { has } from "@/lib/api";
-import { compareDecimal, formatDecimal, subDecimal, sumDecimals } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, subDecimal, sumDecimals, formatQty } from "@/lib/decimal";
 import { choices, dateColumn, field, pairs, q, reason, withValues } from "@/lib/screen-fields";
 import {
   amountField, arrayTable, byBranch, childrenOf, decimal, docLabel, entries, get, itemLabel, list, mfg, money, notes,
@@ -191,7 +191,7 @@ function issue(order: Row): Edit {
         { name: "qty", label: "Kuantitas", kind: "decimal", required: true },
       ], { minimum: 1, initial: materials.flatMap((material) => {
         const remaining = subDecimal(str(material, "requiredQty") || "0", str(material, "issuedQty") || "0", 6);
-        return compareDecimal(remaining, "0") > 0 ? [{ itemId: str(material, "itemId"), qty: formatDecimal(remaining) }] : [];
+        return compareDecimal(remaining, "0") > 0 ? [{ itemId: str(material, "itemId"), qty: formatQty(remaining) }] : [];
       }) }),
       batchFields("allocations", "Alokasi bahan", materials),
     ],
@@ -344,7 +344,7 @@ export function WorkOrdersScreen() {
         qty("stdHours", "Jam standar"), qty("actualHours", "Jam aktual"), qty("completedQty", "Selesai"), qty("scrapQty", "Scrap"), qty("pendingQty", "Tertunda")]),
       arrayTable("Pemakaian bahan", "issues", [...pairs({ docNo: "Nomor" }), dateColumn("postingDate", "Tanggal"), status,
         { key: "lines", label: "Bahan dan batch", render: (row) => childrenOf(row, "lines").map((line) =>
-          [str(line, "itemSku"), str(line, "batchNo"), formatDecimal(str(line, "qty"))].filter(Boolean).join(" · ")).join(", ") || "—" },
+          [str(line, "itemSku"), str(line, "batchNo"), formatQty(str(line, "qty"))].filter(Boolean).join(" · ")).join(", ") || "—" },
         ...pairs({ notes: "Catatan" })]),
       arrayTable("Hasil produksi", "outputs", [...pairs({ docNo: "Nomor" }), dateColumn("postingDate", "Tanggal"), qty("qty", "Hasil"), status,
         ...pairs({ batchNo: "Batch" })]),

@@ -13,7 +13,7 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, apiAll, ApiError, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
-import { formatDecimal, isZeroDecimal, sumDecimals } from "@/lib/decimal";
+import { formatDecimal, isZeroDecimal, sumDecimals, formatQty } from "@/lib/decimal";
 import { statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
@@ -474,12 +474,12 @@ export function PurchasingReportScreen({ path }: { path: string }) {
     ]} />
     <ReportTable title="Diterima belum ditagih (GRNI)" endpoint={`/reports/received-not-billed${bQs.size ? `?${bQs}` : ""}`} columns={[
       { key: "docNumber", label: "Penerimaan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "vendorName", label: "Pemasok" },
-      { key: "itemName", label: "Barang" }, { key: "qty", label: "Jumlah belum ditagih", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
+      { key: "itemName", label: "Barang" }, { key: "qty", label: "Jumlah belum ditagih", numeric: true, render: (r) => formatQty(String(r.qty ?? "0")) },
       money("value", "Nilai"),
     ]} />
     <ReportTable title="Dipesan belum diterima" endpoint={`/reports/ordered-not-received${bQs.size ? `?${bQs}` : ""}`} columns={[
       { key: "docNumber", label: "Pesanan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "vendorName", label: "Pemasok" },
-      { key: "itemName", label: "Barang" }, { key: "qty", label: "Jumlah belum diterima", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
+      { key: "itemName", label: "Barang" }, { key: "qty", label: "Jumlah belum diterima", numeric: true, render: (r) => formatQty(String(r.qty ?? "0")) },
       money("value", "Nilai"),
     ]} />
   </>;

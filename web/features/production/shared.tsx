@@ -12,7 +12,7 @@ import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
 import { DataTable } from "@/components/table";
 import { api, apiAll } from "@/lib/api";
-import { formatDecimal, groupTyping, parseIdrQty } from "@/lib/decimal";
+import { formatDecimal, groupTyping, parseIdrQty, formatQty } from "@/lib/decimal";
 import { productionScreens } from "@/lib/navigation";
 import { field, statusColumn } from "@/lib/screen-fields";
 
@@ -26,7 +26,7 @@ export const statusLabels = {
 export const status = statusColumn("status", "Status", statusLabels, ["active", "passed", "completed", "closed", "posted", "received"],
   ["cancelled", "failed"], ["partial", "in_progress", "sent"]);
 export const qty = (key: string, label: string): Pair => ({
-  key, label, numeric: true, render: (row) => str(row, key) ? formatDecimal(str(row, key)) : "—",
+  key, label, numeric: true, render: (row) => str(row, key) ? formatQty(str(row, key)) : "—",
 });
 export const money = (key: string, label: string): Pair => ({
   ...qty(key, label), render: (row) => str(row, key) ? `Rp ${formatDecimal(str(row, key))}` : "—",

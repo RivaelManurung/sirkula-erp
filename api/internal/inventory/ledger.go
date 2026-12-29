@@ -1,11 +1,9 @@
 package inventory
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +16,7 @@ import (
 	"sirkula/api/internal/auth"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
+	"sirkula/api/internal/workflow/printtpl"
 )
 
 // LedgerJournalLine represents a single debit or credit line posted via JournalPoster.
@@ -1067,6 +1066,14 @@ func (s *Service) GetStockCard(ctx context.Context, actor *auth.Actor, f StockCa
 	return out, nil
 }
 
+// trimQty buang nol di ekor desimal: "830.000000" menjadi "830".
+func trimQty(v string) string {
+	if !strings.Contains(v, ".") {
+		return v
+	}
+	return strings.TrimRight(strings.TrimRight(v, "0"), ".")
+}
+
 func (s *Service) ExportBalancesCSV(ctx context.Context, actor *auth.Actor, f BalanceFilter) ([]byte, error) {
 	if err := auth.Authorize(actor, "inventory:export", f.BranchID); err != nil {
 		return nil, err
@@ -1075,13 +1082,13 @@ func (s *Service) ExportBalancesCSV(ctx context.Context, actor *auth.Actor, f Ba
 	if err != nil {
 		return nil, err
 	}
-	headers := []string{"SKU", "Nama Barang", "Satuan", "Kode Gudang", "Nama Gudang", "Qty", "Direservasi", "Tersedia"}
+	headers := []string{"SKU", "Nama Barang", "Satuan", "Kode Gudang", "Nama Gudang", "Jumlah", "Direservasi", "Tersedia"}
 	if f.IncludeCost {
 		headers = append(headers, "Harga Rata-Rata", "Nilai Persediaan")
 	}
 	data := make([][]string, 0, len(rows))
 	for _, r := range rows {
-		line := []string{r.SKU, r.ItemName, r.UOMCode, r.WarehouseCode, r.WarehouseName, r.Qty, r.ReservedQty, r.AvailableQty}
+		line := []string{r.SKU, r.ItemName, r.UOMCode, r.WarehouseCode, r.WarehouseName, trimQty(r.Qty), trimQty(r.ReservedQty), trimQty(r.AvailableQty)}
 		if f.IncludeCost {
 			avg, val := "", ""
 			if r.AvgCost != nil {
@@ -1105,24 +1112,20 @@ func (s *Service) PrintStockValuationHTML(ctx context.Context, actor *auth.Actor
 	if err != nil {
 		return nil, err
 	}
-	var buf bytes.Buffer
-	buf.WriteString(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Laporan Valuasi Stok</title>`)
-	buf.WriteString(`<style>body{font-family:Inter,Arial,sans-serif;color:#111;margin:24px}h1{font-size:18px;margin-bottom:4px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left}th{background:#f3f4f6}.num{text-align:right;font-variant-numeric:tabular-nums}</style></head><body>`)
-	buf.WriteString(`<h1>Laporan Valuasi Stok</h1><table><thead><tr><th>SKU</th><th>Barang</th><th>Gudang</th><th class="num">Qty</th><th class="num">Tersedia</th>`)
-	if f.IncludeCost {
-		buf.WriteString(`<th class="num">HPP Rata-rata</th><th class="num">Nilai</th>`)
+	var company string
+	if err := s.pool.QueryRow(ctx, `SELECT name FROM company LIMIT 1`).Scan(&company); err != nil {
+		company = "Sirkula ERP"
 	}
-	buf.WriteString(`</tr></thead><tbody>`)
+	headers := []string{"SKU", "Barang", "Gudang", "Jumlah", "Tersedia"}
+	if f.IncludeCost {
+		headers = append(headers, "HPP rata-rata", "Nilai")
+	}
 	totalVal := decimal.Zero
+	cells := make([][]string, 0, len(rows))
 	for _, r := range rows {
-		buf.WriteString(`<tr>`)
-		buf.WriteString(`<td>` + html.EscapeString(r.SKU) + `</td>`)
-		buf.WriteString(`<td>` + html.EscapeString(r.ItemName) + `</td>`)
-		buf.WriteString(`<td>` + html.EscapeString(r.WarehouseCode+" - "+r.WarehouseName) + `</td>`)
-		buf.WriteString(`<td class="num">` + html.EscapeString(r.Qty) + `</td>`)
-		buf.WriteString(`<td class="num">` + html.EscapeString(r.AvailableQty) + `</td>`)
+		line := []string{r.SKU, r.ItemName, r.WarehouseCode + " - " + r.WarehouseName, r.Qty, r.AvailableQty}
 		if f.IncludeCost {
-			avg, val := "0.000000", "0.00"
+			avg, val := "0.00", "0.00"
 			if r.AvgCost != nil {
 				avg = *r.AvgCost
 			}
@@ -1132,17 +1135,15 @@ func (s *Service) PrintStockValuationHTML(ctx context.Context, actor *auth.Actor
 					totalVal = totalVal.Add(d)
 				}
 			}
-			buf.WriteString(`<td class="num">` + html.EscapeString(avg) + `</td>`)
-			buf.WriteString(`<td class="num">` + html.EscapeString(val) + `</td>`)
+			line = append(line, avg, val)
 		}
-		buf.WriteString(`</tr>`)
+		cells = append(cells, line)
 	}
-	buf.WriteString(`</tbody>`)
+	var total []string
 	if f.IncludeCost {
-		buf.WriteString(`<tfoot><tr><th colspan="6" class="num">Total Nilai Persediaan</th><th class="num">` + html.EscapeString(shared.FormatMoney(totalVal)) + `</th></tr></tfoot>`)
+		total = []string{"Total nilai persediaan", "", "", "", "", "", shared.FormatMoney(totalVal)}
 	}
-	buf.WriteString(`</table></body></html>`)
-	return buf.Bytes(), nil
+	return printtpl.Report(company, "Laporan Valuasi Stok", "", headers, cells, total, nil), nil
 }
 
 type BatchFilter struct {

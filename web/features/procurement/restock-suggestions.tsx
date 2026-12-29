@@ -9,7 +9,7 @@ import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { isPositiveDecimalString } from "@/lib/distribution-labels";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -101,18 +101,18 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
               { key: "sku", label: "SKU", render: (r) => String(r.sku ?? r.itemCode ?? "—") },
               { key: "itemName", label: "Nama barang", render: (r) => String(r.itemName ?? r.name ?? "—") },
               { key: "scope", label: "Cakupan", render: (r) => r.scope === "global" ? "Semua gudang reguler" : String(r.warehouseName || "—") },
-              { key: "onHandQty", label: "Stok fisik", numeric: true, render: (r) => formatDecimal(String(r.onHandQty ?? "0")) },
-              { key: "reservedQty", label: "Reservasi", numeric: true, render: (r) => formatDecimal(String(r.reservedQty ?? "0")) },
-              { key: "incomingQty", label: "Dipesan", numeric: true, render: (r) => formatDecimal(String(r.incomingQty ?? "0")) },
+              { key: "onHandQty", label: "Stok fisik", numeric: true, render: (r) => formatQty(String(r.onHandQty ?? "0")) },
+              { key: "reservedQty", label: "Reservasi", numeric: true, render: (r) => formatQty(String(r.reservedQty ?? "0")) },
+              { key: "incomingQty", label: "Dipesan", numeric: true, render: (r) => formatQty(String(r.incomingQty ?? "0")) },
               { key: "projectedQty", label: "Proyeksi", numeric: true, render: (r) => {
                 const proj = String(r.projectedQty ?? "0");
                 return <Status tone={isPositiveDecimalString(String(r.suggestedQty ?? "0")) ? "warn" : "good"}>{formatDecimal(proj)}</Status>;
               } },
-              { key: "minStockQty", label: "Min", numeric: true, render: (r) => formatDecimal(String(r.minStockQty ?? "0")) },
-              { key: "maxStockQty", label: "Max", numeric: true, render: (r) => isPositiveDecimalString(String(r.maxStockQty ?? "0")) ? formatDecimal(String(r.maxStockQty)) : "—" },
-              { key: "reorderQty", label: "Jumlah pesan ulang", numeric: true, render: (r) => isPositiveDecimalString(String(r.reorderQty ?? "0")) ? formatDecimal(String(r.reorderQty)) : "—" },
+              { key: "minStockQty", label: "Min", numeric: true, render: (r) => formatQty(String(r.minStockQty ?? "0")) },
+              { key: "maxStockQty", label: "Max", numeric: true, render: (r) => isPositiveDecimalString(String(r.maxStockQty ?? "0")) ? formatQty(String(r.maxStockQty)) : "—" },
+              { key: "reorderQty", label: "Jumlah pesan ulang", numeric: true, render: (r) => isPositiveDecimalString(String(r.reorderQty ?? "0")) ? formatQty(String(r.reorderQty)) : "—" },
               { key: "leadTimeDays", label: "Waktu tunggu (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
-              { key: "suggestedQty", label: "Saran beli", numeric: true, render: (r) => <strong>{formatDecimal(String(r.suggestedQty ?? "0"))}</strong> },
+              { key: "suggestedQty", label: "Saran beli", numeric: true, render: (r) => <strong>{formatQty(String(r.suggestedQty ?? "0"))}</strong> },
             ]}
           />}
 

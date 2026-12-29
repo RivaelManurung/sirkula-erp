@@ -8,7 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Calculator } from "lucide-react";
 import { api, apiAll, has, type Named } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { choices, field, idPath, options, pairs, q, reason, statusColumn, withValues } from "@/lib/screen-fields";
 import { ResourceList, str, type Row } from "@/components/resource-list";
@@ -356,7 +356,7 @@ export function PaymentTermsScreen() {
     columns: [
       ...pairs({ code: "Kode", name: "Nama" }),
       { key: "lines", label: "Jadwal", render: (r: Row) => ((r.lines ?? []) as { portionPercent: string; days: number; base: string }[])
-        .map((line) => `${formatDecimal(line.portionPercent).replace(/,0+$/, "")}% · ${line.days} hari setelah ${dueBases[line.base] ?? "tanggal faktur"}`).join("; ") || "—" },
+        .map((line) => `${formatQty(line.portionPercent).replace(/,0+$/, "")}% · ${line.days} hari setelah ${dueBases[line.base] ?? "tanggal faktur"}`).join("; ") || "—" },
     ],
     filters: [q("Cari kode atau nama")],
     create: canEdit ? () => ({

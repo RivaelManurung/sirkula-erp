@@ -18,7 +18,7 @@ import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
-import { clampNonNegative, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, calculateLineAmounts, mulDecimal, subDecimal, validateDiscountAmount, validateDiscountPercent } from "@/lib/decimal";
+import { clampNonNegative, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, calculateLineAmounts, mulDecimal, subDecimal, validateDiscountAmount, validateDiscountPercent, formatQty, trimZeros } from "@/lib/decimal";
 import { isSalesRole, api, ApiError, has } from "@/lib/api";
 import {
   isZeroDecimal,
@@ -299,6 +299,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         const d = res.data;
         setDoc(d);
         const h: Dict = dropDerivedDiscounts(scalarFields(d), "docDiscountPercent", "docDiscountAmount");
+        if (h.docDiscountPercent) h.docDiscountPercent = trimZeros(h.docDiscountPercent);
         if (cfg.slug === "customer-receipts") Object.assign(h, receiptFormFromDoc(d));
         if (cfg.slug === "sales-orders") {
           h.overrideCreditReason = h.creditOverrideReason ?? "";
@@ -365,7 +366,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             id: String(line.id ?? ""), itemId: String(line.itemId ?? ""), uomId: String(line.uomId ?? ""),
             conversionFactor: String(line.conversionFactor ?? ""),
             warehouseId: String(line.warehouseId ?? ""), remaining,
-            label: `${String(line.itemName ?? "Barang")} (sisa ${formatDecimal(remaining)})`,
+            label: `${String(line.itemName ?? "Barang")} (sisa ${formatQty(remaining)})`,
           };
         });
         setOrderLines(options);
@@ -402,7 +403,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             id: String(line.id ?? ""), itemId: String(line.itemId ?? ""), uomId: String(line.uomId ?? ""),
             conversionFactor: String(line.conversionFactor ?? "1"),
             allocations: line.allocations as SalesCtx["deliveryLines"][number]["allocations"],
-            remaining, label: `${String(line.itemName ?? "Barang")} (sisa ${formatDecimal(remaining)})`,
+            remaining, label: `${String(line.itemName ?? "Barang")} (sisa ${formatQty(remaining)})`,
           }];
         }));
       })
@@ -700,9 +701,10 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           : null;
         return (
           <td key={c.key} className="numeric">
-            {!editing ? (c.kind === "price" ? formatUnitPrice : formatDecimal)(val) || "—" : <DecimalInput
+            {!editing ? (c.kind === "price" ? formatUnitPrice : formatQty)(val) || "—" : <DecimalInput
               value={val}
               qty={c.kind === "qty"}
+              trim={c.kind === "qty"}
               label={c.label}
               max={isDiscPct ? "100" : isDiscAmt ? lineGross : undefined}
               maxMessage={isDiscPct ? "Diskon persen maksimal 100%." : isDiscAmt ? "Diskon tidak boleh melebihi nilai baris." : undefined}
@@ -1129,7 +1131,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               value: String(docLines[0]?.id ?? ""),
               options: docLines.map((l, i) => ({
                 value: String(l.id),
-                label: `${i + 1}. ${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})`,
+                label: `${i + 1}. ${String(l.itemName ?? "Barang")} (${formatQty(String(l.qty ?? "0"))})`,
               })),
             },
             { name: "qty", label: "Jumlah baru", kind: "decimal", required: true, value: String(docLines[0]?.qty ?? "") },
@@ -1175,7 +1177,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               value: String(docLines[0]?.id ?? ""),
               options: docLines.map((l, i) => ({
                 value: String(l.id),
-                label: `${i + 1}. ${String(l.itemName ?? "Barang")} (reservasi ${formatDecimal(String(l.reservedQty ?? "0"))})`,
+                label: `${i + 1}. ${String(l.itemName ?? "Barang")} (reservasi ${formatQty(String(l.reservedQty ?? "0"))})`,
               })),
             },
             { name: "qty", label: "Jumlah dilepas", kind: "decimal", required: true },

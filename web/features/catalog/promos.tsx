@@ -10,7 +10,7 @@ import { api, ApiError, has } from "@/lib/api";
 import { loadAll } from "./options";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { promoTypeLabels } from "@/lib/distribution-labels";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -60,7 +60,7 @@ export function PromosScreen({ path }: { path: string }) {
           { key: "code", label: "Kode", render: (r) => String(r.code ?? "—") },
           { key: "name", label: "Nama promo", render: (r) => String(r.name ?? "—") },
           { key: "promoType", label: "Jenis", render: (r) => promoTypeLabels[String(r.promoType ?? "")] ?? String(r.promoType ?? "—") },
-          { key: "minQty", label: "Jumlah minimum", numeric: true, render: (r) => formatDecimal(String(r.minQty ?? "0")) },
+          { key: "minQty", label: "Jumlah minimum", numeric: true, render: (r) => formatQty(String(r.minQty ?? "0")) },
           { key: "minAmount", label: "Min nilai", numeric: true, render: (r) => formatDecimal(String(r.minAmount ?? "0")) },
           { key: "priority", label: "Prioritas", numeric: true, render: (r) => String(r.priority ?? 0) },
           { key: "stackable", label: "Gabung", render: (r) => r.stackable ? "Ya" : "Tidak" },
@@ -78,7 +78,7 @@ export function PromosScreen({ path }: { path: string }) {
             { key: "code", label: "Kode", render: (r) => String(r.code ?? "—") },
             { key: "name", label: "Nama promo", render: (r) => String(r.name ?? "—") },
             { key: "discountAmount", label: "Potongan", numeric: true, render: (r) => formatDecimal(String(r.discountAmount ?? "0")) },
-            { key: "freeQty", label: "Jumlah gratis", numeric: true, render: (r) => formatDecimal(String(r.freeQty ?? "0")) },
+            { key: "freeQty", label: "Jumlah gratis", numeric: true, render: (r) => formatQty(String(r.freeQty ?? "0")) },
           ]} />
         )}
       </section>

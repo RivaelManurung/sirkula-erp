@@ -14,7 +14,7 @@ import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, has } from "@/lib/api";
 import { showDate } from "@/lib/business-date";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { assetMethodLabels, assetStatusLabels, fiscalGroupLabels, makeF6IdempotencyKey } from "@/lib/asset-budget-labels";
 import { screens } from "@/lib/navigation";
 import { accountOptions, type Account } from "./shared";
@@ -365,8 +365,8 @@ export function FixedAssetsScreen({ path }: { path: string }) {
       columns={[
         { key: "fiscalGroup", label: "Kelompok Fiskal", render: (r) => fiscalGroupLabels[r.fiscalGroup] ?? r.fiscalGroup },
         { key: "usefulLifeYears", label: "Masa Manfaat (th)", numeric: true, render: (r) => r.usefulLifeYears },
-        { key: "straightLineRate", label: "Garis Lurus (%)", numeric: true, render: (r) => formatDecimal(r.straightLineRate) },
-        { key: "decliningRate", label: "Saldo Menurun (%)", numeric: true, render: (r) => formatDecimal(r.decliningRate) },
+        { key: "straightLineRate", label: "Garis Lurus (%)", numeric: true, render: (r) => formatQty(r.straightLineRate) },
+        { key: "decliningRate", label: "Saldo Menurun (%)", numeric: true, render: (r) => formatQty(r.decliningRate) },
         { key: "verified", label: "Status", render: (r) => r.verified ? <Status tone="good">Terverifikasi</Status> : <Status tone="warn">Belum diverifikasi</Status> },
       ]}
     />}

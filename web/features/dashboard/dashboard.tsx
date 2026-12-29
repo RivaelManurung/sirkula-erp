@@ -11,7 +11,7 @@ import { useSession } from "@/components/session";
 import { DataTable, EmptyState } from "@/components/table";
 import { api } from "@/lib/api";
 import { currentMonthStart, showDate, today } from "@/lib/business-date";
-import { amountChangePercent, compareDecimal, formatDecimal, isZeroDecimal } from "@/lib/decimal";
+import { amountChangePercent, compareDecimal, formatDecimal, isZeroDecimal, formatQty } from "@/lib/decimal";
 import { dashboardCards } from "@/lib/display-preferences";
 import { canAccessScreen, screens } from "@/lib/navigation";
 import { MonthlyChart, type Month } from "./monthly-chart";
@@ -76,7 +76,7 @@ function SalesComparison({ summary }: { summary: Summary }) {
     <div>Periode sebelumnya</div>
     <div>{showDate(summary.previousFrom)} – {showDate(summary.previousTo)}</div>
     <div>{rupiah(previous)}{percent !== undefined && (
-      <> · {direction > 0 ? "Naik " : direction < 0 ? "Turun " : ""}{formatDecimal(percent.replace(/^-/, ""))}%</>
+      <> · {direction > 0 ? "Naik " : direction < 0 ? "Turun " : ""}{formatQty(percent.replace(/^-/, ""))}%</>
     )}</div>
   </div>;
 }
@@ -123,7 +123,7 @@ export function Dashboard() {
   const metrics = [
     { key: "sales", value: values?.sales?.current, href: report("/sales/reports", dated), note: undefined },
     { key: "grossProfit", value: values?.sales?.grossProfit, href: report("/sales/reports", dated),
-      note: values?.sales?.grossMarginPercent !== undefined ? `Margin kotor ${formatDecimal(values.sales.grossMarginPercent)}%` : undefined },
+      note: values?.sales?.grossMarginPercent !== undefined ? `Margin kotor ${formatQty(values.sales.grossMarginPercent)}%` : undefined },
     { key: "cashBankBalance", value: values?.cashBankBalance?.total, href: report("/finance/balance-sheet", asOf),
       note: values?.cashBankBalance && `Kas ${rupiah(values.cashBankBalance.cash)} · Bank ${rupiah(values.cashBankBalance.bank)}` },
     { key: "receivables", value: values?.receivables?.total, href: report("/sales/ar-aging", asOf),

@@ -39,6 +39,7 @@ type Template struct {
 	HeaderHTML  string
 	Columns     []Column
 	FooterNotes string
+	Signers     string
 }
 
 type querier interface {
@@ -54,10 +55,10 @@ func Load(ctx context.Context, q querier, docType string) *Template {
 	var t Template
 	var cols []byte
 	if err := q.QueryRow(ctx, `
-		SELECT header_html, columns_json, footer_notes FROM print_template
+		SELECT header_html, columns_json, footer_notes, signers FROM print_template
 		WHERE doc_type = $1 AND is_default AND active
 		ORDER BY updated_at DESC, id LIMIT 1
-	`, docType).Scan(&t.HeaderHTML, &cols, &t.FooterNotes); err != nil {
+	`, docType).Scan(&t.HeaderHTML, &cols, &t.FooterNotes, &t.Signers); err != nil {
 		return nil
 	}
 	_ = json.Unmarshal(cols, &t.Columns)

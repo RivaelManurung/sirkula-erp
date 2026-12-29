@@ -7,7 +7,7 @@ import { displayDateValue, showDate } from "@/lib/business-date";
 import { auditActionLabel } from "@/lib/audit-actions";
 import { api, apiAll, has } from "@/lib/api";
 import { docTypeLabels } from "@/features/workflow/labels";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { documentHref, documentWritePermissions } from "@/lib/document-links";
 import type { DetailIdentity } from "./detail-layout";
 import { DocumentForm } from "./document-form";
@@ -43,8 +43,8 @@ export function RelatedDocuments({ identity }: { identity: DetailIdentity }) {
   return <section className="detail-context">
     <h2>Dokumen terkait</h2>
     {!result ? <p className="muted">Memuat dokumen terkait…</p> : result.error ? <p role="alert">{result.error}</p>
-      : !result.data?.groups?.length ? <p className="muted">Belum ada dokumen terkait.</p>
-      : result.data.groups.map((group) => <details key={group.entity} open className="detail-section">
+      : !result.data?.groups?.some((group) => group.count > 0) ? <p className="muted">Belum ada dokumen terkait.</p>
+      : result.data.groups.filter((group) => group.count > 0).map((group) => <details key={group.entity} open className="detail-section">
         <summary>{group.label} <span className="filter-count">{group.count}</span></summary>
         <ul>{(group.items ?? []).map((item) => {
           const href = documentHref(group.entity, item.id) ?? (identity.entity === "item" && group.entity === "stock_ledger"
@@ -52,7 +52,7 @@ export function RelatedDocuments({ identity }: { identity: DetailIdentity }) {
               ? `/inventory/stock?itemId=${encodeURIComponent(identity.id)}` : undefined);
           const stock = group.entity === "stock_ledger" && /^([a-z_]+) (-?\d+(?:\.\d+)?)$/i.exec(item.number ?? "");
           const source = stock && stock[1].toLowerCase();
-          const label = stock && source ? `${docTypeLabels[source] || group.label} · ${formatDecimal(stock[2].replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""))}` : item.number || group.label;
+          const label = stock && source ? `${docTypeLabels[source] || group.label} · ${formatQty(stock[2])}` : item.number || group.label;
           return <li key={item.id}>{href ? <Link href={href}>{label}</Link> : label}{item.date && <span className="muted"> · {showDate(item.date)}</span>}</li>;
         })}</ul>
       </details>)}
@@ -68,9 +68,28 @@ function safeChanges(changes: History["changes"]) {
   return (changes ?? []).flatMap(({ field, from, to }) => {
     const label = fieldLabels[field.toLowerCase().replaceAll("_", "")];
     if (!label || [from, to].some((value) => value != null && typeof value === "object")) return [];
-    const text = (value: unknown) => typeof value === "boolean" ? value ? "Ya" : "Tidak" : field.toLowerCase() === "status" ? documentStatuses[String(value) as keyof typeof documentStatuses] ?? "—" : displayDateValue(String(value ?? "—"));
+    const key = field.toLowerCase().replaceAll("_", "");
+    const text = (value: unknown) => {
+      if (value == null || value === "") return "";
+      if (typeof value === "boolean") return value ? "Ya" : "Tidak";
+      if (key === "status") return documentStatuses[String(value) as keyof typeof documentStatuses] ?? "";
+      if (key === "qty") return formatQty(String(value));
+      if (key === "grandtotal" || key === "unitprice") return formatDecimal(String(value));
+      return displayDateValue(String(value));
+    };
     return [{ field, label, from: text(from), to: text(to) }];
   });
+}
+
+function initials(name: string) {
+  return name.replace(/\(.*?\)/g, "").trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+}
+
+function Stamp({ label, at, name }: { label: string; at: string; name?: string }) {
+  return <div className="stamp">
+    <span className="avatar" aria-hidden="true">{name ? initials(name) : "·"}</span>
+    <p><span>{label}{name ? <> oleh <strong>{name}</strong></> : null}</span><time className="muted">{displayTime(at)}</time></p>
+  </div>;
 }
 
 function useHistory(entity: string, id: string) {
@@ -87,12 +106,18 @@ export function DocumentHistory({ entity, id, postedAt, updatedAt }: { entity: s
     <h2>Riwayat</h2>
     {!result ? <p className="muted">Memuat riwayat…</p> : result.error ? <p role="alert">{result.error}</p>
       : !timeline.length ? <p className="muted">Belum ada riwayat.</p>
-      : <ul>{timeline.map((entry) => <li key={entry.id}>
-        <strong>{auditActionLabel(entry.action)}</strong>
-        <span className="muted">{entry.id !== "posting" && ` · ${entry.actorName || entry.actorEmail || "Sistem"}`} · {displayTime(entry.at)}</span>
-        {entry.reason && <p>{entry.reason.replace(/\bdraft\b/g, "draf")}</p>}
-        {safeChanges(entry.changes).map((change) => <p key={change.field}>{change.label} · {change.from} → {change.to}</p>)}
-      </li>)}</ul>}
+      : <ol className="timeline">{timeline.map((entry) => {
+        const changes = safeChanges(entry.changes).filter((change) => change.from || change.to);
+        const actor = entry.id === "posting" ? "" : entry.actorName || entry.actorEmail || "Sistem";
+        return <li key={entry.id} data-action={/cancel|void|reverse|delete|reject/.test(entry.action) ? "danger" : /post|approve|submit/.test(entry.action) ? "done" : undefined}>
+          <header><strong>{auditActionLabel(entry.action)}</strong>{actor && <span>{actor}</span>}<time>{displayTime(entry.at)}</time></header>
+          {entry.reason && <p className="timeline-reason">{entry.reason.replace(/\bdraft\b/g, "draf")}</p>}
+          {changes.length > 0 && <dl>{changes.map((change) => <div key={change.field}>
+            <dt>{change.label}</dt>
+            <dd>{change.from && <><del>{change.from}</del><span aria-label="menjadi">→</span></>}<ins>{change.to || "dikosongkan"}</ins></dd>
+          </div>)}</dl>}
+        </li>;
+      })}</ol>}
   </section>;
 }
 
@@ -153,7 +178,7 @@ export function DocumentContext({ identity }: { identity: DetailIdentity }) {
   const files = useDocumentData<Attachment[]>(`/attachments?${query}`, revision);
   const assignments = useDocumentData<Assignment[]>(`/assignments?${query}&scope=${admin ? "all" : "mine"}`, revision);
   const history = useHistory(entity, id);
-  const created = history?.data?.find((item) => /(^|_)(create|insert)$/.test(item.action));
+  const created = history?.data?.find((item) => /(^|[_.])(create|insert)$/.test(item.action));
   const write = !!files && !files.error && has(user, documentWritePermissions(entity)) && (!branchId || user.branchIds.includes(branchId));
   async function run(request: () => Promise<unknown>) {
     setProblem("");
@@ -208,8 +233,10 @@ export function DocumentContext({ identity }: { identity: DetailIdentity }) {
       {tags?.error && <p role="alert">{tags.error}</p>}
       {tags?.data && <button type="button" className="button" onClick={() => setAction("tag")}>Tambah tag</button>}
     </section>
-    {(updatedAt || history?.data?.[0]?.at) && <p className="muted">Diubah {displayTime(updatedAt || history?.data?.[0]?.at)}</p>}
-    {(createdAt || created) && <p className="muted">Dibuat {displayTime(createdAt || created?.at)}{created && ` · ${created.actorName || created.actorEmail || "Sistem"}`}</p>}
+    <section className="stamps">
+      {(updatedAt || history?.data?.[0]?.at) && <Stamp label="Diubah" at={(updatedAt || history?.data?.[0]?.at)!} name={history?.data?.[0]?.actorName || history?.data?.[0]?.actorEmail} />}
+      {(createdAt || created) && <Stamp label="Dibuat" at={(createdAt || created?.at)!} name={created?.actorName || created?.actorEmail} />}
+    </section>
     {action === "tag" && <TagForm entity={entity} ids={[id]} onClose={() => setAction(undefined)} onSaved={changed} />}
     {action === "assign" && <AssignmentForm entity={entity} rows={[{ id, branchId }]} onClose={() => setAction(undefined)} onSaved={changed} />}
     {typeof action === "object" && <DocumentForm title={`Hapus lampiran ${action.fileName}`} submitLabel="Hapus"

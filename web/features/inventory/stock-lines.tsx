@@ -5,7 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { showDate } from "@/lib/business-date";
 import { useSession } from "@/components/session";
 import { apiAll, has } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { useAll, type AnyRow } from "@/lib/use-all";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
@@ -71,8 +71,8 @@ export function ReceiveLines({ name, lines, items }: { name: string; lines: Tran
           return <tr key={key}>
             <td>{label}</td>
             <td>{allocation ? [allocation.batchNo, allocation.serialNo].filter(Boolean).join(" · ") || "Batch" : "—"}</td>
-            <td className="numeric">{formatDecimal(allocation?.baseQty ?? line.baseQty)}</td>
-            <td className="numeric">{formatDecimal(remainingBaseQty(line))}</td>
+            <td className="numeric">{formatQty(allocation?.baseQty ?? line.baseQty)}</td>
+            <td className="numeric">{formatQty(remainingBaseQty(line))}</td>
             <td className="numeric">{input(key, `Jumlah diterima ${label}`)}</td>
           </tr>;
         });

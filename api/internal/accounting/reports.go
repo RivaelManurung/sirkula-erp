@@ -1,11 +1,9 @@
 package accounting
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"strings"
 	"time"
 
@@ -14,6 +12,7 @@ import (
 
 	"sirkula/api/internal/auth"
 	"sirkula/api/internal/shared"
+	"sirkula/api/internal/workflow/printtpl"
 )
 
 // ReportColumn defines a single column in the shared report engine contract (RPT-12).
@@ -479,69 +478,31 @@ func reportToCSV(rep *ReportResponse) ([]byte, error) {
 }
 
 func reportToPrintHTML(rep *ReportResponse) []byte {
-	var buf bytes.Buffer
-	buf.WriteString(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>`)
-	buf.WriteString(html.EscapeString(rep.Meta.Title))
-	buf.WriteString(`</title><style>
-@page { size: A4; margin: 16mm; }
-body { font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; color: #111827; font-size: 11px; margin: 0; }
-.header { border-bottom: 1.5px solid #111827; padding-bottom: 8px; margin-bottom: 12px; }
-.company { font-size: 14px; font-weight: 700; }
-.title { font-size: 16px; font-weight: 600; margin-top: 2px; }
-.subtitle { font-size: 11px; color: #4b5563; margin-top: 2px; }
-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-th, td { border-bottom: 1px solid #e5e7eb; padding: 5px 6px; vertical-align: top; }
-th { background: #f9fafb; font-weight: 600; text-align: left; }
-.right { text-align: right; font-variant-numeric: tabular-nums; }
-.totals td { border-top: 1.5px solid #111827; font-weight: 700; }
-</style></head><body><div class="header">`)
-	buf.WriteString(`<div class="company">` + html.EscapeString(rep.Meta.CompanyName) + `</div>`)
-	buf.WriteString(`<div class="title">` + html.EscapeString(rep.Meta.Title) + `</div>`)
-	if rep.Meta.Subtitle != "" {
-		buf.WriteString(`<div class="subtitle">` + html.EscapeString(rep.Meta.Subtitle) + `</div>`)
-	}
-	buf.WriteString(`</div><table><thead><tr>`)
-	for _, col := range rep.Columns {
-		cls := ""
-		if col.Align == "right" {
-			cls = ` class="right"`
+	cell := func(row map[string]any, key string) string {
+		if v, ok := row[key]; ok && v != nil {
+			return fmt.Sprintf("%v", v)
 		}
-		buf.WriteString(`<th` + cls + `>` + html.EscapeString(col.Label) + `</th>`)
+		return ""
 	}
-	buf.WriteString(`</tr></thead><tbody>`)
-	for _, r := range rep.Rows {
-		buf.WriteString(`<tr>`)
+	headers := make([]string, len(rep.Columns))
+	for i, col := range rep.Columns {
+		headers[i] = col.Label
+	}
+	rows := make([][]string, len(rep.Rows))
+	for r, row := range rep.Rows {
 		for _, col := range rep.Columns {
-			cls := ""
-			if col.Align == "right" {
-				cls = ` class="right"`
-			}
-			val := ""
-			if v, ok := r[col.Key]; ok && v != nil {
-				val = fmt.Sprintf("%v", v)
-			}
-			buf.WriteString(`<td` + cls + `>` + html.EscapeString(val) + `</td>`)
+			rows[r] = append(rows[r], cell(row, col.Key))
 		}
-		buf.WriteString(`</tr>`)
 	}
+	var total []string
 	if len(rep.Totals) > 0 {
-		buf.WriteString(`<tr class="totals">`)
 		for i, col := range rep.Columns {
-			cls := ""
-			if col.Align == "right" {
-				cls = ` class="right"`
+			value := cell(rep.Totals, col.Key)
+			if value == "" && i == 0 {
+				value = "Total"
 			}
-			val := ""
-			if i == 0 {
-				val = "Total"
-			}
-			if tv, ok := rep.Totals[col.Key]; ok && tv != nil {
-				val = fmt.Sprintf("%v", tv)
-			}
-			buf.WriteString(`<td` + cls + `>` + html.EscapeString(val) + `</td>`)
+			total = append(total, value)
 		}
-		buf.WriteString(`</tr>`)
 	}
-	buf.WriteString(`</tbody></table></body></html>`)
-	return buf.Bytes()
+	return printtpl.Report(rep.Meta.CompanyName, rep.Meta.Title, rep.Meta.Subtitle, headers, rows, total, nil)
 }

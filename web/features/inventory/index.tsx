@@ -7,7 +7,7 @@ import { salesChainTypeToHref } from "@/lib/sales";
 import { useSearchParams } from "next/navigation";
 import { Download, Printer } from "lucide-react";
 import { api, apiAll, has } from "@/lib/api";
-import { compareDecimal, formatDecimal, mulDecimal } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, mulDecimal, formatQty } from "@/lib/decimal";
 import { screens } from "@/lib/navigation";
 import { choices, dateColumn, documentStatuses, field, idPath, options, pairs, q, reason, statusColumn } from "@/lib/screen-fields";
 import { ResourceList, str, type Action, type Row } from "@/components/resource-list";
@@ -51,7 +51,7 @@ export function StockBalancesScreen() {
     item: "Saldo stok",
     columns: [
       ...pairs({ itemSku: "SKU", itemName: "Barang", warehouseName: "Gudang" }),
-      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
+      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatQty(str(r, "qty") || "0") },
       ...(canCost ? [
         { key: "avgCost", label: "HPP rata-rata", numeric: true, render: (r: Row) => r.avgCost !== undefined ? formatDecimal(mulDecimal(str(r, "avgCost"), "1", 2)) : "—" },
         { key: "value", label: "Nilai stok", numeric: true, render: (r: Row) => r.value !== undefined ? formatDecimal(str(r, "value")) : "—" },
@@ -111,7 +111,7 @@ export function BatchSerialScreen() {
     columns: [
       ...pairs({ batchNo: "No. batch", itemSku: "SKU", itemName: "Barang", warehouseName: "Gudang" }),
       dateColumn("expiryDate", "Kedaluwarsa"), dateColumn("mfgDate", "Produksi"),
-      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
+      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatQty(str(r, "qty") || "0") },
       statusColumn("qualityStatus", "Mutu", qualityStatuses, ["tersedia"], ["ditahan"], ["ditolak"]),
     ],
     filters: [
@@ -362,7 +362,7 @@ export function StockTransfersScreen() {
                 field("lineId", "Baris barang", {
                   kind: "select", required: true,
                   options: lines
-                    .map((line) => ({ value: line.id, label: `${names.get(line.itemId) ?? "Barang"} — sisa ${formatDecimal(remainingBaseQty(line))}` })),
+                    .map((line) => ({ value: line.id, label: `${names.get(line.itemId) ?? "Barang"} — sisa ${formatQty(remainingBaseQty(line))}` })),
                 }),
                 field("qty", "Jumlah diselesaikan (satuan dasar)", { required: true }),
                 field("postingDate", "Tanggal", { kind: "date", required: true, value: today() }),
@@ -512,8 +512,8 @@ export function StockCardScreen() {
         return warehouse ? str(warehouse, "name") : str(row, "warehouseCode") || "—";
       } },
       ...pairs({ itemSku: "SKU" }),
-      { key: "runningQty", label: "Saldo", numeric: true, render: (r: Row) => formatDecimal(str(r, "runningQty") || "0") },
-      { key: "qtyDelta", label: "Mutasi jumlah", numeric: true, render: (r: Row) => formatDecimal(str(r, "qtyDelta") || "0") },
+      { key: "runningQty", label: "Saldo", numeric: true, render: (r: Row) => formatQty(str(r, "runningQty") || "0") },
+      { key: "qtyDelta", label: "Mutasi jumlah", numeric: true, render: (r: Row) => formatQty(str(r, "qtyDelta") || "0") },
       ...(canCost ? [
         { key: "unitCost", label: "Biaya satuan", numeric: true, render: (r: Row) => r.unitCost !== undefined ? formatDecimal(str(r, "unitCost")) : "—" },
         { key: "valueDelta", label: "Mutasi nilai", numeric: true, render: (r: Row) => r.valueDelta !== undefined ? formatDecimal(str(r, "valueDelta")) : "—" },
@@ -544,7 +544,7 @@ export function StockValuationReportScreen() {
     },
     columns: [
       ...pairs({ itemSku: "SKU", itemName: "Barang", warehouseName: "Gudang" }),
-      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
+      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatQty(str(r, "qty") || "0") },
       ...(canCost ? [
         { key: "avgCost", label: "HPP rata-rata", numeric: true, render: (r: Row) => r.avgCost !== undefined ? formatDecimal(mulDecimal(str(r, "avgCost"), "1", 2)) : "—" },
         { key: "value", label: "Nilai", numeric: true, render: (r: Row) => r.value !== undefined ? formatDecimal(str(r, "value")) : "—" },

@@ -10,7 +10,7 @@ import { itemOptions, loadAll, type ItemOption } from "./options";
 import { bundleBody } from "./payload";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatQty } from "@/lib/decimal";
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -79,7 +79,7 @@ export function BundlesScreen({ path }: { path: string }) {
         <DataTable rows={expanded.components} title="Komponen paket" columns={[
           { key: "componentSku", label: "SKU", render: (r) => String(r.componentSku ?? "—") },
           { key: "componentItemName", label: "Nama komponen", render: (r) => String(r.componentItemName ?? "—") },
-          { key: "scaledQty", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.scaledQty ?? "0")) },
+          { key: "scaledQty", label: "Jumlah", numeric: true, render: (r) => formatQty(String(r.scaledQty ?? "0")) },
           { key: "uomCode", label: "Satuan", render: (r) => String(r.uomCode ?? "—") },
         ]} />
       </section>

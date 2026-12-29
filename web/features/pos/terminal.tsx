@@ -12,7 +12,7 @@ import { api, apiAll, ApiError, has } from "@/lib/api";
 import { showDate } from "@/lib/business-date";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { addDecimal, compareDecimal, formatDecimal, groupTyping, parseIdrAmount, parseIdrQty, validateDiscountAmount } from "@/lib/decimal";
+import { addDecimal, compareDecimal, formatDecimal, groupTyping, parseIdrAmount, parseIdrQty, validateDiscountAmount, formatQty } from "@/lib/decimal";
 import {
   computePosCheckoutBalance,
   computePosLineSubtotal,
@@ -162,7 +162,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
       if (existing) {
         const qty = parseIdrQty(existing.qty, 6);
         return qty === null ? prev : prev.map((line) => line.key === existing.key
-          ? { ...line, qty: formatDecimal(addDecimal(qty, "1", 6)) } : line);
+          ? { ...line, qty: formatQty(addDecimal(qty, "1", 6)) } : line);
       }
       return [...prev, {
         key, hasBatch: item.hasBatch === true, hasSerial: item.hasSerial === true, batchNo: "", serialNo: "",

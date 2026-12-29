@@ -15,6 +15,7 @@ import (
 	"sirkula/api/internal/auth"
 	"sirkula/api/internal/shared"
 	"sirkula/api/internal/system"
+	"sirkula/api/internal/workflow/printtpl"
 )
 
 // BankStatement represents an imported or manual bank statement header (FIN-10).
@@ -953,7 +954,7 @@ func (s *Service) RenderBankReconciliationHTML(ctx context.Context, actor *auth.
 	}
 	notes := []string{
 		fmt.Sprintf("Rekening: %s (%s)", rep.BankAccountName, branch),
-		fmt.Sprintf("Periode: %s s/d %s | Status: %s", rep.PeriodStart, rep.PeriodEnd, rep.Status),
+		fmt.Sprintf("Periode: %s s/d %s | Status: %s", rep.PeriodStart, rep.PeriodEnd, printtpl.Cell(rep.Status)),
 		fmt.Sprintf("Saldo Akhir Rekening Koran: %s | Saldo Buku: %s | Selisih: %s", rep.ClosingBalance, rep.BookBalance, rep.Difference),
 		fmt.Sprintf("Total Cocok: %s | Total Belum Cocok: %s", rep.MatchedTotal, rep.UnmatchedTotal),
 	}

@@ -16,6 +16,7 @@ import (
 
 	"sirkula/api/internal/auth"
 	"sirkula/api/internal/shared"
+	"sirkula/api/internal/workflow/printtpl"
 )
 
 // Service implements F4 Finance, Reconciliation, Payment Batch, Financial Statements, and Closing.
@@ -218,45 +219,5 @@ func branchNamePool(ctx context.Context, pool *pgxpool.Pool, branchID string) st
 
 // buildReportHTML renders an escaped A4-ready HTML table report.
 func buildReportHTML(title, companyName, subtitle string, headers []string, rows [][]string, footerNotes []string) []byte {
-	var b strings.Builder
-	b.WriteString(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>`)
-	b.WriteString(escHTML(title))
-	b.WriteString(`</title><style>
-body{font-family:Inter,system-ui,-apple-system,sans-serif;color:#111827;margin:24px;font-size:12px;}
-h1{font-size:18px;margin:0 0 4px 0;}
-.meta{color:#4b5563;margin-bottom:16px;font-size:11px;}
-table{width:100%;border-collapse:collapse;margin-top:8px;}
-th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top;}
-th{background:#f3f4f6;font-weight:600;}
-.num{text-align:right;font-variant-numeric:tabular-nums;}
-.notes{margin-top:16px;color:#4b5563;font-size:11px;}
-@media print{body{margin:12mm;}}
-</style></head><body>`)
-	b.WriteString(`<h1>` + escHTML(title) + `</h1>`)
-	b.WriteString(`<div class="meta">` + escHTML(companyName))
-	if subtitle != "" {
-		b.WriteString(` &middot; ` + escHTML(subtitle))
-	}
-	b.WriteString(`</div><table><thead><tr>`)
-	for _, h := range headers {
-		b.WriteString(`<th>` + escHTML(h) + `</th>`)
-	}
-	b.WriteString(`</tr></thead><tbody>`)
-	for _, r := range rows {
-		b.WriteString(`<tr>`)
-		for _, cell := range r {
-			b.WriteString(`<td>` + escHTML(cell) + `</td>`)
-		}
-		b.WriteString(`</tr>`)
-	}
-	b.WriteString(`</tbody></table>`)
-	if len(footerNotes) > 0 {
-		b.WriteString(`<div class="notes">`)
-		for _, n := range footerNotes {
-			b.WriteString(`<div>` + escHTML(n) + `</div>`)
-		}
-		b.WriteString(`</div>`)
-	}
-	b.WriteString(`</body></html>`)
-	return []byte(b.String())
+	return printtpl.Report(companyName, title, subtitle, headers, rows, nil, footerNotes)
 }

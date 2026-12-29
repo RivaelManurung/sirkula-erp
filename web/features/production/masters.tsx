@@ -4,7 +4,7 @@ import type { Edit, Row } from "@/components/resource-list";
 import { str } from "@/components/resource-list";
 import { useSession } from "@/components/session";
 import { has } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { activeStatus, choices, field, pairs, q, withValues } from "@/lib/screen-fields";
 import {
   amountField, arrayTable, byBranch, childrenOf, decimal, entries, itemOptions, list, mfg, money, notes,
@@ -90,7 +90,7 @@ export function RoutingsScreen() {
           sequence: String(rows.reduce((max, entry) => /^[1-9]\d{0,8}$/.test(entry.sequence ?? "") ? Math.max(max, parseInt(entry.sequence, 10)) : max, 0) + 1),
         }), initial: operations.map((operation) => ({
           sequence: str(operation, "sequence"), workCenterId: str(operation, "workCenterId"),
-          operationName: str(operation, "operationName"), stdHours: formatDecimal(str(operation, "stdHours")),
+          operationName: str(operation, "operationName"), stdHours: formatQty(str(operation, "stdHours")),
         })) }),
       ],
       mapValues: (values) => {
@@ -169,8 +169,8 @@ export function BomsScreen() {
           { name: "scrapPercent", label: "Scrap (%)", kind: "decimal", required: true },
           ...(canCost ? [{ name: "stdUnitCost", label: "Biaya standar per satuan", kind: "decimal" as const }] : []),
         ], { minimum: 1, defaults: { scrapPercent: "0" }, initial: lines.map((line) => ({
-          itemId: str(line, "itemId"), uomId: str(line, "uomId"), qty: formatDecimal(str(line, "qty")),
-          scrapPercent: formatDecimal(str(line, "scrapPercent")), stdUnitCost: canCost ? formatDecimal(str(line, "stdUnitCost")) : "",
+          itemId: str(line, "itemId"), uomId: str(line, "uomId"), qty: formatQty(str(line, "qty")),
+          scrapPercent: formatQty(str(line, "scrapPercent")), stdUnitCost: canCost ? formatDecimal(str(line, "stdUnitCost")) : "",
         })) }),
       ],
       mapValues: (values) => {

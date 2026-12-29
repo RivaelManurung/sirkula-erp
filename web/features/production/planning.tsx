@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Upload } from "lucide-react";
 import { DataTable } from "@/components/table";
-import { formatDecimal } from "@/lib/decimal";
+import { formatQty } from "@/lib/decimal";
 import { DocumentForm } from "@/components/document-form";
 import { str, type Edit, type Row } from "@/components/resource-list";
 import { useSession } from "@/components/session";
@@ -98,7 +98,7 @@ export function ForecastsScreen() {
         columns={[
           { key: "itemId", label: "SKU", render: (row) => preview.names[row.itemId] },
           { key: "period", label: "Periode", render: (row) => row.period },
-          { key: "forecastQty", label: "Kuantitas", numeric: true, render: (row) => formatDecimal(row.forecastQty) },
+          { key: "forecastQty", label: "Kuantitas", numeric: true, render: (row) => formatQty(row.forecastQty) },
         ]} /> })]}
       onClose={() => setPreview(undefined)}
       onSave={async () => {

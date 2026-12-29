@@ -9,7 +9,7 @@ import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { compareDecimalStrings, computeShortageQty } from "@/lib/finance-labels";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -67,8 +67,8 @@ export function MinStockScreen({ path }: { path: string }) {
           { key: "sku", label: "SKU", render: (r) => String(r.sku ?? r.itemCode ?? "—") },
           { key: "itemName", label: "Nama barang", render: (r) => String(r.itemName ?? r.name ?? "—") },
           { key: "warehouseName", label: "Gudang", render: (r) => String(r.warehouseName ?? "Semua gudang") },
-          { key: "availableQty", label: "Tersedia", numeric: true, render: (r) => formatDecimal(String(r.availableQty ?? "0")) },
-          { key: "minStockQty", label: "Batas min.", numeric: true, render: (r) => formatDecimal(String(r.minStockQty ?? "0")) },
+          { key: "availableQty", label: "Tersedia", numeric: true, render: (r) => formatQty(String(r.availableQty ?? "0")) },
+          { key: "minStockQty", label: "Batas min.", numeric: true, render: (r) => formatQty(String(r.minStockQty ?? "0")) },
           { key: "shortageQty", label: "Kurang", numeric: true, render: (r) => {
             const val = String(r.shortageQty ?? computeShortageQty(String(r.minStockQty ?? "0"), String(r.availableQty ?? "0")));
             return compareDecimalStrings(val, "0") > 0

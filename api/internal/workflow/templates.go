@@ -37,6 +37,7 @@ type PrintTemplate struct {
 	HeaderHTML  string            `json:"headerHtml"`
 	ColumnsJSON []printtpl.Column `json:"columnsJson"`
 	FooterNotes string            `json:"footerNotes"`
+	Signers     string            `json:"signers"`
 	IsDefault   bool              `json:"isDefault"`
 	Active      bool              `json:"active"`
 	UpdatedAt   time.Time         `json:"updatedAt"`
@@ -48,16 +49,17 @@ type PrintTemplateInput struct {
 	HeaderHTML  string            `json:"headerHtml"`
 	ColumnsJSON []printtpl.Column `json:"columnsJson"`
 	FooterNotes string            `json:"footerNotes"`
+	Signers     string            `json:"signers"`
 	IsDefault   bool              `json:"isDefault"`
 	Active      *bool             `json:"active"`
 }
 
-const templateCols = `id, doc_type, name, header_html, columns_json, footer_notes, is_default, active, updated_at`
+const templateCols = `id, doc_type, name, header_html, columns_json, footer_notes, signers, is_default, active, updated_at`
 
 func scanTemplate(row pgx.Row) (*PrintTemplate, error) {
 	var t PrintTemplate
 	var cols []byte
-	if err := row.Scan(&t.ID, &t.DocType, &t.Name, &t.HeaderHTML, &cols, &t.FooterNotes, &t.IsDefault, &t.Active, &t.UpdatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.DocType, &t.Name, &t.HeaderHTML, &cols, &t.FooterNotes, &t.Signers, &t.IsDefault, &t.Active, &t.UpdatedAt); err != nil {
 		return nil, err
 	}
 	t.ColumnsJSON = []printtpl.Column{}
@@ -148,6 +150,10 @@ func (s *Service) SaveTemplate(ctx context.Context, actor *auth.Actor, id string
 	if len(in.HeaderHTML) > maxHeaderBytes || utf8.RuneCountInString(in.FooterNotes) > maxFooterRunes {
 		return nil, shared.BadRequest(fmt.Sprintf("Kop maksimal %d byte dan catatan maksimal %d karakter.", maxHeaderBytes, maxFooterRunes))
 	}
+	in.Signers = strings.TrimSpace(strings.ReplaceAll(in.Signers, "\r", ""))
+	if len(printtpl.ParseSigners(in.Signers)) > 4 || utf8.RuneCountInString(in.Signers) > 400 {
+		return nil, shared.BadRequest("Tanda tangan maksimal 4 baris dan 400 karakter.")
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
@@ -190,13 +196,13 @@ func (s *Service) SaveTemplate(ctx context.Context, actor *auth.Actor, id string
 		action = "print_template_create"
 		id = shared.NewID("ptpl")
 		_, err = tx.Exec(ctx, `
-			INSERT INTO print_template (id, doc_type, name, header_html, columns_json, footer_notes, is_default, active, created_by)
-			VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)`,
-			id, in.DocType, in.Name, header, string(cols), in.FooterNotes, in.IsDefault, active, actor.ID)
+			INSERT INTO print_template (id, doc_type, name, header_html, columns_json, footer_notes, is_default, active, created_by, signers)
+			VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)`,
+			id, in.DocType, in.Name, header, string(cols), in.FooterNotes, in.IsDefault, active, actor.ID, in.Signers)
 	} else {
 		_, err = tx.Exec(ctx, `
-			UPDATE print_template SET name = $2, header_html = $3, columns_json = $4::jsonb, footer_notes = $5, is_default = $6, active = $7, updated_at = now()
-			WHERE id = $1`, id, in.Name, header, string(cols), in.FooterNotes, in.IsDefault, active)
+			UPDATE print_template SET name = $2, header_html = $3, columns_json = $4::jsonb, footer_notes = $5, is_default = $6, active = $7, signers = $8, updated_at = now()
+			WHERE id = $1`, id, in.Name, header, string(cols), in.FooterNotes, in.IsDefault, active, in.Signers)
 	}
 	if err != nil {
 		var pgErr *pgconn.PgError

@@ -442,7 +442,7 @@ func TestFreshAndUpgradedRolePermissionsMatch(t *testing.T) {
 	freshPerms := readPerms(freshEnv.migConn)
 
 	// Simulate an upgraded legacy DB: delete the 6 permissions that 0007/0069 missed when
-	// role table was empty, roll back version to 75, then re-run migrations up to 76.
+	// role table was empty, roll back version to 75, then re-run migrations 76 and later.
 	if _, err := freshPool.Exec(ctx, `
 		DELETE FROM role_permission
 		WHERE (role_id = 'role-gudang' AND resource = 'inventory' AND action = 'cancel')
@@ -451,7 +451,7 @@ func TestFreshAndUpgradedRolePermissionsMatch(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("simulate legacy db: %v", err)
 	}
-	if _, err := freshPool.Exec(ctx, `DELETE FROM goose_db_version WHERE version_id = 76`); err != nil {
+	if _, err := freshPool.Exec(ctx, `DELETE FROM goose_db_version WHERE version_id >= 76`); err != nil {
 		t.Fatalf("reset goose version: %v", err)
 	}
 	if err := db.RunMigrations(ctx, freshEnv.migConn); err != nil {

@@ -6,7 +6,7 @@ import { today } from "@/lib/business-date";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
 import { api, apiAll, type SessionUser } from "@/lib/api";
-import { compareDecimal, formatDecimal, groupTyping, mulDecimal, parseIdrAmount, parseSignedIdrAmount, sumDecimals } from "@/lib/decimal";
+import { compareDecimal, formatDecimal, groupTyping, mulDecimal, parseIdrAmount, parseSignedIdrAmount, sumDecimals, formatQty } from "@/lib/decimal";
 import { field, idPath } from "@/lib/screen-fields";
 import type { Edit, Row } from "@/components/resource-list";
 import { parseQtyInput, type Allocation } from "./stock-model";
@@ -41,7 +41,7 @@ export async function stockEditor(kind: Kind, path: string, user: SessionUser, r
     originalId: line.id, itemId: string(line.itemId), warehouseId: string(line.warehouseId), uomId: string(line.uomId),
     amount: formatDecimal(string(line[amountKey])), cost: formatDecimal(string(line.unitCost)), bonus: line.isBonusSample === true,
     reason: string(line.lineReason), allocations: ((line.allocations ?? []) as Allocation[]).map((allocation) => ({
-      ...allocation, baseQty: formatDecimal(string(allocation.baseQty)),
+      ...allocation, baseQty: formatQty(string(allocation.baseQty)),
     })),
   }));
   const scopedWarehouses = warehouses.data.filter((warehouse) => warehouse.active !== false && warehouse.type !== "transit" && user.branches.some((branch) => branch.id === warehouse.branchId));

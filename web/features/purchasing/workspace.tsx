@@ -20,7 +20,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
-import { addDecimal, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts, validateDiscountPercent, validateDiscountAmount } from "@/lib/decimal";
+import { addDecimal, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts, validateDiscountPercent, validateDiscountAmount, formatQty } from "@/lib/decimal";
 import { billRow, billRows, chainTypeToHref, docSlugToChainType, effectiveTaxRule, formatTerbilangIdr, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString, paymentSchedulePayload, type ScheduleLine } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
@@ -185,8 +185,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             uomId: String(l.uomId),
             unitPrice: l.unitPrice !== undefined ? String(l.unitPrice) : undefined,
             conversionFactor: factor,
-            label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})`,
-            remaining: formatDecimal(remainingQtyString(String(l.qty ?? "0"), factor, String(l.qtyReceived ?? "0"))),
+            label: `${String(l.itemName ?? "Barang")} (${formatQty(String(l.qty ?? "0"))})`,
+            remaining: formatQty(remainingQtyString(String(l.qty ?? "0"), factor, String(l.qtyReceived ?? "0"))),
             fill: billRow(l, qty),
           };
         }),
@@ -196,7 +196,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
           uomId: String(l.uomId ?? ""),
           conversionFactor: String(l.conversionFactor ?? ""),
           label: `${String(l.grNumber ?? "Draf")} · ${String(l.itemName ?? "Barang")}`,
-          remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyBilled ?? "0"))),
+          remaining: formatQty(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyBilled ?? "0"))),
           fill: billable.find((r) => r.receiptLineId === l.id),
         })),
       });
@@ -225,8 +225,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         itemId: String(l.itemId ?? ""),
         uomId: String(l.uomId ?? ""),
         conversionFactor: String(l.conversionFactor ?? ""),
-        label: `${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qtyReceived ?? "0"))})`,
-        remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyReturned ?? "0"))),
+        label: `${String(l.itemName ?? "Barang")} (${formatQty(String(l.qtyReceived ?? "0"))})`,
+        remaining: formatQty(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyReturned ?? "0"))),
       })) }));
       if (editing && data.vendorId) {
         setHeader((h) => ({
@@ -467,13 +467,13 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     if (isOrder) {
       h.currency = String(doc.currency || "IDR");
       h.poRate = h.currency === "IDR" ? "" : formatDecimal(String(doc.exchangeRate ?? ""));
-      h.poDiscountPercent = formatDecimal(String(doc.headerDiscountPercent ?? ""));
+      h.poDiscountPercent = formatQty(String(doc.headerDiscountPercent ?? ""));
       h.poDiscountAmount = isZeroDecimalString(String(doc.headerDiscountPercent ?? "0")) ? formatDecimal(String(doc.headerDiscountAmount ?? "")) : "";
       h.poRounding = formatDecimal(String(doc.roundingAdjustment ?? ""));
       h.sourceRfqQuoteId = String(doc.sourceRfqQuoteId ?? "");
       for (const [name] of orderAddresses) h[name] = String(doc[name] ?? "");
       setSchedule(((doc.paymentSchedule as Row[] | undefined) ?? []).map((line) => ({
-        dueDate: String(line.dueDate ?? ""), portionPercent: formatDecimal(String(line.portionPercent ?? "")),
+        dueDate: String(line.dueDate ?? ""), portionPercent: formatQty(String(line.portionPercent ?? "")),
         description: String(line.description ?? ""),
       })));
     }
@@ -634,7 +634,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     </Select>;
     if (c.kind === "qty" || c.kind === "price") {
       const isDiscPct = c.key === "discountPercent";
-      return <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty" || (isOrder && c.kind === "price")} label={c.label}
+      return <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty" || (isOrder && c.kind === "price")} trim={c.kind === "qty"} label={c.label}
         max={isDiscPct ? "100" : undefined}
         maxMessage={isDiscPct ? "Diskon persen maksimal 100%." : undefined}
         error={isDiscPct ? validateDiscountPercent(row[c.key] ?? "") : null}
@@ -668,7 +668,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     }
     if (c.kind === "uom") return opts!.uoms.find((u) => u.value === String(raw))?.label ?? "—";
     if (c.kind === "date") return showDate(String(raw ?? ""));
-    if (c.kind === "qty" || c.kind === "price") return raw === null || raw === undefined || raw === "" ? "—" : (c.kind === "price" ? formatUnitPrice : formatDecimal)(String(raw));
+    if (c.kind === "qty" || c.kind === "price") return raw === null || raw === undefined || raw === "" ? "—" : (c.kind === "price" ? formatUnitPrice : formatQty)(String(raw));
     return raw === null || raw === undefined || raw === "" ? "—" : String(raw);
   }
 
@@ -939,7 +939,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
           {isOrder && Array.isArray(doc.paymentSchedule) && doc.paymentSchedule.length > 0 && <DetailSection title="Jadwal bayar">
             <DataTable title="Jadwal bayar" rows={doc.paymentSchedule as (Row & { id: string })[]} columns={[
               { key: "dueDate", label: "Jatuh tempo", render: (line) => showDate(String(line.dueDate)) },
-              { key: "portionPercent", label: "Porsi (%)", numeric: true, render: (line) => formatDecimal(String(line.portionPercent)) },
+              { key: "portionPercent", label: "Porsi (%)", numeric: true, render: (line) => formatQty(String(line.portionPercent)) },
               { key: "amount", label: "Nilai", numeric: true, render: (line) => formatDecimal(String(line.amount)) },
               { key: "description", label: "Keterangan", render: (line) => String(line.description || "—") },
             ]} />
@@ -957,9 +957,9 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                   {readColumns.map((c) => <td key={c.key} className={c.key === "itemId" ? "document-line-item" : c.kind === "qty" || c.kind === "price" ? "numeric" : undefined}>{cellDisplay(c, l)}</td>)}
                   {cfg.slug === "goods-receipts" && <td>{statusLabel[String(l.inspectionStatus ?? "")] ?? String(l.inspectionStatus ?? "—").replace(/^./, (initial) => initial.toUpperCase())}</td>}
                   {cfg.slug === "purchase-orders" && <>
-                    <td className="numeric">{l.qtyReceived !== undefined ? formatDecimal(String(l.qtyReceived)) : "—"}</td>
-                    <td className="numeric">{l.qtyBilled !== undefined ? formatDecimal(String(l.qtyBilled)) : "—"}</td>
-                    <td className="numeric">{l.qtyReturned !== undefined ? formatDecimal(String(l.qtyReturned)) : "—"}</td>
+                    <td className="numeric">{l.qtyReceived !== undefined ? formatQty(String(l.qtyReceived)) : "—"}</td>
+                    <td className="numeric">{l.qtyBilled !== undefined ? formatQty(String(l.qtyBilled)) : "—"}</td>
+                    <td className="numeric">{l.qtyReturned !== undefined ? formatQty(String(l.qtyReturned)) : "—"}</td>
                     <td className="numeric">{l.allocatedHeaderDiscount !== undefined ? formatDecimal(String(l.allocatedHeaderDiscount)) : "—"}</td>
                   </>}
                   {(cfg.slug === "purchase-orders" || cfg.slug === "vendor-bills") && <>

@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState } from "@/components/table";
 import { api, ApiError } from "@/lib/api";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatQty } from "@/lib/decimal";
 import { documentKinds } from "@/lib/document-options";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -90,7 +90,7 @@ export function RelatedEntriesScreen({ path }: { path: string }) {
               { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
               { key: "itemName", label: "Barang", render: (r) => txt(r, "itemName", txt(r, "itemSku")) },
               { key: "warehouseName", label: "Gudang", render: (r) => txt(r, "warehouseName") },
-              { key: "qtyDelta", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.qtyDelta ?? r.baseQtyDelta ?? "0")) },
+              { key: "qtyDelta", label: "Jumlah", numeric: true, render: (r) => formatQty(String(r.qtyDelta ?? r.baseQtyDelta ?? "0")) },
               { key: "sourceType", label: "Sumber", render: (r) => kindLabel(r.sourceType) },
             ]} />}
         </section>

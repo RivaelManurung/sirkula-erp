@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowRight, ChartColumn, Check, Circle, Upload } from "lucide-react";
 import { api } from "@/lib/api";
-import { formatDecimal, toScaledBigInt } from "@/lib/decimal";
+import { toScaledBigInt } from "@/lib/decimal";
 import { canAccessScreen, modules } from "@/lib/navigation";
 import type { Row, Workspace } from "@/lib/workspaces";
+import { BarChart } from "./bar-chart";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 
@@ -82,18 +83,11 @@ function Summary({ workspace, data }: { workspace: Workspace; data: Record<strin
   if (!chart) return null;
   const rows = data[chart.endpoint];
   const bars = rows ? chart.bars(rows) : [];
-  const zero = BigInt(0);
-  const values = bars.map((bar) => toScaledBigInt(bar.value, 2) ?? zero);
-  const max = values.reduce((highest, value) => value > highest ? value : highest, zero);
+  const filled = bars.some((bar) => (toScaledBigInt(bar.value, 2) ?? BigInt(0)) !== BigInt(0));
   return <section className="summary">
     <h2>{chart.title}</h2>
-    {max > zero ? <ul className="bars">
-      {bars.map((bar, index) => <li key={bar.label} title={`${bar.label}: Rp ${formatDecimal(bar.value)}`}>
-        <span className="bar-value">{formatDecimal(bar.value)}</span>
-        <span className="bar-track"><span className="bar" style={{ height: `${(values[index] > zero ? values[index] * BigInt(100) / max : zero)}%` }} /></span>
-        <span className="muted bar-label">{bar.label}</span>
-      </li>)}
-    </ul> : <div className="summary-empty">
+    {filled ? <BarChart label={chart.title} series={[chart.title]}
+      rows={bars.map((bar) => ({ key: bar.label, label: bar.label, values: [bar.value] }))} /> : <div className="summary-empty">
       <span className="empty-icon"><ChartColumn /></span>
       <p className="muted">{rows === null ? "Data ini tidak tersedia untuk peran Anda." : chart.empty}</p>
     </div>}

@@ -9,6 +9,16 @@ export function formatDecimal(value: string): string {
     (fraction === undefined ? "" : `,${fraction}`);
 }
 
+/** Buang nol di ekor desimal: "48.00" menjadi "48", "2.50" menjadi "2.5". */
+export function trimZeros(value: string): string {
+  return /^-?\d+\.\d+$/.test(value) ? value.replace(/\.?0+$/, "") : value;
+}
+
+/** Jumlah dan persen: tanpa desimal nol, berbeda dengan uang. */
+export function formatQty(value: string): string {
+  return formatDecimal(trimZeros(value));
+}
+
 /** Harga satuan mempertahankan presisi dan menampilkan minimal dua desimal. */
 export function formatUnitPrice(value: string): string {
   const match = /^(-?\d+)(?:\.(\d+))?$/.exec(value);

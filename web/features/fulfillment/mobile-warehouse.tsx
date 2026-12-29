@@ -8,7 +8,7 @@ import { Select } from "@/components/select";
 import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatQty } from "@/lib/decimal";
 import { makeF5IdempotencyKey, warehouseMobileActionLabels } from "@/lib/distribution-labels";
 
 type Option = { id: string; code?: string; name: string; branchId?: string };
@@ -130,8 +130,8 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
         <section style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
           <h2 style={{ marginTop: 0, fontSize: 15 }}>{String(lookup.itemName ?? lookup.name ?? lookup.code ?? "Barang")}</h2>
           <p className="muted" style={{ fontSize: 12 }}>
-            SKU: {String(lookup.sku ?? "—")} · Stok tersedia di gudang ini: <strong>{formatDecimal(stock?.availableQty ?? "0")}</strong> {String(lookup.uomCode ?? "")}
-            {" "}· Total fisik: {formatDecimal(String(lookup.totalQty ?? "0"))}
+            SKU: {String(lookup.sku ?? "—")} · Stok tersedia di gudang ini: <strong>{formatQty(stock?.availableQty ?? "0")}</strong> {String(lookup.uomCode ?? "")}
+            {" "}· Total fisik: {formatQty(String(lookup.totalQty ?? "0"))}
             {batch ? ` · Batch: ${batch.batchNo}` : ""}
             {serial ? ` · Seri: ${serial.serialNo}` : ""}
           </p>

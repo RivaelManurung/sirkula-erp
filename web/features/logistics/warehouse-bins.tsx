@@ -9,7 +9,7 @@ import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
 import { api, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
-import { formatDecimal, parseIdrQty } from "@/lib/decimal";
+import { parseIdrQty, formatQty } from "@/lib/decimal";
 import { makeF6IdempotencyKey } from "@/lib/asset-budget-labels";
 
 type Bin = {
@@ -66,7 +66,7 @@ export function WarehouseBinsScreen({ path }: { path: string }) {
     { name: "aisle", label: "Lorong", value: bin?.aisle },
     { name: "rack", label: "Rak", value: bin?.rack },
     { name: "level", label: "Tingkat", value: bin?.level },
-    { name: "capacityQty", label: "Kapasitas (0 = tanpa batas)", value: bin ? formatDecimal(bin.capacityQty) : "0" },
+    { name: "capacityQty", label: "Kapasitas (0 = tanpa batas)", value: bin ? formatQty(bin.capacityQty) : "0" },
     { name: "active", label: "Aktif", kind: "check", value: bin?.active ?? true },
   ];
 
@@ -97,19 +97,19 @@ export function WarehouseBinsScreen({ path }: { path: string }) {
         { key: "aisle", label: "Lorong", render: (r) => r.aisle || "—" },
         { key: "rack", label: "Rak", render: (r) => r.rack || "—" },
         { key: "level", label: "Tingkat", render: (r) => r.level || "—" },
-        { key: "stockQty", label: "Isi", numeric: true, render: (r) => formatDecimal(r.stockQty) },
-        { key: "capacityQty", label: "Kapasitas", numeric: true, render: (r) => formatDecimal(r.capacityQty) },
+        { key: "stockQty", label: "Isi", numeric: true, render: (r) => formatQty(r.stockQty) },
+        { key: "capacityQty", label: "Kapasitas", numeric: true, render: (r) => formatQty(r.capacityQty) },
         { key: "active", label: "Status", render: (r) => r.active ? <Status tone="good">Aktif</Status> : <Status tone="bad">Nonaktif</Status> },
         { key: "actions", label: "Aksi", render: (r) => canWrite ? <button type="button" className="button" onClick={() => setEditing(r)}>Ubah</button> : "—" },
       ]} />}
 
     {plan && <>
-      {plan.shortageQty !== "0.000000" && <p className="notice" role="status">Isi bin kurang {formatDecimal(plan.shortageQty)}.</p>}
+      {plan.shortageQty !== "0.000000" && <p className="notice" role="status">Isi bin kurang {formatQty(plan.shortageQty)}.</p>}
       <DataTable rows={plan.suggestions.map((s) => ({ ...s, id: s.binId }))} title="Saran lokasi ambil" columns={[
         { key: "binCode", label: "Kode bin", render: (r) => r.binCode },
         { key: "zone", label: "Zona", render: (r) => r.zone || "—" },
-        { key: "availableQty", label: "Tersedia", numeric: true, render: (r) => formatDecimal(r.availableQty) },
-        { key: "pickQty", label: "Ambil", numeric: true, render: (r) => formatDecimal(r.pickQty) },
+        { key: "availableQty", label: "Tersedia", numeric: true, render: (r) => formatQty(r.availableQty) },
+        { key: "pickQty", label: "Ambil", numeric: true, render: (r) => formatQty(r.pickQty) },
       ]} />
     </>}
 

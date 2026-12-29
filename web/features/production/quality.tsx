@@ -5,7 +5,7 @@ import { str, type Action, type Edit, type Row } from "@/components/resource-lis
 import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
 import { has } from "@/lib/api";
-import { formatDecimal, sumDecimals } from "@/lib/decimal";
+import { sumDecimals, formatQty } from "@/lib/decimal";
 import { choices, dateColumn, field, pairs, reason } from "@/lib/screen-fields";
 import {
   arrayTable, childrenOf, docLabel, entries, get, itemLabel, list, mfg, notes, pathWith, pick, picks,
@@ -37,7 +37,7 @@ async function inspectionSources(doc: Row, sourceType: string): Promise<SourceLi
   const sourceDocNo = docLabel(doc);
   if (sourceType === "production_output") {
     return childrenOf(doc, "outputs").filter((row) => row.status === "posted" && !row.requireQc).map((row) => ({
-      label: [str(row, "docNo"), itemLabel(doc), str(row, "batchNo"), formatDecimal(str(row, "qty"))].filter(Boolean).join(" · "),
+      label: [str(row, "docNo"), itemLabel(doc), str(row, "batchNo"), formatQty(str(row, "qty"))].filter(Boolean).join(" · "),
       branchId, sourceType, sourceDocNo, sourceId: row.id, itemId: str(row, "itemId"),
       batchId: str(row, "batchId") || undefined, warehouseId: str(row, "warehouseId"),
       targetWarehouseId: str(row, "warehouseId"), qty: str(row, "qty"),
@@ -66,14 +66,14 @@ async function inspectionSources(doc: Row, sourceType: string): Promise<SourceLi
         const qty = sumDecimals([matched.get(batchId)?.qty ?? "0", str(batch, "baseQty")], 6);
         matched.set(batchId, {
           ...base, batchId, qty,
-          label: [itemLabel(line), batchNo, formatDecimal(qty)].filter(Boolean).join(" · "),
+          label: [itemLabel(line), batchNo, formatQty(qty)].filter(Boolean).join(" · "),
         });
       }
       return [...matched.values()];
     }
     return [{
       ...base, qty: str(line, "baseQty"),
-      label: [itemLabel(line), formatDecimal(str(line, "baseQty"))].filter(Boolean).join(" · "),
+      label: [itemLabel(line), formatQty(str(line, "baseQty"))].filter(Boolean).join(" · "),
     }];
   }));
   return candidates.flat();

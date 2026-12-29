@@ -4,7 +4,7 @@ import { str, type Action, type Edit, type Row } from "@/components/resource-lis
 import { useSession } from "@/components/session";
 import { showDate } from "@/lib/business-date";
 import { has } from "@/lib/api";
-import { addDecimal, compareDecimal, formatDecimal, subDecimal } from "@/lib/decimal";
+import { addDecimal, compareDecimal, subDecimal, formatQty } from "@/lib/decimal";
 import { choices, dateColumn, pairs, q, reason } from "@/lib/screen-fields";
 import { allocations, allocationsByItem, batchFields, cancel } from "./orders";
 import {
@@ -71,7 +71,7 @@ export function SubcontractScreen() {
     });
     const batches = has(user, "inventory:view") ? await list("/inventory/batches?" + batchQuery) : [];
     const batchOptions = picks(batches.filter((batch) => itemPicks.some((item) => item.value === batch.itemId) && compareDecimal(str(batch, "qty"), "0") > 0),
-      (batch) => [str(batch, "sku"), str(batch, "itemName"), str(batch, "batchNo"), "stok " + formatDecimal(str(batch, "qty"))].filter(Boolean).join(" · "));
+      (batch) => [str(batch, "sku"), str(batch, "itemName"), str(batch, "batchNo"), "stok " + formatQty(str(batch, "qty"))].filter(Boolean).join(" · "));
     return {
       title: "Kirim bahan ke pemasok", path: rowPath(endpoint, row.id) + "/send", label: "Posting pengiriman", idempotent: true,
       description: "Bahan berpindah ke gudang pemasok dan tetap tercatat sebagai stok perusahaan.",
@@ -83,7 +83,7 @@ export function SubcontractScreen() {
           { name: "qty", label: "Kuantitas", kind: "decimal", required: true },
         ], { minimum: 1, initial: materials.flatMap((material) => {
           const remaining = subDecimal(str(material, "plannedQty"), str(material, "sentQty"), 6);
-          return compareDecimal(remaining, "0") > 0 ? [{ itemId: str(material, "itemId"), qty: formatDecimal(remaining) }] : [];
+          return compareDecimal(remaining, "0") > 0 ? [{ itemId: str(material, "itemId"), qty: formatQty(remaining) }] : [];
         }) }),
         batchOptions.length ? repeating("allocations", "Alokasi bahan (urut kedaluwarsa)", [
           { name: "itemId", label: "Bahan", options: itemPicks, required: true },
@@ -141,7 +141,7 @@ export function SubcontractScreen() {
     const batchPicks = picks(batches.filter((batch) => materials.some((material) => material.itemId === batch.itemId) && compareDecimal(str(batch, "qty"), "0") > 0),
       (batch) => itemLabel(batch) + " · " + str(batch, "batchNo"));
     const picksByItem = picks(materials.map((material) => ({ ...material, id: str(material, "itemId") })),
-      (material) => `${itemLabel(material)} (sisa ${formatDecimal(remainingMaterial(material))})`);
+      (material) => `${itemLabel(material)} (sisa ${formatQty(remainingMaterial(material))})`);
     return {
       title: "Kembalikan bahan subkontrak", label: "Posting pengembalian", idempotent: true,
       path: rowPath(endpoint, row.id) + "/return-materials",

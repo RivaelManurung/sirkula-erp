@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CalendarDays, Plus } from "lucide-react";
-import { formatDecimal } from "@/lib/decimal";
+import { formatQty } from "@/lib/decimal";
 import {
   BranchFilter, Denied, Header, StatusText, Table, Tabs, decimalValue, employeeOptions, post, showDate, todayIso, useHr, useList,
   type Employee, type FormState,
@@ -79,7 +79,7 @@ export function LeaveScreen({ path }: { path: string }) {
       { key: "leaveType", label: "Jenis", render: (r) => label(r.leaveType) },
       { key: "startDate", label: "Dari", render: (r) => showDate(r.startDate) },
       { key: "endDate", label: "Sampai", render: (r) => showDate(r.endDate) },
-      { key: "days", label: "Hari", numeric: true, render: (r) => formatDecimal(r.days) },
+      { key: "days", label: "Hari", numeric: true, render: (r) => formatQty(r.days) },
       { key: "note", label: "Keterangan", render: (r) => r.note || "—" },
       { key: "status", label: "Status", render: (r) => <StatusText value={r.status} /> },
       { key: "actions", label: "Aksi", render: (r) => <span className="inline-actions">
@@ -95,7 +95,7 @@ export function LeaveScreen({ path }: { path: string }) {
         { key: "employeeNumber", label: "Nomor induk", render: (r) => r.employeeNumber },
         { key: "employeeName", label: "Karyawan", render: (r) => r.employeeName },
         { key: "leaveType", label: "Jenis", render: (r) => label(r.leaveType) },
-        { key: "balance", label: "Saldo (hari)", numeric: true, render: (r) => formatDecimal(r.balance) },
+        { key: "balance", label: "Saldo (hari)", numeric: true, render: (r) => formatQty(r.balance) },
         { key: "actions", label: "Aksi", render: (r) => <button type="button" className="button" onClick={() => setLedgerOf(r)}>Riwayat</button> },
       ]} />
       {ledgerOf && <>
@@ -105,7 +105,7 @@ export function LeaveScreen({ path }: { path: string }) {
           { key: "createdAt", label: "Tanggal", render: (r) => showDate(r.createdAt) },
           { key: "leaveType", label: "Jenis", render: (r) => label(r.leaveType) },
           { key: "entryType", label: "Entri", render: (r) => entryLabels[r.entryType] ?? r.entryType },
-          { key: "days", label: "Hari", numeric: true, render: (r) => formatDecimal(r.days) },
+          { key: "days", label: "Hari", numeric: true, render: (r) => formatQty(r.days) },
           { key: "reason", label: "Alasan", render: (r) => r.reason || "—" },
         ]} />
       </>}

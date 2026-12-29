@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { api, has, type Named } from "@/lib/api";
-import { formatDecimal, parseIdrAmount } from "@/lib/decimal";
+import { parseIdrAmount, formatQty } from "@/lib/decimal";
 import { choices, field, options } from "@/lib/screen-fields";
 import { FormFields, readFormValues, type Field } from "@/components/document-form";
 import { Select } from "@/components/select";
@@ -51,7 +51,7 @@ export function ItemPage({ id }: { id: string }) {
     if (!found) return;
     setItem(found.data);
     setConversions((found.data.uoms ?? []).filter((uom) => uom.uomId !== found.data.baseUomId)
-      .map((uom) => ({ uomId: uom.uomId, conversionFactor: formatDecimal(uom.conversionFactor) })));
+      .map((uom) => ({ uomId: uom.uomId, conversionFactor: formatQty(uom.conversionFactor) })));
     setRevision((current) => current + 1);
   }, [id, isNew]);
 
@@ -182,7 +182,7 @@ export function ItemPage({ id }: { id: string }) {
         {stock?.length ? <table className="mini-table">
           <thead><tr><th>Gudang</th><th>Jumlah</th><th>Dipesan</th><th>Tersedia</th><th>Satuan</th></tr></thead>
           <tbody>{stock.map((row) => <tr key={row.warehouseId}>
-            <td>{row.warehouseName}</td><td>{formatDecimal(row.qty)}</td><td>{formatDecimal(row.reservedQty || "0")}</td><td>{formatDecimal(row.availableQty || "0")}</td><td>{row.uomCode}</td>
+            <td>{row.warehouseName}</td><td>{formatQty(row.qty)}</td><td>{formatQty(row.reservedQty || "0")}</td><td>{formatQty(row.availableQty || "0")}</td><td>{row.uomCode}</td>
           </tr>)}</tbody>
         </table> : <p className="muted">{stock ? "Belum ada stok." : "Saldo stok tidak tersedia."}</p>}
       </section>

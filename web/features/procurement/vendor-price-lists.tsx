@@ -11,7 +11,7 @@ import { DateInput } from "@/components/date-input";
 import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { parseVendorPriceListCsv } from "@/lib/distribution-labels";
 import { itemOptions, loadAll, type ItemOption } from "../catalog/options";
 import { priceListBody, priceListImportBody } from "./payload";
@@ -145,7 +145,7 @@ export function VendorPriceListsScreen({ path }: { path: string }) {
           columns={[
             { key: "itemName", label: "Barang", render: (r) => [r.sku, r.itemName].filter(Boolean).join(" — ") || "—" },
             { key: "uomCode", label: "Satuan", render: (r) => String(r.uomCode ?? "—") },
-            { key: "minQty", label: "Jumlah minimum", numeric: true, render: (r) => formatDecimal(String(r.minQty ?? "0")) },
+            { key: "minQty", label: "Jumlah minimum", numeric: true, render: (r) => formatQty(String(r.minQty ?? "0")) },
             { key: "unitPrice", label: "Harga satuan", numeric: true, render: (r) => formatDecimal(String(r.unitPrice ?? "0")) },
             { key: "leadTimeDays", label: "Waktu tunggu (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
           ]}

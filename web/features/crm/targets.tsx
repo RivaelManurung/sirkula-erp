@@ -9,7 +9,7 @@ import { DocumentForm } from "@/components/document-form";
 import { useSession } from "@/components/session";
 import { has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { options, post, useList, type Named } from "./shared";
 
 type Target = {
@@ -50,8 +50,8 @@ export function SalesTargetsScreen({ path }: { path: string }) {
         { key: "periodEnd", label: "Sampai", render: (r) => showDate(r.periodEnd) },
         { key: "targetAmount", label: "Target", numeric: true, render: (r) => formatDecimal(r.targetAmount) },
         { key: "paidBaseAmount", label: "Faktur lunas", numeric: true, render: (r) => formatDecimal(r.paidBaseAmount) },
-        { key: "achievementPercent", label: "Capaian (%)", numeric: true, render: (r) => formatDecimal(r.achievementPercent) },
-        { key: "commissionPercent", label: "Komisi (%)", numeric: true, render: (r) => formatDecimal(r.commissionPercent) },
+        { key: "achievementPercent", label: "Capaian (%)", numeric: true, render: (r) => formatQty(r.achievementPercent) },
+        { key: "commissionPercent", label: "Komisi (%)", numeric: true, render: (r) => formatQty(r.commissionPercent) },
         { key: "commissionAmount", label: "Nilai komisi", numeric: true, render: (r) => formatDecimal(r.commissionAmount) },
         { key: "actions", label: "Aksi", render: (r) => <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button type="button" className="button" onClick={() => setDetail(r)}>Rincian</button>
@@ -82,7 +82,7 @@ export function SalesTargetsScreen({ path }: { path: string }) {
         { name: "periodStart", label: "Mulai", kind: "date", required: true, value: row?.periodStart },
         { name: "periodEnd", label: "Sampai", kind: "date", required: true, value: row?.periodEnd },
         { name: "targetAmount", label: "Target", kind: "decimal", required: true, value: row?.targetAmount },
-        { name: "commissionPercent", label: "Komisi (%)", required: true, value: row ? formatDecimal(row.commissionPercent) : "" },
+        { name: "commissionPercent", label: "Komisi (%)", required: true, value: row ? formatQty(row.commissionPercent) : "" },
       ]}
       onClose={() => setForm(null)}
       onSave={async (values) => {

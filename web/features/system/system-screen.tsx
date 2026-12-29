@@ -8,7 +8,7 @@ import { StructuredValue } from "@/components/structured-value";
 import { Status } from "@/components/table";
 import { ScreenTabs } from "@/features/admin";
 import { has } from "@/lib/api";
-import { formatDecimal } from "@/lib/decimal";
+import { formatDecimal, formatQty } from "@/lib/decimal";
 import { showDate } from "@/lib/business-date";
 import { settings } from "@/lib/navigation";
 import { choices, dateColumn, idPath, pairs, statusColumn } from "@/lib/screen-fields";
@@ -88,6 +88,7 @@ function configKeyLabel(key: string) {
 
 function configEntryValue(key: string, data: unknown): unknown {
   if (typeof data === "boolean") return data ? "Ya" : "Tidak";
+  if (/rate$|percent/i.test(key) && typeof data === "string" && /^-?\d+(\.\d+)?$/.test(data)) return formatQty(data);
   if (typeof data === "number") return formatDecimal(String(data));
   if (Array.isArray(data)) return data.map((item) => typeof item === "string" ? configCodes[item] ?? item : item);
   if (data === "belum_diverifikasi") return "Belum diverifikasi";
