@@ -770,7 +770,7 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *auth.Actor, id
 		}
 		perInvoice[a.invID] = perInvoice[a.invID].Add(a.amt)
 		if perInvoice[a.invID].GreaterThan(inv.outstanding) {
-			return nil, shared.Conflict(fmt.Sprintf("Alokasi (%s) melebihi sisa piutang faktur (%s) (BR-07).", moneyStr(perInvoice[a.invID]), moneyStr(inv.outstanding)))
+			return nil, shared.Conflict(fmt.Sprintf("Alokasi (%s) melebihi sisa piutang faktur (%s).", moneyStr(perInvoice[a.invID]), moneyStr(inv.outstanding)))
 		}
 		allocTotal = allocTotal.Add(a.amt)
 	}
@@ -1037,7 +1037,9 @@ func (s *Service) AllocateCustomerReceipt(ctx context.Context, actor *auth.Actor
 	}
 
 	var usedStr string
-	_ = tx.QueryRow(ctx, `SELECT COALESCE(sum(amount),0)::text FROM customer_receipt_allocation WHERE receipt_id=$1 AND status='aktif'`, id).Scan(&usedStr)
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount),0)::text FROM customer_receipt_allocation WHERE receipt_id=$1 AND status='aktif'`, id).Scan(&usedStr); err != nil {
+		return nil, shared.Internal("Gagal menghitung jumlah alokasi penerimaan yang sudah terpakai.", err)
+	}
 	available := mustDec(amtStr).Sub(mustDec(usedStr))
 
 	arAccID, err := resolveAccountTx(ctx, tx, "sales", "receivable_account", "receivable")
@@ -1074,7 +1076,7 @@ func (s *Service) AllocateCustomerReceipt(ctx context.Context, actor *auth.Actor
 			return nil, shared.Conflict("Faktur penjualan tidak valid untuk alokasi.")
 		}
 		if amt.GreaterThan(inv.outstanding) {
-			return nil, shared.Conflict("Jumlah alokasi melebihi sisa piutang faktur (BR-07).")
+			return nil, shared.Conflict("Jumlah alokasi melebihi sisa piutang faktur.")
 		}
 		totalNew = totalNew.Add(amt)
 		vAllocs = append(vAllocs, validatedAlloc{invID: a.InvoiceID, amt: amt})

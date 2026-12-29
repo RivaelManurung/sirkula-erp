@@ -24,16 +24,16 @@ function findScreen(path: string) {
 
 const docStatuses = {
   draft: documentStatuses.draft,
-  posted: "Terposting",
+  posted: "Diposting",
   cancelled: "Dibatalkan",
   dispatched: "Dikirim",
   partially_received: "Diterima sebagian",
   received: "Diterima penuh",
 };
 
-const linesDetail = (label: string) => ({ key: "lines", label, render: (row: Row) => <StockDocLines lines={row.lines} hideCountBaseline={row.isBlind === true && row.status !== "posted"} /> });
+const linesDetail = (label: string) => ({ key: "lines", label, render: (row: Row) => <StockDocLines lines={row.lines} stockCount={label === "Baris hitung"} hideCountBaseline={row.isBlind === true && row.status !== "posted"} /> });
 
-const basicDocStatuses = { draft: documentStatuses.draft, posted: "Terposting", cancelled: "Dibatalkan" };
+const basicDocStatuses = { draft: documentStatuses.draft, posted: "Diposting", cancelled: "Dibatalkan" };
 
 const qualityStatuses = {
   tersedia: "Tersedia",
@@ -50,8 +50,8 @@ export function StockBalancesScreen() {
     exportEntity: "stock_balances",
     item: "Saldo stok",
     columns: [
-      ...pairs({ itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang" }),
-      { key: "qty", label: "Qty", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
+      ...pairs({ itemSku: "SKU", itemName: "Barang", warehouseName: "Gudang" }),
+      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
       ...(canCost ? [
         { key: "avgCost", label: "HPP rata-rata", numeric: true, render: (r: Row) => r.avgCost !== undefined ? formatDecimal(mulDecimal(str(r, "avgCost"), "1", 2)) : "—" },
         { key: "value", label: "Nilai stok", numeric: true, render: (r: Row) => r.value !== undefined ? formatDecimal(str(r, "value")) : "—" },
@@ -79,7 +79,7 @@ export function BatchSerialScreen() {
       item: "Nomor seri",
       toolbar,
       columns: [
-        ...pairs({ serialNo: "No. seri", itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang" }),
+        ...pairs({ serialNo: "No. seri", itemSku: "SKU", itemName: "Barang", warehouseName: "Gudang" }),
         statusColumn("status", "Status", { di_gudang: "Di gudang", dalam_perjalanan: "Dalam perjalanan", terkirim: "Terkirim", terpakai: "Terpakai", dimusnahkan: "Dimusnahkan" }),
         statusColumn("qualityStatus", "Mutu", qualityStatuses, ["tersedia"], ["ditahan"], ["ditolak"]),
       ],
@@ -109,14 +109,14 @@ export function BatchSerialScreen() {
     // satu batch muncul sekali per gudang, jadi id baris harus gabungan keduanya
     enrich: async (rows) => rows.map((r) => ({ ...r, batchId: r.id, id: `${r.id}|${str(r, "warehouseId")}` })),
     columns: [
-      ...pairs({ batchNo: "No. batch", itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang" }),
+      ...pairs({ batchNo: "No. batch", itemSku: "SKU", itemName: "Barang", warehouseName: "Gudang" }),
       dateColumn("expiryDate", "Kedaluwarsa"), dateColumn("mfgDate", "Produksi"),
-      { key: "qty", label: "Qty", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
+      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
       statusColumn("qualityStatus", "Mutu", qualityStatuses, ["tersedia"], ["ditahan"], ["ditolak"]),
     ],
     filters: [
       { key: "qualityStatus", label: "Semua mutu", options: choices(qualityStatuses), server: true },
-      { key: "fefo", label: "Urutan FEFO", options: [{ value: "true", label: "FEFO (ED terdekat)" }], server: true },
+      { key: "fefo", label: "Urutan kedaluwarsa", options: [{ value: "true", label: "Kedaluwarsa terdekat lebih dulu" }], server: true },
     ],
     actions: (row) => canPost ? [{
       label: "Ubah status mutu",
@@ -150,11 +150,15 @@ function stockDocActions(basePath: string, row: Row, canPost: boolean, canCancel
   const status = str(row, "status");
   const version = row.version;
   const actions: Action[] = [];
+  const draftLabel: Record<string, string> = {
+    "/stock-openings": "saldo awal stok", "/stock-adjustments": "penyesuaian stok",
+    "/stock-value-adjustments": "penyesuaian nilai stok", "/stock-counts": "stok opname",
+  };
   if (status === "draft" && canPost) {
     actions.push({
       label: "Posting",
       edit: () => ({
-        title: `Posting ${str(row, "number") || "draf stok"}`,
+        title: `Posting ${str(row, "number") || draftLabel[basePath] || "dokumen stok"}`,
         description: "Saldo stok dan jurnal terkait akan diperbarui dalam satu transaksi.",
         label: "Posting",
         successMessage: "Dokumen stok diposting.",
@@ -198,7 +202,7 @@ export function StockOpeningsScreen() {
     linkableDetail: true,
     columns: [
       ...pairs({ number: "Nomor", branchName: "Cabang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"),
-      statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
+      statusColumn("status", "Status", docStatuses, ["posted"], ["cancelled"]),
     ],
     details: [...pairs({ number: "Nomor", branchName: "Cabang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris stok")],
     filters: [
@@ -222,9 +226,9 @@ export function StockAdjustmentsScreen() {
   const screen = findScreen("/inventory/adjustments");
   const canCost = has(user, "costing:view");
   const active = useSearchParams().get("bagian") === "nilai" && canCost ? "nilai" : "qty";
-  const toolbar = <ScreenTabs path={screen.path} active={active} tabs={[
-    { value: "qty", label: "Penyesuaian qty (INV-04)" },
-    ...(canCost ? [{ value: "nilai", label: "Penyesuaian nilai (INV-21)" }] : []),
+  const toolbar = canCost && <ScreenTabs path={screen.path} active={active} tabs={[
+    { value: "qty", label: "Penyesuaian jumlah" },
+    { value: "nilai", label: "Penyesuaian nilai" },
   ]} />;
 
   if (active === "nilai") {
@@ -237,7 +241,7 @@ export function StockAdjustmentsScreen() {
     linkableDetail: true,
       columns: [
         ...pairs({ number: "Nomor", branchName: "Cabang", reason: "Alasan" }), dateColumn("postingDate", "Tanggal posting"),
-        statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
+        statusColumn("status", "Status", docStatuses, ["posted"], ["cancelled"]),
       ],
       details: [...pairs({ number: "Nomor", branchName: "Cabang", reason: "Alasan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris penyesuaian")],
       filters: [{ key: "branchId", label: "Semua cabang", options: options(user.branches), server: true }],
@@ -258,7 +262,7 @@ export function StockAdjustmentsScreen() {
     linkableDetail: true,
     columns: [
       ...pairs({ number: "Nomor", branchName: "Cabang", reason: "Alasan" }), dateColumn("postingDate", "Tanggal posting"),
-      statusColumn("status", "Status", docStatuses, ["posted"], ["draft"], ["cancelled"]),
+      statusColumn("status", "Status", docStatuses, ["posted"], ["cancelled"]),
     ],
     details: [...pairs({ number: "Nomor", branchName: "Cabang", reason: "Alasan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris penyesuaian")],
     filters: [q("Cari nomor dokumen"), { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true }],
@@ -275,6 +279,13 @@ export function StockTransfersScreen() {
   const canPost = has(user, "inventory:post");
   const canCancel = has(user, "inventory:cancel");
   const screen = findScreen("/inventory/transfers");
+  const warehouses = useAll("/warehouses");
+  const transferStatus = statusColumn("status", "Status", { ...docStatuses, resolved: "Selesai dengan selisih" },
+    ["received", "posted", "resolved"], ["cancelled"], ["dispatched", "partially_received"]);
+  const statusView = { ...transferStatus, render: (row: Row) => transferStatus.render?.(
+    row.status === "received" && (row.hasVariance === true || (row.hasVariance == null && Array.isArray(row.lines) && row.lines.some((line) => compareDecimal(String(line.resolvedBaseQty ?? "0"), "0") > 0)))
+      ? { ...row, status: "resolved" } : row,
+  ) };
   const canCreate = has(user, "inventory:create");
   return <ResourceList screen={screen} config={{
     endpoint: "/stock-transfers",
@@ -283,13 +294,16 @@ export function StockTransfersScreen() {
     detailEndpoint: (r) => idPath("/stock-transfers", r),
     linkableDetail: true,
     columns: [
-      ...pairs({ number: "Nomor", fromWarehouseCode: "Asal", toWarehouseCode: "Tujuan" }), dateColumn("postingDate", "Tanggal"),
-      statusColumn("status", "Status", docStatuses, ["received", "posted"], ["draft", "dispatched", "partially_received"], ["cancelled"]),
+      ...pairs({ number: "Nomor", fromWarehouseName: "Gudang asal", toWarehouseName: "Gudang tujuan" }), dateColumn("postingDate", "Tanggal"),
+      statusView,
     ],
-    details: [...pairs({ number: "Nomor", fromWarehouseName: "Gudang asal", toWarehouseName: "Gudang tujuan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", docStatuses), linesDetail("Baris transfer")],
+    details: [...pairs({ number: "Nomor", fromWarehouseName: "Gudang asal", toWarehouseName: "Gudang tujuan" }), dateColumn("postingDate", "Tanggal posting"), statusView, linesDetail("Baris transfer")],
     filters: [
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
       { key: "status", label: "Semua status", options: choices(docStatuses), server: true },
+      { key: "toWarehouseCode", label: "Gudang tujuan", options: (warehouses ?? []).map((warehouse) => ({
+        value: str(warehouse, "code"), label: str(warehouse, "name"),
+      })) },
     ],
     actions: (row) => {
       const status = str(row, "status");
@@ -300,7 +314,7 @@ export function StockTransfersScreen() {
         list.push({
           label: "Kirim ke transit",
           edit: () => ({
-            title: `Kirim transfer ${str(row, "number") || "draf stok"}`,
+            title: str(row, "number") ? `Kirim ${str(row, "number")}` : "Kirim transfer ke transit",
             description: "Stok akan berkurang dari gudang asal dan masuk gudang transit cabang tujuan.",
             label: "Kirim",
             path: `${idPath("/stock-transfers", row)}/dispatch`,
@@ -333,7 +347,7 @@ export function StockTransfersScreen() {
             const lines = doc.lines.filter((line) => compareDecimal(remainingBaseQty(line), "0") > 0);
             return {
               title: `Selesaikan selisih ${str(row, "number")}`.trim(),
-              description: "Barang berbatch hanya dapat dikembalikan atau dirugikan sebesar seluruh qty yang dikirim.",
+              description: "Barang berbatch hanya dapat dikembalikan atau dirugikan sebesar seluruh jumlah yang dikirim.",
               path: `${idPath("/stock-transfers", row)}/resolve-variance`,
               idempotent: true, versioned: true, extra: { version: doc.version },
               fields: [
@@ -350,7 +364,7 @@ export function StockTransfersScreen() {
                   options: lines
                     .map((line) => ({ value: line.id, label: `${names.get(line.itemId) ?? "Barang"} — sisa ${formatDecimal(remainingBaseQty(line))}` })),
                 }),
-                field("qty", "Qty diselesaikan (satuan dasar)", { required: true }),
+                field("qty", "Jumlah diselesaikan (satuan dasar)", { required: true }),
                 field("postingDate", "Tanggal", { kind: "date", required: true, value: today() }),
                 reason(true),
               ],
@@ -359,7 +373,7 @@ export function StockTransfersScreen() {
                 if (!line) throw new Error("Pilih baris barang yang masih dalam perjalanan.");
                 return {
                   action: v.action, lineId: line.id,
-                  qty: parseQtyInput(String(v.qty), "Qty diselesaikan", integerItems.has(line.itemId)),
+                  qty: parseQtyInput(String(v.qty), "Jumlah diselesaikan", integerItems.has(line.itemId)),
                   postingDate: v.postingDate, reason: v.reason,
                 };
               },
@@ -409,10 +423,10 @@ export function StockCountsScreen() {
     detailEndpoint: (r) => idPath("/stock-counts", r),
     linkableDetail: true,
     columns: [
-      ...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang" }), dateColumn("postingDate", "Tanggal"),
-      statusColumn("status", "Status", basicDocStatuses, ["posted"], ["draft", "counting", "reviewed"], ["cancelled"]),
+      ...pairs({ number: "Nomor", branchName: "Cabang", warehouseName: "Gudang" }), dateColumn("postingDate", "Tanggal"),
+      statusColumn("status", "Status", basicDocStatuses, ["posted"], ["cancelled"], ["counting", "reviewed"]),
     ],
-    details: [...pairs({ number: "Nomor", branchName: "Cabang", warehouseCode: "Gudang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", basicDocStatuses), linesDetail("Baris hitung")],
+    details: [...pairs({ number: "Nomor", branchName: "Cabang", warehouseName: "Gudang", notes: "Catatan" }), dateColumn("postingDate", "Tanggal posting"), statusColumn("status", "Status", basicDocStatuses), linesDetail("Baris hitung")],
     filters: [
       { key: "branchId", label: "Semua cabang", options: options(user.branches), server: true },
       q("Cari nomor dokumen"),
@@ -422,6 +436,7 @@ export function StockCountsScreen() {
       const { items, warehouses } = await countLookups();
       return {
         title: "Buat draf stok opname",
+        dialogSize: "wide",
         path: "/stock-counts",
         fields: [
           ...countDocFields(),
@@ -438,7 +453,7 @@ export function StockCountsScreen() {
       };
     } : undefined,
     actions: (row) => {
-      const open = ["draft", "counting", "reviewed"].includes(str(row, "status"));
+      const open = ["counting", "reviewed"].includes(str(row, "status"));
       const list = stockDocActions("/stock-counts", open ? { ...row, status: "draft" } : row, canPost, canCancel);
       if (open && canCreate) list.unshift({
         label: "Isi hitungan",
@@ -471,6 +486,7 @@ export function StockCountsScreen() {
 
 export function StockCardScreen() {
   const user = useSession();
+  const warehouses = useAll("/warehouses");
   const canCost = has(user, "costing:view");
   const screen = findScreen("/inventory/stock-card");
   const items = useAll("/items?itemType=stock");
@@ -491,9 +507,13 @@ export function StockCardScreen() {
           chainTypeToHref(type.toLowerCase(), str(row, "sourceId")) || salesChainTypeToHref(type.toLowerCase(), str(row, "sourceId")));
         return number && href ? <Link href={href}>{number}</Link> : number || "—";
       } },
-      ...pairs({ warehouseCode: "Gudang", itemSku: "SKU" }),
+      { key: "warehouseCode", label: "Gudang", render: (row: Row) => {
+        const warehouse = warehouses?.find((entry) => entry.code === row.warehouseCode);
+        return warehouse ? str(warehouse, "name") : str(row, "warehouseCode") || "—";
+      } },
+      ...pairs({ itemSku: "SKU" }),
       { key: "runningQty", label: "Saldo", numeric: true, render: (r: Row) => formatDecimal(str(r, "runningQty") || "0") },
-      { key: "qtyDelta", label: "Mutasi qty", numeric: true, render: (r: Row) => formatDecimal(str(r, "qtyDelta") || "0") },
+      { key: "qtyDelta", label: "Mutasi jumlah", numeric: true, render: (r: Row) => formatDecimal(str(r, "qtyDelta") || "0") },
       ...(canCost ? [
         { key: "unitCost", label: "Biaya satuan", numeric: true, render: (r: Row) => r.unitCost !== undefined ? formatDecimal(str(r, "unitCost")) : "—" },
         { key: "valueDelta", label: "Mutasi nilai", numeric: true, render: (r: Row) => r.valueDelta !== undefined ? formatDecimal(str(r, "valueDelta")) : "—" },
@@ -523,8 +543,8 @@ export function StockValuationReportScreen() {
       return { rows: [] };
     },
     columns: [
-      ...pairs({ itemSku: "SKU", itemName: "Barang", warehouseCode: "Gudang" }),
-      { key: "qty", label: "Qty", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
+      ...pairs({ itemSku: "SKU", itemName: "Barang", warehouseName: "Gudang" }),
+      { key: "qty", label: "Jumlah", numeric: true, render: (r: Row) => formatDecimal(str(r, "qty") || "0") },
       ...(canCost ? [
         { key: "avgCost", label: "HPP rata-rata", numeric: true, render: (r: Row) => r.avgCost !== undefined ? formatDecimal(mulDecimal(str(r, "avgCost"), "1", 2)) : "—" },
         { key: "value", label: "Nilai", numeric: true, render: (r: Row) => r.value !== undefined ? formatDecimal(str(r, "value")) : "—" },

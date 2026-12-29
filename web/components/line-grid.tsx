@@ -8,6 +8,7 @@ import {
   isZeroDecimal,
   parseIdrAmount,
   parseIdrQty,
+  validateDiscountPercent,
 } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
 import "./line-grid.css";
@@ -251,7 +252,7 @@ export function LineGrid({
             <tr role="row">
               <th scope="col" role="columnheader" className="col-index">#</th>
               <th scope="col" role="columnheader" className="col-item">Barang</th>
-              <th scope="col" role="columnheader" className="col-qty numeric">Qty</th>
+              <th scope="col" role="columnheader" className="col-qty numeric">Jumlah</th>
               <th scope="col" role="columnheader" className="col-unit">Satuan</th>
               {!hideCost && <th scope="col" role="columnheader" className="col-price numeric">Harga</th>}
               {!hideCost && <th scope="col" role="columnheader" className="col-discount numeric">Diskon %</th>}
@@ -305,7 +306,7 @@ export function LineGrid({
                           inputMode="decimal"
                           data-grid-row={index}
                           data-grid-field="qty"
-                          aria-label={`Qty baris ${index + 1}`}
+                          aria-label={`Jumlah baris ${index + 1}`}
                           aria-invalid={Boolean(line.fieldErrors?.qty)}
                           placeholder="0"
                           value={line.qty ? formatDecimal(line.qty) : ""}
@@ -368,23 +369,28 @@ export function LineGrid({
                         {readOnly ? (
                           <span className="numeric">{line.discountPercent ? `${formatDecimal(line.discountPercent)}%` : "0%"}</span>
                         ) : (
-                          <input
-                            className="grid-input numeric"
-                            inputMode="decimal"
-                            data-grid-row={index}
-                            data-grid-field="discountPercent"
-                            aria-label={`Diskon persen baris ${index + 1}`}
-                            aria-invalid={Boolean(line.fieldErrors?.discountPercent)}
-                            placeholder="0"
-                            value={line.discountPercent ? formatDecimal(line.discountPercent) : ""}
-                            onChange={(e) => {
-                              groupTyping(e.target, e.nativeEvent);
+                        <input
+                          className="grid-input numeric"
+                          inputMode="decimal"
+                          data-grid-row={index}
+                          data-grid-field="discountPercent"
+                          aria-label={`Diskon persen baris ${index + 1}`}
+                          aria-invalid={Boolean(line.fieldErrors?.discountPercent || validateDiscountPercent(line.discountPercent || ""))}
+                          placeholder="0"
+                          value={line.discountPercent ? formatDecimal(line.discountPercent) : ""}
+                          onChange={(e) => {
+                            groupTyping(e.target, e.nativeEvent);
                             const raw = e.target.value;
-                              updateLine(index, { discountPercent: raw === "" ? "0" : (parseIdrQty(raw, 2) ?? raw) });
-                            }}
-                            onKeyDown={(e) => handleKeyDown(e, index, "discountPercent")}
-                            onPaste={(e) => handlePaste(e, index, "discountPercent")}
-                          />
+                            const nextVal = raw === "" ? "0" : (parseIdrQty(raw, 2) ?? raw);
+                            const discErr = raw === "" ? undefined : (validateDiscountPercent(nextVal) ?? undefined);
+                            updateLine(index, {
+                              discountPercent: nextVal,
+                              fieldErrors: { ...line.fieldErrors, discountPercent: discErr },
+                            });
+                          }}
+                          onKeyDown={(e) => handleKeyDown(e, index, "discountPercent")}
+                          onPaste={(e) => handlePaste(e, index, "discountPercent")}
+                        />
                         )}
                       </td>
                     )}

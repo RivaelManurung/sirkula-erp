@@ -47,7 +47,7 @@ export function PromosScreen({ path }: { path: string }) {
         <button type="button" className="button" onClick={() => setShowEval(true)}><Sparkles size={14} /> Uji Promo</button>
         {canCreate && (
           <button type="button" className="button primary" onClick={() => setShowCreate(true)}>
-            <Plus size={15} /> Tambah Promo
+            <Plus size={15} /> Tambah promo
           </button>
         )}
       </div>
@@ -60,7 +60,7 @@ export function PromosScreen({ path }: { path: string }) {
           { key: "code", label: "Kode", render: (r) => String(r.code ?? "—") },
           { key: "name", label: "Nama promo", render: (r) => String(r.name ?? "—") },
           { key: "promoType", label: "Jenis", render: (r) => promoTypeLabels[String(r.promoType ?? "")] ?? String(r.promoType ?? "—") },
-          { key: "minQty", label: "Min qty", numeric: true, render: (r) => formatDecimal(String(r.minQty ?? "0")) },
+          { key: "minQty", label: "Jumlah minimum", numeric: true, render: (r) => formatDecimal(String(r.minQty ?? "0")) },
           { key: "minAmount", label: "Min nilai", numeric: true, render: (r) => formatDecimal(String(r.minAmount ?? "0")) },
           { key: "priority", label: "Prioritas", numeric: true, render: (r) => String(r.priority ?? 0) },
           { key: "stackable", label: "Gabung", render: (r) => r.stackable ? "Ya" : "Tidak" },
@@ -78,7 +78,7 @@ export function PromosScreen({ path }: { path: string }) {
             { key: "code", label: "Kode", render: (r) => String(r.code ?? "—") },
             { key: "name", label: "Nama promo", render: (r) => String(r.name ?? "—") },
             { key: "discountAmount", label: "Potongan", numeric: true, render: (r) => formatDecimal(String(r.discountAmount ?? "0")) },
-            { key: "freeQty", label: "Gratis qty", numeric: true, render: (r) => formatDecimal(String(r.freeQty ?? "0")) },
+            { key: "freeQty", label: "Jumlah gratis", numeric: true, render: (r) => formatDecimal(String(r.freeQty ?? "0")) },
           ]} />
         )}
       </section>
@@ -92,12 +92,12 @@ export function PromosScreen({ path }: { path: string }) {
           { name: "code", label: "Kode promo", required: true, value: "" },
           { name: "name", label: "Nama promo", required: true, value: "" },
           { name: "promoType", label: "Jenis promo", kind: "select", required: true, value: "percent_discount", options: Object.entries(promoTypeLabels).map(([value, label]) => ({ value, label })) },
-          { name: "minQty", label: "Min qty", kind: "decimal", value: "0.00" },
+          { name: "minQty", label: "Jumlah minimum", kind: "decimal", value: "0.00" },
           { name: "minAmount", label: "Min nilai belanja", kind: "decimal", value: "0.00" },
           { name: "discountPercent", label: "Diskon persen", kind: "decimal", value: "0.00" },
           { name: "discountAmount", label: "Diskon nominal", kind: "decimal", value: "0.00" },
           { name: "freeItemId", label: "Barang gratis (opsional)", kind: "select", value: "", options: [{ value: "", label: "Tidak ada" }, ...items.map((i) => ({ value: i.id, label: i.sku || i.code ? `${i.sku || i.code} — ${i.name}` : i.name }))] },
-          { name: "freeQty", label: "Qty gratis", kind: "decimal", value: "0.00" },
+          { name: "freeQty", label: "Jumlah gratis", kind: "decimal", value: "0.00" },
           { name: "priority", label: "Prioritas", kind: "integer", value: "10" },
           { name: "stackable", label: "Boleh digabung promo lain", kind: "check", value: false },
           { name: "startDate", label: "Mulai berlaku", kind: "date", required: true, value: today() },
@@ -137,7 +137,7 @@ export function PromosScreen({ path }: { path: string }) {
         submitLabel="Hitung"
         fields={[
           { name: "date", label: "Tanggal transaksi", kind: "date", required: true, value: today() },
-          { name: "qty", label: "Total qty", kind: "decimal", required: true, value: "10.00" },
+          { name: "qty", label: "Total jumlah", kind: "decimal", required: true, value: "10.00" },
           { name: "amount", label: "Subtotal nilai", kind: "decimal", required: true, value: "1000000.00" },
           { name: "itemId", label: "Barang (opsional)", kind: "select", value: "", options: items.map((i) => ({ value: i.id, label: i.sku ? `${i.sku} — ${i.name}` : i.name })) },
         ]}

@@ -255,7 +255,7 @@ export function FixedAssetsScreen({ path }: { path: string }) {
   const historyDialog = history && <Dialog size="full" title={`Riwayat Penyusutan · ${history.asset.name}`} description="Jadwal penyusutan per buku." onClose={() => setHistory(null)}>
       {history.rows.length === 0
         ? <EmptyState icon={History} title="Belum ada penyusutan" />
-        : <DataTable
+        : <DataTable listTools
             rows={history.rows}
             title="Jadwal Penyusutan"
             columns={[

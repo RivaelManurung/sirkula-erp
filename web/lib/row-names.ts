@@ -33,7 +33,7 @@ export async function completeRows(rows: Row[], branches: { id: string; name: st
   const needs = (id: string, name: string) => rows.some((row) => row[id] && !row[name]);
   const none = new Map<string, Named>();
   const [warehouses, items, accounts] = await Promise.all([
-    needs("warehouseId", "warehouseCode") || needs("sourceWarehouseId", "fromWarehouseCode") || needs("sourceWarehouseId", "fromWarehouseName") || needs("destWarehouseId", "toWarehouseName") ? lookup("warehouses") : none,
+    needs("warehouseId", "warehouseName") || needs("sourceWarehouseId", "fromWarehouseCode") || needs("sourceWarehouseId", "fromWarehouseName") || needs("destWarehouseId", "toWarehouseName") ? lookup("warehouses") : none,
     needs("itemId", "sku") ? lookup("items") : none,
     needs("accountId", "accountCode") ? lookup("accounts") : none,
   ]);

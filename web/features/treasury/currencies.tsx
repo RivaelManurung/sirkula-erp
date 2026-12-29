@@ -53,7 +53,7 @@ export function CurrenciesScreen({ path }: { path: string }) {
           { key: "rateDate", label: "Tanggal", render: (r) => text(r.rateDate) },
           { key: "currencyCode", label: "Mata uang", render: (r) => text(r.currencyCode) },
           { key: "rate", label: "Kurs (Rp)", numeric: true, render: (r) => formatDecimal(String(r.rate)) },
-          { key: "source", label: "Sumber", render: (r) => text(r.source) },
+          { key: "source", label: "Sumber", render: (r) => text(r.source).replace(/^./, (letter) => letter.toUpperCase()) },
           { key: "note", label: "Catatan", render: (r) => text(r.note) },
         ]} />}
 

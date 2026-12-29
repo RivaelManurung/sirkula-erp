@@ -334,7 +334,7 @@ func (s *Service) PreviewImport(ctx context.Context, actor *auth.Actor, kind, mo
 		LIMIT 1
 	`, kind, mode, fileHash).Scan(&existingID)
 	if err == nil {
-		return nil, shared.Conflict(fmt.Sprintf("Berkas impor yang sama sudah pernah dikomit pada batch %s (AC-16).", existingID))
+		return nil, shared.Conflict(fmt.Sprintf("Berkas impor yang sama sudah pernah dikomit pada batch %s.", existingID))
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.Internal("Gagal memeriksa duplikasi berkas impor.", err)
 	}

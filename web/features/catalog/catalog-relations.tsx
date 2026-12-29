@@ -46,12 +46,12 @@ export function ItemVariantsScreen({ path }: { path: string }) {
     <PageHeader title={screen.title}>
       {canCreate && parentId && (
         <button type="button" className="button primary" onClick={() => setShowCreate(true)}>
-          <Plus size={15} /> Tambah Varian
+          <Plus size={15} /> Tambah varian
         </button>
       )}
     </PageHeader>
-    <div className="form-fields" style={{ maxWidth: 420, marginBottom: 16 }}>
-      <label className="form-field"><span>Barang induk</span>
+    <div className="report-filters inline-filters">
+      <label className="form-field variant-parent"><span>Barang induk</span>
         <Select value={parentId} onChange={(e) => setParentId(e.target.value)} aria-label="Pilih barang induk">
           <option value="">Pilih barang induk</option>
           {items.map((i) => <option key={i.id} value={i.id}>{i.sku || i.code ? `${i.sku || i.code} — ${i.name}` : i.name}</option>)}
@@ -70,8 +70,8 @@ export function ItemVariantsScreen({ path }: { path: string }) {
         ]} />}
     {showCreate && (
       <DocumentForm
-        title="Tambah Varian Barang"
-        submitLabel="Simpan Varian"
+        title="Tambah varian barang"
+        submitLabel="Simpan varian"
         fields={[
           { name: "sku", label: "SKU varian", required: true, value: "" },
           { name: "name", label: "Nama varian", required: true, value: "" },
@@ -142,7 +142,7 @@ export function ItemSubstitutesScreen({ path }: { path: string }) {
         </button>
       )}
     </PageHeader>
-    <div className="form-fields" style={{ maxWidth: 420, marginBottom: 16 }}>
+    <div className="report-filters inline-filters">
       <label className="form-field"><span>Barang utama</span>
         <Select value={itemId} onChange={(e) => setItemId(e.target.value)} aria-label="Pilih barang utama">
           <option value="">Pilih barang</option>
@@ -230,7 +230,7 @@ export function PartnerItemCodesScreen({ path }: { path: string }) {
     <PageHeader title={screen.title}>
       {canCreate && (
         <button type="button" className="button primary" onClick={() => setShowCreate(true)}>
-          <Plus size={15} /> Tambah Kode
+          <Plus size={15} /> Tambah kode
         </button>
       )}
     </PageHeader>
@@ -250,12 +250,12 @@ export function PartnerItemCodesScreen({ path }: { path: string }) {
         ]} />}
     {showCreate && (
       <DocumentForm
-        title="Tambah Kode Barang Pihak Lain"
+        title="Tambah kode barang pihak lain"
         submitLabel="Simpan"
         fields={[
           { name: "kind", label: "Jenis pihak", kind: "select", required: true, value: "customer", options: [{ value: "customer", label: "Pelanggan" }, { value: "supplier", label: "Pemasok" }] },
-          { name: "partyId", label: "Kontak", kind: "select", required: true, value: parties[0]?.id ?? "", options: parties.map((p) => ({ value: p.id, label: p.name })) },
-          { name: "itemId", label: "Barang internal", kind: "select", required: true, value: items[0]?.id ?? "", options: items.map((i) => ({ value: i.id, label: i.sku || i.code ? `${i.sku || i.code} — ${i.name}` : i.name })) },
+          { name: "partyId", label: "Kontak", kind: "select", required: true, options: parties.map((p) => ({ value: p.id, label: p.name })) },
+          { name: "itemId", label: "Barang internal", kind: "select", required: true, options: items.map((i) => ({ value: i.id, label: i.sku || i.code ? `${i.sku || i.code} — ${i.name}` : i.name })) },
           { name: "partnerSku", label: "SKU versi pihak lain", required: true, value: "" },
           { name: "partnerName", label: "Nama versi pihak lain", value: "" },
         ]}

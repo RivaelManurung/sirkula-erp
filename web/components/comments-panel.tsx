@@ -19,7 +19,7 @@ type CommentItem = {
   at?: string;
 };
 
-export function CommentsPanel({ entity, entityId, branchId }: { entity: string; entityId: string; branchId?: string }) {
+export function CommentsPanel({ entity, entityId, branchId, postedAt, updatedAt }: { entity: string; entityId: string; branchId?: string; postedAt?: string; updatedAt?: string }) {
   const [items, setItems] = useState<CommentItem[]>([]);
   const [body, setBody] = useState("");
   const [problem, setProblem] = useState("");
@@ -89,7 +89,7 @@ export function CommentsPanel({ entity, entityId, branchId }: { entity: string; 
           ))}
         </ul>
       )}
-      <DocumentHistory entity={entity} id={entityId} />
+      <DocumentHistory entity={entity} id={entityId} postedAt={postedAt} updatedAt={updatedAt} />
     </section>
   );
 }

@@ -264,10 +264,10 @@ func (s *Service) MobileAction(ctx context.Context, actor *auth.Actor, in Mobile
 	}
 	if action == "count" {
 		if qty.IsNegative() {
-			return nil, shared.BadRequest("Qty hitung fisik tidak boleh negatif.")
+			return nil, shared.BadRequest("Jumlah hitung fisik tidak boleh negatif.")
 		}
 	} else if !qty.IsPositive() {
-		return nil, shared.BadRequest("Qty aksi harus lebih dari 0.")
+		return nil, shared.BadRequest("Jumlah aksi harus lebih dari 0.")
 	}
 
 	// Verify warehouse and branch access.

@@ -42,7 +42,7 @@ export type SalesCtx = {
   addresses: Option[];
 };
 
-export type SalesReference = Option & { branchId?: string; customerId?: string };
+export type SalesReference = Option & { outstandingAmount?: string; branchId?: string; customerId?: string };
 
 export type SalesOpts = {
   branches: Option[];
@@ -258,6 +258,7 @@ export async function loadSalesOpts(branchList?: { id: string; name: string }[],
     deliveryRows: deliveries,
     invoices: invoices.map((i) => ({
       ...docOpt(i),
+      outstandingAmount: String(i.outstandingAmount ?? "0"),
       label: `${String(i.docNumber || "Draf")}${i.outstandingAmount ? ` (sisa ${formatDecimal(String(i.outstandingAmount))})` : ""}`,
     })),
     bills: bills.map((b) => ({
@@ -351,7 +352,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       itemCol,
       uomCol,
       whCol,
-      { key: "qty", label: "Qty", kind: "qty", width: "100px" },
+      { key: "qty", label: "Jumlah", kind: "qty", width: "100px" },
       { key: "unitPrice", label: "Harga", kind: "price", width: "130px" },
       { key: "discountPercent", label: "Disk %", kind: "qty", width: "90px" },
       taxCol,
@@ -421,7 +422,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       itemCol,
       whCol,
       uomCol,
-      { key: "qty", label: "Qty", kind: "qty", width: "95px" },
+      { key: "qty", label: "Jumlah", kind: "qty", width: "95px" },
       { key: "unitPrice", label: "Harga", kind: "price", width: "130px" },
       { key: "discountPercent", label: "Disk %", kind: "qty", width: "85px" },
       taxCol,
@@ -486,7 +487,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       itemCol,
       whCol,
       uomCol,
-      { key: "qty", label: "Qty", kind: "qty", width: "95px" },
+      { key: "qty", label: "Jumlah", kind: "qty", width: "95px" },
       { key: "batchNo", label: "Batch", kind: "text", width: "130px" },
       { key: "serialNo", label: "Seri", kind: "text", width: "130px" },
       { key: "overrideReason", label: "Alasan ganti batch", kind: "text", width: "150px" },
@@ -540,7 +541,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       { name: "billingAddressId", label: "Alamat tagih", kind: "select", options: ctx.addresses },
       { name: "shippingAddressId", label: "Alamat kirim", kind: "select", options: ctx.addresses },
       { name: "withholdingTypeId", label: "Potongan PPh", kind: "select", options: o.withholding },
-      { name: "updateStock", label: "Perbarui stok langsung (SAL-24)", kind: "check" },
+      { name: "updateStock", label: "Perbarui stok langsung", kind: "check" },
       { name: "docDiscountPercent", label: "Diskon dokumen %", kind: "decimal" },
       { name: "docDiscountAmount", label: "Diskon dokumen Rp", kind: "decimal" },
       { name: "priceOverrideReason", label: "Alasan perubahan harga", kind: "text" },
@@ -550,7 +551,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       itemCol,
       whCol,
       uomCol,
-      { key: "qty", label: "Qty", kind: "qty", width: "90px" },
+      { key: "qty", label: "Jumlah", kind: "qty", width: "90px" },
       { key: "unitPrice", label: "Harga", kind: "price", width: "125px" },
       { key: "discountPercent", label: "Disk %", kind: "qty", width: "80px" },
       taxCol,
@@ -666,7 +667,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       { key: "deliveryNoteLineId", label: "Baris surat jalan", kind: "select", options: (_o, _h, ctx) => ctx.deliveryLines.map((l) => ({ value: l.id, label: l.label })), width: "220px" },
       itemCol,
       uomCol,
-      { key: "qty", label: "Qty retur", kind: "qty", width: "100px" },
+      { key: "qty", label: "Jumlah retur", kind: "qty", width: "100px" },
       { key: "batchNo", label: "Batch", kind: "text", width: "130px" },
       { key: "mfgDate", label: "Tanggal produksi", kind: "date", width: "132px" },
       { key: "expiryDate", label: "Kedaluwarsa", kind: "date", width: "132px" },
@@ -744,7 +745,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
     ],
     columns: [
       { key: "description", label: "Uraian", kind: "text", width: "260px" },
-      { key: "qty", label: "Qty", kind: "qty", width: "100px" },
+      { key: "qty", label: "Jumlah", kind: "qty", width: "100px" },
       { key: "unitPrice", label: "Harga", kind: "price", width: "130px" },
       taxCol,
     ],
@@ -812,7 +813,7 @@ export const salesDocConfigs: Record<string, SalesDocConfig> = {
       itemCol,
       whCol,
       uomCol,
-      { key: "qty", label: "Qty", kind: "qty", width: "100px" },
+      { key: "qty", label: "Jumlah", kind: "qty", width: "100px" },
       { key: "batchNo", label: "Batch", kind: "text", width: "130px" },
       { key: "serialNo", label: "Seri", kind: "text", width: "130px" },
     ],

@@ -9,6 +9,7 @@ import { Status } from "@/components/table";
 import { ScreenTabs } from "@/features/admin";
 import { has } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
+import { showDate } from "@/lib/business-date";
 import { settings } from "@/lib/navigation";
 import { choices, dateColumn, idPath, pairs, statusColumn } from "@/lib/screen-fields";
 import { useActorName } from "@/lib/use-actor-name";
@@ -17,23 +18,77 @@ const system = settings.find((item) => item.path === "/settings/system")!;
 const backupStatuses = { success: "Berhasil", completed: "Selesai", failed: "Gagal" };
 const offsiteStatuses = { synced: "Tersalin", failed: "Gagal menyalin", belum_dikonfigurasi: "Belum dikonfigurasi" };
 const jobStatuses = { queued: "Dalam antrean", running: "Berjalan", completed: "Selesai", failed: "Gagal" };
-const queueLabels: Record<string, string> = { invariant_check: "Pemeriksaan invariant", backup_run: "Pembuatan cadangan" };
-const configCategories: Record<string, string> = { tax: "Pajak", compliance: "Kepatuhan" };
+const queueLabels: Record<string, string> = { invariant_check: "Pemeriksaan konsistensi", backup_run: "Pembuatan cadangan" };
+const configCategories: Record<string, string> = {
+  tax: "Pajak", compliance: "Kepatuhan", assets: "Aset", accounting: "Akuntansi", payroll: "Penggajian",
+  pos: "Kasir (POS)", inventory: "Persediaan", general: "Umum", finance: "Keuangan", sales: "Penjualan", purchasing: "Pembelian",
+};
 const configLabels: Record<string, string> = {
   rate_percent: "Tarif (%)",
+  ratepercent: "Tarif (%)",
+  effective_date: "Berlaku sejak",
+  effectivedate: "Berlaku sejak",
+  duty_amount: "Bea meterai",
+  dutyamount: "Bea meterai",
+  decimals: "Jumlah desimal",
+  decimal_separator: "Pemisah desimal",
+  decimalseparator: "Pemisah desimal",
+  thousands_separator: "Pemisah ribuan",
+  thousandsseparator: "Pemisah ribuan",
+  receipt_width: "Lebar struk",
+  receiptwidth: "Lebar struk",
+  edc_mdr_percent: "MDR EDC (%)",
+  edcmdrpercent: "MDR EDC (%)",
+  non_depreciable: "Tidak disusutkan",
+  nondepreciable: "Tidak disusutkan",
   dpp_numerator: "Pembilang DPP",
   dpp_denominator: "Penyebut DPP",
   incident_notify_hours: "Batas notifikasi insiden (jam)",
   years: "Masa retensi (tahun)",
+  threshold: "Ambang batas",
+  threshold_amount: "Ambang nominal",
+  thresholdamount: "Ambang nominal",
+  exempt_threshold_op: "Batas bebas pajak (OP)",
+  exemptthresholdop: "Batas bebas pajak (OP)",
+  qris_mdr_percent: "MDR QRIS (%)",
+  qrismdrpercent: "MDR QRIS (%)",
+  max_discount_percent: "Maks. diskon (%)",
+  maxdiscountpercent: "Maks. diskon (%)",
+  db_rate: "Tarif saldo menurun",
+  dbrate: "Tarif saldo menurun",
+  sl_rate: "Tarif garis lurus",
+  slrate: "Tarif garis lurus",
+  amount: "Nominal",
+  percent: "Persentase (%)",
+  currency: "Mata uang",
+  version: "Versi",
+  note: "Catatan",
 };
+
+function configKeyLabel(key: string) {
+  const normalized = key.replaceAll("_", "").toLowerCase();
+  return configLabels[key] ?? configLabels[normalized]
+    ?? key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").replace(/^./, (letter) => letter.toLocaleUpperCase("id"));
+}
+
+function configEntryValue(key: string, data: unknown): unknown {
+  if (typeof data === "boolean") return data ? "Ya" : "Tidak";
+  if (typeof data === "number") return formatDecimal(String(data));
+  if (data === "belum_diverifikasi") return "Belum diverifikasi";
+  if (key === "version" && data === "draft-unverified") return "Draf belum diverifikasi";
+  if (typeof data === "string") {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(data)) return showDate(data);
+    if (/^-?\d+\.\d+$/.test(data)) return formatDecimal(data);
+    if (/^-?\d+\.\d+\/-?\d+\.\d+$/.test(data)) return data.split("/").map(formatDecimal).join(" / ");
+  }
+  return data;
+}
 
 function configValue(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([key, data]) => [
-    configLabels[key] ?? key,
-    data === "belum_diverifikasi" ? "Belum diverifikasi" :
-      key === "rate_percent" && typeof data === "string" ? formatDecimal(data)
-        : key === "version" && data === "draft-unverified" ? "Draf belum diverifikasi" : data,
+    configKeyLabel(key),
+    configEntryValue(key, data),
   ]));
 }
 
@@ -72,9 +127,9 @@ export function SystemScreen() {
     ...(canView ? [
       { value: "konfigurasi", label: "Konfigurasi" },
       { value: "cadangan", label: "Cadangan" },
-      { value: "job", label: "Antrean job" },
+      { value: "job", label: "Antrean tugas" },
     ] : []),
-    { value: "invariant", label: "Pemeriksaan invariant" },
+    { value: "invariant", label: "Pemeriksaan konsistensi" },
   ];
   const requested = useSearchParams().get("bagian");
   const active = tabs.find((tab) => tab.value === requested)?.value ?? tabs[0].value;
@@ -149,13 +204,13 @@ function Jobs({ toolbar }: TabProps) {
     ],
     createLabel: "Antrekan pemeriksaan",
     create: canEdit ? () => ({
-      title: "Antrekan pemeriksaan invariant", path: "/system/jobs/invariant-check", label: "Antrekan", fields: [],
+      title: "Antrekan pemeriksaan konsistensi", path: "/system/jobs/invariant-check", label: "Antrekan", fields: [],
     }) : undefined,
     actions: (row) => canEdit && row.status === "failed" ? [{
       label: "Jadwalkan ulang", edit: () => ({
         title: "Jadwalkan ulang job", path: `${idPath("/system/jobs", row)}/retry`, label: "Jadwalkan ulang", fields: [],
         description: row.queue === "backup_run" ? "Pembuatan cadangan akan dijalankan kembali di latar belakang."
-          : row.queue === "invariant_check" ? "Pemeriksaan invariant akan dijalankan kembali di latar belakang."
+          : row.queue === "invariant_check" ? "Pemeriksaan konsistensi akan dijalankan kembali di latar belakang."
           : "Job akan dijalankan kembali di latar belakang.",
       }),
     }] : [],
@@ -182,14 +237,20 @@ function Configuration({ toolbar }: TabProps) {
   const columns = [
     ...pairs({ label: "Parameter" }),
     { key: "category", label: "Kategori", render: (row: Row) => configCategories[str(row, "category")] ?? str(row, "category") },
-    { key: "value", label: "Nilai", render: (row: Row) => <StructuredValue value={configValue(row.value)} /> },
+    { key: "value", label: "Nilai", render: (row: Row) => {
+      const value = configValue(row.value);
+      if (!value || typeof value !== "object" || Array.isArray(value)) return String(value ?? "—");
+      const entries = Object.entries(value);
+      const summary = entries.flatMap(([label, entry]) => entry != null && typeof entry !== "object" ? [`${label} ${String(entry)}`] : []).slice(0, 3);
+      return summary.length && entries.length <= 3 ? summary.join(" · ") : "Lihat rincian";
+    } },
     dateColumn("effectiveFrom", "Berlaku sejak"),
     statusColumn("verified", "Verifikasi", { true: "Terverifikasi", false: "Belum diverifikasi" }, ["true"], [], ["false"]),
   ];
   return <ResourceList screen={system} config={{
     endpoint: "/system/config", item: "Parameter", toolbar, columns,
     details: [
-      ...columns,
+      ...columns.map((column) => column.key === "value" ? { ...column, render: (row: Row) => <StructuredValue value={configValue(row.value)} /> } : column),
       dateColumn("effectiveTo", "Berlaku hingga"),
       ...pairs({ key: "Kode", legalBasis: "Dasar hukum", note: "Catatan" }),
     ],

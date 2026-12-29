@@ -187,11 +187,15 @@ func TestRound7PreferencesAndLogoValidation(t *testing.T) {
 	}
 
 	// 3. Invalid accent color rejected
-	if rec := doCoreReq(t, env.router, http.MethodPut, "/api/preferences/company", map[string]any{"accentColor": "#ff0000"}, admin, nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for arbitrary hex accentColor, got %d %s", rec.Code, rec.Body.String())
+	if rec := doCoreReq(t, env.router, http.MethodPut, "/api/preferences/company", map[string]any{"accentColor": "#ff00"}, admin, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for malformed hex accentColor, got %d %s", rec.Code, rec.Body.String())
 	}
 
 	// 4. Valid accent color saved
+	custom := mustDataMap(t, doCoreReq(t, env.router, http.MethodPut, "/api/preferences/company", map[string]any{"accentColor": "#0F766E"}, admin, nil), http.StatusOK)
+	if custom["accentColor"] != "#0f766e" {
+		t.Fatalf("expected custom hex accentColor=#0f766e, got %v", custom["accentColor"])
+	}
 	updated := mustDataMap(t, doCoreReq(t, env.router, http.MethodPut, "/api/preferences/company", map[string]any{"accentColor": "teal"}, admin, nil), http.StatusOK)
 	if updated["accentColor"] != "teal" {
 		t.Fatalf("expected accentColor=teal, got %v", updated["accentColor"])

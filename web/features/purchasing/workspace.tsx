@@ -2,6 +2,8 @@
 
 import { DecimalInput } from "./decimal-input";
 import { RevisePOLinesDialog } from "./revise-po-lines-dialog";
+import { LineTableRegion } from "@/components/line-table-region";
+import { useItemUnits } from "@/lib/use-item-units";
 import { showDate, today } from "@/lib/business-date";
 import { DetailLayout, DetailSection, useDetailNeighbors } from "@/components/detail-layout";
 import { LineSummary, useLineActions } from "@/components/line-actions";
@@ -18,8 +20,8 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { isSalesRole, api, apiAll, ApiError, has } from "@/lib/api";
-import { addDecimal, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts } from "@/lib/decimal";
-import { billRow, billRows, chainTypeToHref, docSlugToChainType, effectiveTaxRate, formatTerbilangIdr, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString, paymentSchedulePayload, type ScheduleLine } from "@/lib/purchasing";
+import { addDecimal, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, mulDecimal, parseIdrAmount, parseIdrQty, parseSignedIdrAmount, sumDecimals, calculateDocumentTotals, calculateLineAmounts, validateDiscountPercent } from "@/lib/decimal";
+import { billRow, billRows, chainTypeToHref, docSlugToChainType, effectiveTaxRule, formatTerbilangIdr, isZeroDecimalString, lineQty, poLastPriceUrl, receiveRows, keptFields, parseJson, remainingQtyString, paymentSchedulePayload, type ScheduleLine } from "@/lib/purchasing";
 import { documentStatuses, reason as reasonField } from "@/lib/screen-fields";
 import { deductionTypes, docConfigs, docPerms, loadOpts, routeToSlug, type Ctx, type Dict, type DocAction, type DocConfig, type Opts, type Row } from "./model";
 import "@/components/document-page.css";
@@ -70,6 +72,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(!id);
+  const unitsByItem = useItemUnits(editing ? rows.map((row) => row.itemId) : []);
   const [ready, setReady] = useState(false);
   const [action, setAction] = useState<DocAction>();
   const [confirmAdvance, setConfirmAdvance] = useState(false);
@@ -140,6 +143,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
   // Dari pesanan pembelian: isi pemasok, gudang, dan baris dari sisa yang belum diterima / ditagih.
   const poId = header.poId ?? (doc?.poId as string | undefined) ?? "";
   const appliedPo = useRef("");
+  const billFromReceipt = creating && cfg.slug === "vendor-bills" && poId === params.get("poId") ? params.get("receiptId") : null;
   useEffect(() => {
     if (cfg.slug !== "goods-receipts" && cfg.slug !== "vendor-bills") return;
     setLinkedOrderHeld(false);
@@ -151,6 +155,10 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     let live = true;
     const isBill = cfg.slug === "vendor-bills";
     const loadReceipts = async () => {
+      if (billFromReceipt) {
+        const { data } = await api<{ data: Row }>(`/goods-receipts/${encodeURIComponent(billFromReceipt)}`);
+        return data.poId === poId && data.status === "posted" ? [data] : [];
+      }
       const query = new URLSearchParams({ status: "posted", poId });
       const { data } = await apiAll<Row & { id?: string }>(`/goods-receipts?${query}`);
       return Promise.all(data.map((gr) => api<{ data: Row }>(`/goods-receipts/${encodeURIComponent(String(gr.id))}`).then((r) => r.data)));
@@ -164,7 +172,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       if (po.onHold === true && editing) return;
       const lines = (po.lines as Row[] | undefined) ?? [];
       const received = receipts.flatMap((gr) => ((gr.lines as Row[] | undefined) ?? []).map((l): Row => ({ ...l, grNumber: gr.number })));
-      const billable = isBill ? billRows(lines, received) : [];
+      const billable = isBill ? billRows(lines, received).filter((row) => !billFromReceipt || row.receiptLineId) : [];
       setCtx({
         poLines: lines.map((l) => {
           const factor = String(l.conversionFactor ?? "1");
@@ -187,7 +195,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
           itemId: String(l.itemId ?? ""),
           uomId: String(l.uomId ?? ""),
           conversionFactor: String(l.conversionFactor ?? ""),
-          label: `${String(l.grNumber ?? "Belum bernomor")} · ${String(l.itemName ?? "Barang")}`,
+          label: `${String(l.grNumber ?? "Draf")} · ${String(l.itemName ?? "Barang")}`,
           remaining: formatDecimal(remainingQtyString(String(l.baseQty ?? l.qtyReceived ?? "0"), "1", String(l.qtyBilled ?? "0"))),
           fill: billable.find((r) => r.receiptLineId === l.id),
         })),
@@ -203,7 +211,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       setNotice(next.length ? "" : isBill ? "Belum ada barang diterima atau jasa yang bisa ditagih dari pesanan ini." : "Tidak ada sisa barang yang perlu diterima dari pesanan ini.");
     }).catch((e: unknown) => { if (live) setProblem(e instanceof Error ? e.message : "Gagal memuat pesanan pembelian."); });
     return () => { live = false; };
-  }, [cfg, poId, editing]);
+  }, [cfg, poId, editing, billFromReceipt]);
 
   const receiptId = header.receiptId ?? (doc?.receiptId as string | undefined) ?? "";
   useEffect(() => {
@@ -231,7 +239,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     return () => { live = false; };
   }, [cfg.slug, receiptId, editing]);
 
-  // PO dari permintaan pembelian: isi baris dari sisa permintaan, lengkap dengan sourceLineId (PUR-03).
+  // PO dari permintaan pembelian: isi baris dari sisa permintaan, lengkap dengan sourceLineId.
   const prId = cfg.slug === "purchase-orders" && editing ? header.purchaseRequestId ?? "" : "";
   const appliedPr = useRef("");
   useEffect(() => {
@@ -294,8 +302,14 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     }
     if (cfg.slug === "purchase-orders") h.purchaseRequestId = params.get("purchaseRequestId") ?? h.purchaseRequestId;
     if (cfg.slug === "goods-receipts" || cfg.slug === "vendor-bills") h.poId = params.get("poId") ?? h.poId;
+    const billId = cfg.slug === "payments" ? params.get("billId") ?? "" : "";
+    const bill = opts.billInfo[billId];
+    if (bill && compareDecimal(bill.outstandingAmount, "0") > 0) {
+      Object.assign(h, { vendorId: bill.vendorId, branchId: bill.branchId ?? h.branchId, amount: bill.outstandingAmount });
+    }
     setHeader(h);
-    setRows([cfg.emptyRow ? cfg.emptyRow() : {}]);
+    setRows(bill && compareDecimal(bill.outstandingAmount, "0") > 0
+      ? [{ billId, amount: bill.outstandingAmount }] : [cfg.emptyRow ? cfg.emptyRow() : {}]);
     setCharges(cfg.chargeColumns ? [newCharge(cfg)] : []);
     setReady(true);
   }, [opts, creating, cfg, user.branches, params]);
@@ -341,6 +355,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     const lines = rows.filter((row) => Object.values(row).some(Boolean)).map((row, index) => {
       const line = cfg.lineToApi ? cfg.lineToApi(row, opts, header, ctx) : row;
       if (["purchase-requests", "purchase-orders", "goods-receipts", "vendor-bills", "purchase-returns"].includes(cfg.slug)) {
+        const discPctErr = line.discountPercent !== undefined ? validateDiscountPercent(String(line.discountPercent ?? "")) : null;
+        if (discPctErr) throw new Error(`Baris ${index + 1}: ${discPctErr}`);
         const source = ctx.poLines.find((entry) => entry.id === row.poLineId) ?? ctx.receiptLines.find((entry) => entry.id === row.receiptLineId);
         const item = opts.itemById[String(line.itemId || source?.itemId || "")];
         const unit = opts.uoms.find((candidate) => candidate.value === (line.uomId || source?.uomId || item?.baseUomId));
@@ -613,9 +629,17 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       }
     }}>
       <option value="">—</option>
-      {opts!.uoms.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
+      {opts!.uoms.filter((u) => !!row.itemId && (u.value === row.uomId
+        || u.value === opts!.itemById[row.itemId]?.baseUomId || unitsByItem[row.itemId]?.includes(u.value))).map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
     </Select>;
-    if (c.kind === "qty" || c.kind === "price") return <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty" || (isOrder && c.kind === "price")} label={c.label} onChange={(v) => updateRow(idx, c.key, v)} />;
+    if (c.kind === "qty" || c.kind === "price") {
+      const isDiscPct = c.key === "discountPercent";
+      return <DecimalInput value={row[c.key] ?? ""} qty={c.kind === "qty" || (isOrder && c.kind === "price")} label={c.label}
+        max={isDiscPct ? "100" : undefined}
+        maxMessage={isDiscPct ? "Diskon persen maksimal 100%." : undefined}
+        error={isDiscPct ? validateDiscountPercent(row[c.key] ?? "") : null}
+        onChange={(v) => updateRow(idx, c.key, v)} />;
+    }
     if (c.kind === "date") return <DateInput aria-label={c.label} value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)} />;
     return <input aria-label={c.label} value={row[c.key] ?? ""} onChange={(e) => updateRow(idx, c.key, e.target.value)} />;
   }
@@ -628,9 +652,17 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     }
     const raw = l[c.key];
     if (c.key === "itemId") return String(l.itemName ?? l.itemSku ?? opts!.itemById[String(raw)]?.name ?? "—");
+    if (c.key === "taxCodeId") {
+      const label = opts!.taxCodes.find((option) => option.value === raw)?.label;
+      const rate = String(l.taxRatePercent ?? "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+      return label && rate ? <span title={label}>{formatDecimal(rate)}%</span> : label ?? "—";
+    }
+    if (c.key === "receiptLineId" && cfg.slug === "vendor-bills") {
+      return ctx.receiptLines.find((entry) => entry.id === raw)?.label.split(" · ")[0] ?? (raw ? "Penerimaan tertaut" : "—");
+    }
     if (c.kind === "select") {
       const opt = (c.options?.(opts!, h, ctx) ?? []).find((o) => o.value === String(raw));
-      if (opt) return opt.label;
+      if (opt) return opt.label.replace(/\s*\(sisa [^)]*\)|\s*· sisa .*$/i, "");
       if (c.key === "poLineId" || c.key === "receiptLineId") return raw ? String(l.itemName ?? l.itemSku ?? "Baris tertaut") : "—";
       return "—";
     }
@@ -640,11 +672,33 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
     return raw === null || raw === undefined || raw === "" ? "—" : String(raw);
   }
 
+  const readColumns = cfg.columns.filter((column) => {
+    if (cfg.slug !== "vendor-bills") return true;
+    if (column.key === "poLineId") return false;
+    if (column.key === "receiptLineId" || column.key === "accountId") return docLines.some((line) => Boolean(line[column.key]));
+    return true;
+  });
+  const submitDraft = status === "draft" && canCreate && ["purchase-orders", "purchase-requests"].includes(cfg.slug);
+  const sourceId = encodeURIComponent(id ?? "");
+  const canBillOrder = cfg.slug === "purchase-orders" && doc && doc.onHold !== true && status === "posted"
+    && !["penuh", "ditutup"].includes(String(doc.billStatus))
+    && (["sebagian", "penuh"].includes(String(doc.receiveStatus)) || docLines.some((line) => line.itemType === "service"))
+    && has(user, docPerms["vendor-bills"].create);
+  const nextStep = !doc || status !== "posted" ? undefined
+    : cfg.slug === "purchase-orders" && doc.onHold !== true && !["penuh", "ditutup"].includes(String(doc.receiveStatus)) && has(user, docPerms["goods-receipts"].create)
+      ? { href: `/purchasing/receipts/new?poId=${sourceId}`, label: "Buat penerimaan barang" }
+    : canBillOrder ? { href: `/purchasing/bills/new?poId=${sourceId}`, label: "Buat tagihan pemasok" }
+    : cfg.slug === "goods-receipts" && doc.poId && docLines.some((line) => compareDecimal(String(line.baseQty ?? "0"), String(line.qtyBilled ?? "0")) > 0)
+      && has(user, docPerms["vendor-bills"].create)
+      ? { href: `/purchasing/bills/new?poId=${encodeURIComponent(String(doc.poId))}&receiptId=${sourceId}`, label: "Buat tagihan pemasok" }
+    : cfg.slug === "vendor-bills" && !doc.paymentHold && compareDecimal(String(doc.outstandingAmount ?? "0"), "0") > 0 && has(user, docPerms.payments.create)
+      ? { href: `/purchasing/payments/new?billId=${sourceId}`, label: "Buat pembayaran" } : undefined;
+
   return <>
     <DetailLayout list={{ label: cfg.title, href: cfg.listPath }}
-      title={creating ? `${cfg.title} baru` : String(doc?.number || doc?.vendorBillNo || "Belum bernomor")}
-      status={editing || creating ? <span className="badge warn">Belum disimpan</span> : status && <Status tone={status === "posted" ? "good" : status === "cancelled" ? "bad" : status === "pending_approval" || status === "approved" ? "warn" : undefined}>{statusLabel[status] ?? status}</Status>}
-      identity={doc && id && entity ? { entity, id, branchId: String(doc.branchId ?? doc.requesterBranchId ?? ""), updatedAt: String(doc.updatedAt ?? ""), createdAt: String(doc.createdAt ?? "") } : undefined}
+      title={creating ? `${cfg.title} baru` : String(doc?.number || doc?.vendorBillNo || (cfg.slug === "transfer-requests" && status === "approved" ? "Permintaan transfer" : status === "cancelled" ? cfg.title : `Draf ${cfg.title.toLocaleLowerCase("id")}`))}
+      status={editing || creating ? <span className="badge warn">Belum disimpan</span> : status && <Status tone={["posted", "approved"].includes(status) ? "good" : status === "cancelled" ? "bad" : status === "pending_approval" ? "warn" : undefined}>{statusLabel[status] ?? status}</Status>}
+      identity={doc && id && entity ? { entity, id, branchId: String(doc.branchId ?? doc.requesterBranchId ?? ""), updatedAt: String(doc.updatedAt ?? ""), createdAt: String(doc.createdAt ?? ""), postedAt: String(doc.postedAt ?? "") } : undefined}
       editing={editing || creating} reload={id ? () => reloadDoc() : undefined} createHref={canCreate ? `${cfg.listPath}/new` : undefined} {...neighbors}
       reports={!editing && reportQuery && has(user, "financial_reports:view") ? <Link href={`/purchasing/reports?${reportQuery}`}>Laporan pembelian</Link> : undefined}
       print={!creating && doc && cfg.print ? <a className="button" href={`/api/${cfg.print}/${encodeURIComponent(String(doc.id))}/print`} target="_blank" rel="noopener noreferrer"><Printer /> Cetak</a> : undefined}
@@ -652,7 +706,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       <span className="muted">Dokumen terkait:</span>
       {chain.map((item, idx) => {
         const href = chainTypeToHref(String(item.type ?? ""), String(item.id ?? ""));
-        const label = `${String(item.number || "Belum bernomor")} (${statusLabel[String(item.status ?? "")] ?? String(item.status ?? "")})`;
+        const label = `${String(item.number || "Draf")} (${statusLabel[String(item.status ?? "")] ?? String(item.status ?? "")})`;
         return href ? <Link key={`${String(item.type)}-${String(item.id)}-${idx}`} href={href} className="button outline" style={{ height: 24, padding: "0 8px", fontSize: 12 }}>{label}</Link>
           : <span key={`${String(item.type)}-${String(item.id)}-${idx}`} className="muted">{label}</span>;
       })}
@@ -660,18 +714,15 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
       actions={!creating && doc && !editing ? [
         cfg.slug === "purchase-requests" && status === "posted" && doc.orderStatus !== "penuh" && has(user, docPerms["purchase-orders"].create) &&
           <Link key="purchase-order" href={`/purchasing/orders/new?purchaseRequestId=${encodeURIComponent(String(doc.id))}`}>Buat pesanan pembelian</Link>,
-        cfg.slug === "purchase-orders" && doc.onHold !== true && status === "posted" && !["penuh", "ditutup"].includes(String(doc.receiveStatus)) && has(user, docPerms["goods-receipts"].create) &&
-          <Link key="goods-receipt" href={`/purchasing/receipts/new?poId=${encodeURIComponent(String(doc.id))}`}>Buat penerimaan barang</Link>,
-        cfg.slug === "purchase-orders" && doc.onHold !== true && status === "posted" && !["penuh", "ditutup"].includes(String(doc.billStatus))
-          && (["sebagian", "penuh"].includes(String(doc.receiveStatus)) || docLines.some((line) => line.itemType === "service")) && has(user, docPerms["vendor-bills"].create) &&
+        canBillOrder && nextStep?.label !== "Buat tagihan pemasok" &&
           <Link key="vendor-bill" href={`/purchasing/bills/new?poId=${encodeURIComponent(String(doc.id))}`}>Buat tagihan pemasok</Link>,
         !creating && doc && !editing && status === "draft" && canCreate && <button key="edit" className="button" onClick={startEdit}>Ubah</button>,
-        !creating && doc && !editing && (status === "draft") && canCreate && <button key="submit" className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/submit` })}>Ajukan</button>,
+        !submitDraft && status === "draft" && canCreate && <button key="submit" className="button" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${sourceId}/submit` })}>Ajukan</button>,
         !creating && doc && !editing && status !== "cancelled" && (status !== "draft" || ["purchase-orders", "purchase-requests"].includes(cfg.slug)) && canCancel && <button key="cancel" className="button" onClick={() => setAction({ key: "cancel", label: "Batalkan", needsReason: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/cancel` })}>Batalkan</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="approve" className="button primary" onClick={() => setApprovalDecision("setujui")}>Setujui</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="return" className="button" onClick={() => setApprovalDecision("kembalikan")}>Kembalikan</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "pending_approval" && approvalView?.canDecide && <button key="reject" className="button" onClick={() => setApprovalDecision("tolak")}>Tolak</button>,
-        !creating && doc && !editing && cfg.slug === "purchase-orders" && status !== "cancelled" && canCreate && <button key="vendor-confirm" className="button" onClick={() => setVendorConfirmOpen(true)}>Konfirmasi pemasok</button>,
+        !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && canCreate && <button key="vendor-confirm" className="button" onClick={() => setVendorConfirmOpen(true)}>Konfirmasi pemasok</button>,
         !creating && doc && !editing && cfg.slug === "purchase-orders" && status === "posted" && (canCreate || canPost) && <button key="revise" className="button" onClick={() => setReviseOpen(true)}>Revisi baris</button>,
         !creating && doc && !editing && cfg.slug === "goods-receipts" && status === "posted" && canPost && docLines.some((l) => l.inspectionStatus === "menunggu") && <button key="inspect" className="button primary" onClick={() => setInspectOpen(true)}>Inspeksi</button>,
         isOrder && canPost && user.branchIds.includes(String(doc.branchId)) && ["approved", "posted"].includes(status) && <button key="order-hold" className="button" onClick={() => {
@@ -681,14 +732,16 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         }}>{doc.onHold === true ? "Lepas tahanan" : "Tahan pesanan"}</button>,
         !creating && doc && !editing && extraActions.map((a) => <button key={a.key} className="button" onClick={() => setAction(a)}>{a.key === "copy" ? "Duplikat" : a.label}</button>)
       ].flat() : undefined}
-      primary={editing ? <button className="button primary" disabled={saving || linkedOrderHeld} onClick={() => void save()}>{saving ? "Menyimpan…" : "Simpan"}</button> : !creating && doc && !editing && (status === "draft" || status === "approved") && canPost && !linkedOrderHeld && <button className="button primary" onClick={() => setAction({ key: "post", label: "Posting", idempotent: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/post` })}>Posting</button>}>
+      primary={editing ? <button className="button primary" disabled={saving || linkedOrderHeld} onClick={() => void save()}>{saving ? "Menyimpan…" : "Simpan"}</button> : nextStep ? <Link className="button primary" href={nextStep.href}>{nextStep.label}</Link>
+        : submitDraft ? <button className="button primary" onClick={() => setAction({ key: "submit", label: "Ajukan", path: `${cfg.apiBase}/${sourceId}/submit` })}>Ajukan</button>
+        : !creating && doc && !editing && (status === "draft" || status === "approved") && canPost && !linkedOrderHeld && <button className="button primary" onClick={() => setAction({ key: "post", label: "Posting", idempotent: true, path: `${cfg.apiBase}/${encodeURIComponent(String(doc.id))}/post` })}>Posting</button>}>
     <div className="document-content">
       {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
       {linkedOrderHeld && <p className="notice" role="alert">Pesanan pembelian ditahan. Penerimaan dan penagihan menunggu pelepasan tahanan.</p>}
       {doc?.onHold === true && <p className="notice" role="status">Pesanan ditahan. {String(doc.holdReason ?? "")}</p>}
       {typeof doc?.fxVatWarning === "string" && <p className="notice" role="status">{doc.fxVatWarning}</p>}
       {notice && <p className="document-notice muted" role="status">{notice}</p>}
-      <section className="document-section" aria-label="Rincian dokumen">
+      <section className={["cash-transfers", "cash-transactions"].includes(cfg.slug) ? "document-section cash-document-section" : "document-section"} aria-label="Rincian dokumen">
         {editing ? <>
           <DocTabs fields={fields} values={header}
             lockedFields={isOrder ? [...(id || header.sourceRfqQuoteId ? ["branchId"] : []), ...(header.sourceRfqQuoteId ? ["vendorId", "purchaseRequestId"] : [])] : []}
@@ -750,10 +803,16 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                   <span className="form-note">{rate ? "Kurs " + formatDecimal(rate.rate) + " berlaku " + showDate(rate.rateDate) + "."
                     : rateProblem || currencyProblem || "Kosongkan agar sistem mencari kurs sesuai tanggal dokumen."}</span>
                 </label>}
-                {([["poDiscountPercent", "Diskon dokumen (%)"], ["poDiscountAmount", "Diskon dokumen (nominal)"], ["poRounding", "Penyesuaian pembulatan"]] as const).map(([name, label]) =>
-                  <label key={name} className="form-field">{label}
-                    <input inputMode="decimal" value={header[name] || ""} onChange={(event) => setHeader({ ...header, [name]: event.target.value })} />
-                  </label>)}
+                {([["poDiscountPercent", "Diskon dokumen (%)"], ["poDiscountAmount", "Diskon dokumen (nominal)"], ["poRounding", "Penyesuaian pembulatan"]] as const).map(([name, label]) => {
+                  const raw = header[name] || "";
+                  const discErr = name === "poDiscountPercent" && raw.trim() !== ""
+                    ? validateDiscountPercent(parseIdrQty(raw, 4) ?? raw)
+                    : null;
+                  return <label key={name} className="form-field">{label}
+                    <input inputMode="decimal" aria-invalid={Boolean(discErr) || undefined} value={raw} onChange={(event) => setHeader({ ...header, [name]: event.target.value })} />
+                    {discErr && <span className="field-error" role="alert">{discErr}</span>}
+                  </label>;
+                })}
               </div>
             </DetailSection>
           </>}
@@ -761,17 +820,19 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
             <input aria-label="Barcode barang" placeholder="Pindai barcode" value={barcode} disabled={scanning} onChange={(event) => setBarcode(event.target.value)} />
             <button type="submit" className="button" disabled={!barcode.trim() || scanning}>{scanning ? "Mencari…" : "Tambah dari barcode"}</button>
           </form>}
-          {showLines && <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table className="data-table">
-              <thead><tr>{lineActions.header}<th>#</th>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead>
+          {showLines && <div>
+            <LineTableRegion label="Baris pembelian">
+            <table className="data-table document-line-table edit-lines" aria-label="Baris pembelian">
+              <thead><tr>{lineActions.header}<th className="line-index">#</th>{cfg.columns.map((c) => <th key={c.key} className={`line-${c.key === "discountPercent" ? "discount" : c.kind}`}>{c.label}</th>)}<th className="line-actions" scope="col"><span className="sr-only">Aksi</span></th></tr></thead>
               <tbody>
                 {rows.map((row, idx) => <tr key={idx}>
                   {lineActions.checkbox(idx)}<td>{idx + 1}</td>
-                  {cfg.columns.map((c) => <td key={c.key} style={c.width ? { minWidth: c.width } : undefined}>{cellEditor(c, row, idx)}</td>)}
+                  {cfg.columns.map((c) => <td key={c.key}>{cellEditor(c, row, idx)}</td>)}
                   <td>{lineActions.editButton(idx)}<button type="button" className="button icon-button" aria-label="Hapus baris" onClick={() => { lineActions.clear(); setRows(rows.length > 1 ? rows.filter((_, i) => i !== idx) : [cfg.emptyRow ? cfg.emptyRow() : {}]); }}><Trash2 /></button></td>
                 </tr>)}
               </tbody>
             </table>
+            </LineTableRegion>
             {lineActions.toolbar}
             <LineSummary quantities={cfg.columns.some((column) => column.key === "qty") ? rows.map((row) => row.qty ?? "0") : undefined}
               amounts={cfg.columns.some((column) => column.key === "unitPrice") ? rows.map((row) => calculateLineAmounts({
@@ -781,7 +842,10 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
               const totals = calculateDocumentTotals(rows.map((row) => {
                 const line = calculateLineAmounts({ qty: row.qty ?? "0", price: row.unitPrice ?? "0", discountPercent: row.discountPercent });
                 const tax = opts.taxCodes.find((t) => t.value === row.taxCodeId);
-                return { ...line, taxRate: effectiveTaxRate(tax?.rates, header.docDate ?? today()), taxInclusive: tax?.priceInclusive };
+                const rule = effectiveTaxRule(tax?.rates, header.docDate ?? today());
+                const taxable = !["zero_rated", "exempt", "non_object"].includes(tax?.treatment ?? "");
+                return { ...line, taxRate: taxable ? rule?.ratePercent : undefined, taxInclusive: tax?.priceInclusive,
+                  dppNumerator: rule?.dppNumerator, dppDenominator: rule?.dppDenominator };
               }));
               const hasOrderDiscount = !isZeroDecimalString(parseIdrQty(header.poDiscountPercent || "0", 4) ?? "0")
                 || !isZeroDecimalString(parseIdrAmount(header.poDiscountAmount || "0") ?? "0");
@@ -830,8 +894,8 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
         </> : doc && <>
           <CustomFieldsView state={custom} />
           <DetailSection title="Informasi dokumen"><dl className="detail-grid document-fields">
-            {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label ?? linkedName(f.name, doc)) : f.kind === "decimal" ? formatDecimal(h[f.name]) : f.kind === "date" ? showDate(h[f.name]) : h[f.name]}</dd></div>)}
-            {!fields.some((f) => f.name === "branchId" && h[f.name]) && <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? "—"}</dd></div>}
+            {fields.filter((f) => h[f.name] && f.kind !== "check").map((f) => <div key={f.name}><dt>{f.label.replace(/\s*\((opsional|kosong = seluruhnya|default karantina)\)/gi, "")}</dt><dd>{f.kind === "select" ? (f.options?.find((o) => o.value === h[f.name])?.label.replace(/\s*\(sisa [^)]*\)|\s*· sisa .*$/i, "") ?? linkedName(f.name, doc)) : f.kind === "decimal" ? formatDecimal(h[f.name]) : f.kind === "date" ? showDate(h[f.name]) : h[f.name]}</dd></div>)}
+            {!fields.some((f) => ["branchId", "requesterBranchId"].includes(f.name) && h[f.name]) && <div><dt>Cabang</dt><dd>{opts.branchName[String(doc.branchId ?? doc.requesterBranchId)] ?? "—"}</dd></div>}
             {doc.vendorName !== undefined && doc.vendorName !== "" && !fields.some((f) => f.label === "Pemasok" && h[f.name]) && <div><dt>Pemasok</dt><dd>{String(doc.vendorName)}</dd></div>}
             {doc.receiveStatus !== undefined && <div><dt>Status diterima</dt><dd>{statusLabel[String(doc.receiveStatus)] ?? String(doc.receiveStatus)}</dd></div>}
             {doc.billStatus !== undefined && <div><dt>Status ditagih</dt><dd>{statusLabel[String(doc.billStatus)] ?? String(doc.billStatus)}</dd></div>}
@@ -876,18 +940,18 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
               { key: "description", label: "Keterangan", render: (line) => String(line.description || "—") },
             ]} />
           </DetailSection>}
-          {showLines && docLines.length > 0 && <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table className="data-table">
-              <thead><tr>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}
+          {showLines && docLines.length > 0 && <LineTableRegion label="Baris pembelian">
+            <table className="data-table document-line-table" aria-label="Baris pembelian">
+              <thead><tr>{readColumns.map((c) => <th scope="col" key={c.key}>{c.key === "taxCodeId" ? "Kode pajak" : c.label.replace(/\s*\(opsional\)/, "")}</th>)}
                 {cfg.slug === "goods-receipts" && <th>Inspeksi</th>}
-                {cfg.slug === "purchase-orders" && <><th>Diterima</th><th>Ditagih</th><th>Diretur</th><th>Alokasi diskon dokumen</th></>}
-                {(cfg.slug === "purchase-orders" || cfg.slug === "vendor-bills") && <><th>DPP</th><th>Pajak</th></>}
+                {cfg.slug === "purchase-orders" && <><th>Diterima</th><th>Ditagih</th><th>Diretur</th><th>Diskon dok.</th></>}
+                {(cfg.slug === "purchase-orders" || cfg.slug === "vendor-bills") && <><th>DPP</th><th>Nilai pajak</th></>}
                 {cfg.slug === "purchase-orders" && <th>Total</th>}
               </tr></thead>
               <tbody>
                 {docLines.map((l, i) => <tr key={String(l.id ?? i)}>
-                  {cfg.columns.map((c) => <td key={c.key}>{cellDisplay(c, l)}</td>)}
-                  {cfg.slug === "goods-receipts" && <td>{statusLabel[String(l.inspectionStatus ?? "")] ?? String(l.inspectionStatus ?? "—")}</td>}
+                  {readColumns.map((c) => <td key={c.key} className={c.key === "itemId" ? "document-line-item" : c.kind === "qty" || c.kind === "price" ? "numeric" : undefined}>{cellDisplay(c, l)}</td>)}
+                  {cfg.slug === "goods-receipts" && <td>{statusLabel[String(l.inspectionStatus ?? "")] ?? String(l.inspectionStatus ?? "—").replace(/^./, (initial) => initial.toUpperCase())}</td>}
                   {cfg.slug === "purchase-orders" && <>
                     <td className="numeric">{l.qtyReceived !== undefined ? formatDecimal(String(l.qtyReceived)) : "—"}</td>
                     <td className="numeric">{l.qtyBilled !== undefined ? formatDecimal(String(l.qtyBilled)) : "—"}</td>
@@ -902,7 +966,7 @@ function Workspace({ cfg, id }: { cfg: DocConfig; id?: string }) {
                 </tr>)}
               </tbody>
             </table>
-          </div>}
+          </LineTableRegion>}
           {docCharges.length > 0 && <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="data-table">
               <thead><tr><th>Biaya tambahan</th><th>Nilai</th><th>Tambah nilai stok</th><th>Tambah utang</th></tr></thead>

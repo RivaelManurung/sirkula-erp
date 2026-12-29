@@ -1312,6 +1312,17 @@ func (s *Server) handlePrintStockValuationHTML(c *gin.Context) {
 
 func (s *Server) handleGetStockCard(c *gin.Context) {
 	actor := currentActor(c)
+	limit, offset := 0, 0
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if raw := strings.TrimSpace(c.Query("offset")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			offset = n
+		}
+	}
 	data, err := s.inv.GetStockCard(c.Request.Context(), actor, inventory.StockCardFilter{
 		ItemID:      c.Query("itemId"),
 		WarehouseID: c.Query("warehouseId"),
@@ -1319,6 +1330,8 @@ func (s *Server) handleGetStockCard(c *gin.Context) {
 		FromDate:    c.Query("fromDate"),
 		ToDate:      c.Query("toDate"),
 		IncludeCost: platform.HasCostingAccess(actor) && !actor.ShouldHideCost("inventory:view"),
+		Limit:       limit,
+		Offset:      offset,
 	})
 	if err != nil {
 		writeErr(c, err)

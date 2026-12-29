@@ -1,5 +1,6 @@
 "use client";
 
+import { FileInput } from "@/components/file-input";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -132,15 +133,21 @@ export function AppSettingsScreen() {
   const user = useSession();
   const screen = findSetting("/settings/application");
   const canEdit = has(user, "admin_settings:create");
-  const columns = pairs({
-    timezone: "Zona waktu",
-    dateFormat: "Format tanggal",
-    numberFormat: "Format angka",
-    sessionTtlMinutes: "Masa sesi (menit)",
-  });
+  const dateFormats: Record<string, string> = {
+    "DD-MM-YYYY": "31-12-2026 (Tanggal-Bulan-Tahun)",
+    "DD/MM/YYYY": "31/12/2026 (Tanggal/Bulan/Tahun)",
+    "YYYY-MM-DD": "2026-12-31 (Tahun-Bulan-Tanggal)",
+    "DD MMM YYYY": "31 Des 2026",
+  };
+  const columns = [
+    ...pairs({ timezone: "Zona waktu" }),
+    { key: "dateFormat", label: "Format tanggal", render: (row: Row) => dateFormats[String(row.dateFormat)] ?? String(row.dateFormat ?? "—") },
+    ...pairs({ sessionTtlMinutes: "Masa sesi (menit)" }),
+    { key: "numberFormat", label: "Format angka", render: (row: Row) => row.numberFormat === "en-US" ? "Amerika Serikat" : "Indonesia" },
+  ];
   const settingFields = [
     field("timezone", "Zona waktu", { kind: "select", required: true, options: ["Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura"].map((value) => ({ value, label: value })), hint: "Tanggal operasional pada layar memakai WIB." }),
-    field("dateFormat", "Format tanggal", { kind: "select", required: true, options: ["DD-MM-YYYY", "DD/MM/YYYY", "YYYY-MM-DD", "DD MMM YYYY"].map((value) => ({ value, label: value })), hint: "Tersimpan sebagai preferensi. Sebagian layar memakai format tanggal Indonesia bawaan." }),
+    field("dateFormat", "Format tanggal", { kind: "select", required: true, options: Object.entries(dateFormats).map(([value, label]) => ({ value, label })), hint: "Tersimpan sebagai preferensi. Sebagian layar memakai format tanggal Indonesia bawaan." }),
     field("numberFormat", "Format angka", { kind: "select", required: true, options: [{ value: "id-ID", label: "Indonesia" }, { value: "en-US", label: "Amerika Serikat" }], hint: "Tersimpan sebagai preferensi. Isian angka memakai format Indonesia." }),
     field("sessionTtlMinutes", "Masa sesi (menit)", { kind: "integer", min: 15, max: 10080 }),
     field("passwordMinLength", "Panjang minimal sandi", { kind: "integer", min: 8 }),
@@ -154,6 +161,7 @@ export function AppSettingsScreen() {
     endpoint: "/settings",
     item: "Pengaturan sistem",
     single: true,
+    titleOf: () => "Pengaturan aplikasi",
     columns,
     details: [
       ...columns,
@@ -161,9 +169,21 @@ export function AppSettingsScreen() {
         passwordMinLength: "Panjang minimal sandi",
         passwordRequireUpper: "Wajib huruf kapital",
         passwordRequireDigit: "Wajib angka",
-        uploadMaxBytes: "Batas ukuran unggahan (byte)",
-        uploadAllowedMimeTypes: "Tipe file diizinkan",
       }),
+      { key: "uploadMaxBytes", label: "Batas ukuran unggahan", render: (row: Row) => {
+        const size = Number(row.uploadMaxBytes);
+        return Number.isFinite(size) ? new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(size / 1048576) + " MiB" : "—";
+      } },
+      { key: "uploadAllowedMimeTypes", label: "Jenis berkas", render: (row: Row) => Array.isArray(row.uploadAllowedMimeTypes)
+        ? row.uploadAllowedMimeTypes.map((value) => ({
+          "application/pdf": "PDF",
+          "text/csv": "CSV",
+          "image/png": "PNG",
+          "image/jpeg": "JPEG",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel (.xlsx)",
+          "application/vnd.ms-excel": "Excel (.xls)",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word (.docx)",
+        }[String(value)] ?? String(value).split("/").at(-1)?.toUpperCase())).join(", ") : "—" },
     ],
     actions: (row) => canEdit ? [{
       label: "Ubah pengaturan",
@@ -301,6 +321,7 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
   const [busy, setBusy] = useState<"preview" | "commit" | "template">();
   const pending = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [importFileName, setImportFileName] = useState("");
   const [format, setFormat] = useState<FileFormat>("csv");
   const [selected, setSelected] = useState(() => kind.columns.map((column) => column.key));
 
@@ -358,6 +379,7 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
           setMode(next.modes[0]);
           setSelected(next.columns.map((column) => column.key));
           if (fileInput.current) fileInput.current.value = "";
+          setImportFileName("");
           resetPreview();
         }}>
           {kinds.map((entry) => <option key={entry.kind} value={entry.kind}>{entry.label}</option>)}
@@ -369,9 +391,10 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
         </Select>
       </label>
       {mode === "update" && <p className="muted wide">Data dicocokkan dengan {kind.naturalKey ? labelFor(kind.naturalKey) : "kode"}. Hanya kolom dalam berkas yang diperbarui. Sel kosong mempertahankan nilai sebelumnya.</p>}
-      <label className="form-field wide"><span>Berkas CSV atau Excel (.xlsx)</span>
-        <input type="file" ref={fileInput} accept=".csv,.xlsx" required disabled={!!busy} onChange={resetPreview} />
-      </label>
+      <div className="form-field wide"><span>Berkas CSV atau Excel (.xlsx)</span>
+        <FileInput inputRef={fileInput} fileName={importFileName} accept=".csv,.xlsx" aria-label="Berkas impor"
+          required disabled={!!busy} onChange={(event) => { setImportFileName(event.currentTarget.files?.[0]?.name ?? ""); resetPreview(); }} />
+      </div>
       {kind.kind === "stock_opening" && <p className="muted wide">Gunakan angka tanpa pemisah ribuan, misalnya 1000 atau 12.5. Isi kolom batch atau seri untuk barang terlacak.</p>}
       {kind.kind === "purchase_orders" && <p className="muted wide">
         Setiap baris berisi satu barang. Baris dengan pemasok, cabang, tanggal, dan kode grup (<code>po_group</code>) yang sama menjadi satu pesanan. Pesanan disimpan sebagai draf.
@@ -381,7 +404,9 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
       </div>
     </form>
     <details>
-      <summary className="form-header">Templat impor</summary>
+      <summary className="form-header" style={{ cursor: "pointer", gap: 8, justifyContent: "flex-start" }}>
+        <Download size={15} /> <span>Unduh templat impor</span>
+      </summary>
       <div className="form-fields">
         <FileFormatInput value={format} onChange={setFormat} />
         <TransferColumns key={kind.kind} columns={kind.columns} selected={selected} onChange={setSelected} />
@@ -409,6 +434,7 @@ function ImportWizard({ kinds, requestedKind, onCommit }: {
             }
             setPreview(undefined);
             if (fileInput.current) fileInput.current.value = "";
+          setImportFileName("");
           });
         }}>{busy === "commit" ? "Menyimpan…" : kind.kind === "purchase_orders" ? "Buat draf pesanan" : "Simpan hasil impor"}</button>
       </div>

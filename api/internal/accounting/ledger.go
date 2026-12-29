@@ -396,7 +396,7 @@ func PostJournalTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in PostJou
 			return "", "", shared.BadRequest(fmt.Sprintf("Baris %d: akun induk %s - %s tidak boleh diposting langsung.", lineNo, a.Code, a.Name))
 		}
 		if in.IsManual && IsControlAccountType(a.AccountType) {
-			return "", "", shared.BadRequest(fmt.Sprintf("Baris %d: akun kontrol %s (%s) tidak boleh diposting melalui jurnal manual (AC-38).", lineNo, a.Code, a.AccountType))
+			return "", "", shared.BadRequest(fmt.Sprintf("Baris %d: akun kontrol %s (%s) tidak boleh diposting melalui jurnal manual.", lineNo, a.Code, a.AccountType))
 		}
 		if IsPartyRequiredAccountType(a.AccountType) && strings.TrimSpace(line.PartyID) == "" {
 			return "", "", shared.BadRequest(fmt.Sprintf("Baris %d: akun %s (%s) wajib memiliki pihak (pelanggan/pemasok).", lineNo, a.Code, a.AccountType))

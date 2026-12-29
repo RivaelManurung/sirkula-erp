@@ -1,4 +1,5 @@
 import { showDate } from "@/lib/business-date";
+import { formatDecimal } from "@/lib/decimal";
 import { DataTable, Status } from "./table";
 
 export type ClosingCheck = {
@@ -21,17 +22,24 @@ const statuses: Record<string, string> = {
   posted: "Terposting", cancelled: "Dibatalkan", open: "Terbuka",
 };
 
+function formatCheckDetails(details: string): string {
+  return details
+    .replace(/\bopening_clearing\b/g, "kliring saldo awal")
+    .replace(/\bdraft\b/g, "draf")
+    .replace(/-?\d+\.\d{2,}/g, (value) => formatDecimal(value));
+}
+
 export function ClosingChecks({ checks }: { checks: ClosingCheck[] }) {
   return <div className="wide">
     {checks.map((check) => <section key={check.code} className="document-section">
       <Status tone={check.passed ? "good" : "bad"}>{check.passed ? "Lulus" : "Periksa"}</Status>{" "}{check.label}
-      {check.details && <p>{check.details}</p>}
+      {check.details && <p>{formatCheckDetails(check.details)}</p>}
       {check.pendingCount !== undefined && check.pendingCount > 0 && <p>{check.pendingCount} dokumen tertunda{check.pendingDocs && check.pendingCount > check.pendingDocs.length ? ` · ${check.pendingDocs.length} ditampilkan` : ""}</p>}
       {!!check.pendingDocs?.length && <DataTable title={`Dokumen tertunda — ${check.label}`}
         rows={check.pendingDocs.map((doc, index) => ({ ...doc, id: String(index) }))}
         columns={[
           { key: "docType", label: "Jenis dokumen", render: (doc) => docTypes[doc.docType] ?? "Dokumen" },
-          { key: "docNumber", label: "Nomor", render: (doc) => doc.docNumber && !databaseID.test(doc.docNumber) ? doc.docNumber : "Belum bernomor" },
+          { key: "docNumber", label: "Nomor", render: (doc) => doc.docNumber && !databaseID.test(doc.docNumber) ? doc.docNumber : doc.status === "cancelled" ? "—" : doc.status === "draft" ? "Draf" : "Belum bernomor" },
           { key: "docDate", label: "Tanggal", render: (doc) => showDate(doc.docDate) },
           { key: "status", label: "Status", render: (doc) => statuses[doc.status] ?? doc.status },
         ]} />}

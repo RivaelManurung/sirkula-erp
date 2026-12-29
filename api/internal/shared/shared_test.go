@@ -119,3 +119,15 @@ func TestParseQtyUserFriendlyErrorMessages(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicMessage(t *testing.T) {
+	for input, want := range map[string]string{
+		"Jurnal tidak seimbang (INV-T01).":  "Jurnal tidak seimbang.",
+		"Stok kurang (BR-12, AC-38).":       "Stok kurang.",
+		"Tarif PPh 23 (jasa) belum diatur.": "Tarif PPh 23 (jasa) belum diatur.",
+	} {
+		if got := PublicMessage(input); got != want {
+			t.Errorf("PublicMessage(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

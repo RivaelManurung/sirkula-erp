@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import { CircleAlert, Printer, ShieldAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
+import { FileInput } from "@/components/file-input";
+import { Dialog } from "@/components/dialog";
 import { DocumentForm } from "@/components/document-form";
 import { api, apiAll, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
@@ -182,17 +184,18 @@ export function BankReconciliationScreen({ path }: { path: string }) {
   return <>
     <PageHeader title={screen.title}>
       {canCreate && (
-        <button type="button" className="button primary" onClick={() => setImporting((v) => !v)}>
-          <Upload /> {importing ? "Tutup impor" : "Impor rekening koran"}
+        <button type="button" className="button primary" onClick={() => { setProblem(""); setImporting(true); }}>
+          <Upload /> Impor rekening koran
         </button>
       )}
     </PageHeader>
-    {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
+    {!importing && problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
 
-    {importing && (
-      <form onSubmit={handleImport} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16, marginBottom: 16 }}>
-        <div className="form-fields" style={{ maxWidth: 920 }}>
+    {importing && <Dialog trackChanges size="wide" title="Impor rekening koran" onClose={() => setImporting(false)}>
+      <form onSubmit={handleImport}>
+        <div className="form-fields">
+          {problem && <div className="form-message wide" role="alert">{problem}</div>}
           <label className="form-field"><span>Rekening bank *</span>
             <Select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} required>
               <option value="">Pilih rekening</option>
@@ -211,8 +214,8 @@ export function BankReconciliationScreen({ path }: { path: string }) {
             <input value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} /></label>
           <label className="form-field"><span>Saldo akhir koran</span>
             <input value={closingBalance} onChange={(e) => setClosingBalance(e.target.value)} /></label>
-          <label className="form-field wide"><span>Berkas CSV *</span>
-            <input type="file" accept=".csv,text/csv" required onChange={async (event) => {
+          <div className="form-field wide"><span>Berkas CSV *</span>
+            <FileInput fileName={csvText ? fileName : ""} accept=".csv,text/csv" aria-label="Berkas CSV" required onChange={async (event) => {
               const input = event.currentTarget;
               const file = input.files?.[0];
               setCsvText("");
@@ -224,26 +227,26 @@ export function BankReconciliationScreen({ path }: { path: string }) {
                 setProblem("Berkas CSV tidak dapat dibaca.");
               }
             }} />
-            <span className="form-note">Kolom: tanggal, keterangan, referensi, nominal, arah, saldo. Gunakan tanggal YYYY-MM-DD.</span>
-          </label>
+            <span className="form-note">Kolom: tanggal, keterangan, referensi, nominal, arah, saldo. Gunakan tanggal ISO, misalnya 2026-12-28.</span>
+          </div>
         </div>
-        <div className="inline-actions" style={{ marginTop: 12 }}>
+        <footer className="form-footer">
+          <button type="button" className="button outline" onClick={() => setImporting(false)}>Batal</button>
           <button type="submit" className="button primary" disabled={!csvText}>Impor CSV</button>
-          <button type="button" className="button" onClick={() => setImporting(false)}>Batal</button>
-        </div>
+        </footer>
       </form>
-    )}
+    </Dialog>}
 
     {!statements ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : statements.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada rekening koran" description="Impor file CSV rekening koran untuk mulai mencocokkan mutasi bank." />
-        : <DataTable rows={statements} title="Daftar rekening koran" columns={[
+        : <DataTable listTools rows={statements} title="Daftar rekening koran" columns={[
           { key: "fileName", label: "File", render: (r) => txt(r, "fileName", txt(r, "bankAccountName", "Rekening koran")) },
           { key: "bankAccountName", label: "Rekening", render: (r) => txt(r, "bankAccountName") },
           { key: "periodStart", label: "Mulai", render: (r) => showDate(txt(r, "periodStart", "")) },
           { key: "periodEnd", label: "Sampai", render: (r) => showDate(txt(r, "periodEnd", "")) },
           { key: "openingBalance", label: "Saldo awal", numeric: true, render: (r) => formatDecimal(String(r.openingBalance ?? "0")) },
           { key: "closingBalance", label: "Saldo akhir", numeric: true, render: (r) => formatDecimal(String(r.closingBalance ?? "0")) },
-          { key: "status", label: "Status", render: (r) => <Status tone={r.status === "finalized" ? "good" : "warn"}>{statusLabels[String(r.status)] ?? "—"}</Status> },
+          { key: "status", label: "Status", render: (r) => <Status tone={r.status === "finalized" ? "good" : r.status === "draft" ? undefined : "warn"}>{statusLabels[String(r.status)] ?? "—"}</Status> },
           { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
             <button type="button" className="button" onClick={() => void openDetail(r.id)}>Buka</button>
             <a className="button" href={`/api/bank-statements/${encodeURIComponent(r.id)}/print`} target="_blank" rel="noreferrer"><Printer /> Cetak</a>

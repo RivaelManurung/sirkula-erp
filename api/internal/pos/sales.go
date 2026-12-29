@@ -858,6 +858,7 @@ func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string
 		baseQty   decimal.Decimal
 		qty       decimal.Decimal
 		unitPrice decimal.Decimal
+		discPct   decimal.Decimal
 		discAmt   decimal.Decimal
 		taxCodeID *string
 		batchNo   *string
@@ -870,7 +871,7 @@ func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string
 	}
 	lineRows, err := tx.Query(ctx, `
 		SELECT l.id, l.item_id, i.item_type, l.qty::text, l.base_qty::text,
-		       l.unit_price::text, l.discount_amount::text, l.tax_code_id, l.batch_no, l.serial_no
+		       l.unit_price::text, l.discount_percent::text, l.discount_amount::text, l.tax_code_id, l.batch_no, l.serial_no
 		FROM pos_sale_line l
 		JOIN item i ON i.id = l.item_id
 		WHERE l.sale_id = $1
@@ -882,14 +883,15 @@ func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string
 	var lines []saleLine
 	for lineRows.Next() {
 		var l saleLine
-		var qtyStr, bqStr, upStr, daStr string
-		if err := lineRows.Scan(&l.id, &l.itemID, &l.itemType, &qtyStr, &bqStr, &upStr, &daStr, &l.taxCodeID, &l.batchNo, &l.serialNo); err != nil {
+		var qtyStr, bqStr, upStr, dpStr, daStr string
+		if err := lineRows.Scan(&l.id, &l.itemID, &l.itemType, &qtyStr, &bqStr, &upStr, &dpStr, &daStr, &l.taxCodeID, &l.batchNo, &l.serialNo); err != nil {
 			lineRows.Close()
 			return nil, shared.Internal("Gagal membaca baris POS.", err)
 		}
 		l.qty, _ = decimal.NewFromString(qtyStr)
 		l.baseQty, _ = decimal.NewFromString(bqStr)
 		l.unitPrice, _ = decimal.NewFromString(upStr)
+		l.discPct, _ = decimal.NewFromString(dpStr)
 		l.discAmt, _ = decimal.NewFromString(daStr)
 		lines = append(lines, l)
 	}
@@ -907,7 +909,22 @@ func (s *Service) PostSale(ctx context.Context, actor *auth.Actor, saleID string
 
 	for i := range lines {
 		l := &lines[i]
+		if !l.qty.IsPositive() {
+			return nil, shared.BadRequest(fmt.Sprintf("Kuantitas pada baris %d harus lebih dari 0.", i+1))
+		}
+		if l.unitPrice.IsNegative() {
+			return nil, shared.BadRequest(fmt.Sprintf("Harga satuan baris %d tidak boleh negatif.", i+1))
+		}
+		if l.discPct.IsNegative() || l.discPct.GreaterThan(decimal.NewFromInt(100)) {
+			return nil, shared.BadRequest(fmt.Sprintf("Diskon persen baris %d harus antara 0 dan 100.", i+1))
+		}
+		if l.discAmt.IsNegative() {
+			return nil, shared.BadRequest(fmt.Sprintf("Diskon nominal baris %d tidak boleh negatif.", i+1))
+		}
 		gross := shared.RoundMoney(l.qty.Mul(l.unitPrice))
+		if l.discAmt.GreaterThan(gross) {
+			return nil, shared.BadRequest(fmt.Sprintf("Diskon baris %d melebihi nilai bruto.", i+1))
+		}
 		net := gross.Sub(l.discAmt)
 		var taxInfo *taxRateInfo
 		if l.taxCodeID != nil && *l.taxCodeID != "" {
@@ -1423,7 +1440,9 @@ func (s *Service) PrintReceiptHTML(ctx context.Context, actor *auth.Actor, saleI
 		w = "58mm"
 	}
 	var branchAddr, branchPhone *string
-	_ = s.pool.QueryRow(ctx, `SELECT address, phone FROM branch WHERE id = $1`, sale.BranchID).Scan(&branchAddr, &branchPhone)
+	if err := s.pool.QueryRow(ctx, `SELECT address, phone FROM branch WHERE id = $1`, sale.BranchID).Scan(&branchAddr, &branchPhone); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", shared.Internal("Gagal membaca informasi cabang untuk struk.", err)
+	}
 
 	esc := html.EscapeString
 	num := "-"

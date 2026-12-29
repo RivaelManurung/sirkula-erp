@@ -3,7 +3,9 @@
 import { Dialog } from "@/components/dialog";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { formatDecimal, groupTyping, idrInputError, idrInputHint, parseIdrAmount } from "@/lib/decimal";
+import { useFormHistory } from "./use-form-history";
+import { DetailLayout } from "./detail-layout";
+import { formatDecimal, groupTyping, idrInputError, parseIdrAmount } from "@/lib/decimal";
 import type { Option } from "./filter-bar";
 import { Select } from "@/components/select";
 import { MonthInput } from "./month-input";
@@ -23,9 +25,11 @@ export type Field = {
   render?: () => ReactNode;
 };
 
-export function DocumentForm({ title, description, fields, size, submitLabel = "Simpan", fullHref, page = false, onClose, onSave, onReload, renderErrorDetails }: {
+export function DocumentForm({ title, description, fields, size, submitLabel = "Simpan", fullHref, page = false, pageList, fullPage, onClose, onSave, onReload, renderErrorDetails }: {
   page?: boolean;
-  size?: "default" | "full";
+  fullPage?: boolean;
+  pageList?: { label: string; href: string };
+  size?: "default" | "wide" | "full";
   fullHref?: string;
   title: string;
   description?: string;
@@ -37,6 +41,8 @@ export function DocumentForm({ title, description, fields, size, submitLabel = "
   renderErrorDetails?: (details: unknown) => ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
+  const skipBackRef = useRef(false);
+  const formId = useId();
   const sections = Array.from(new Set(fields.map((field) => field.section ?? "Informasi utama")));
   const [activeSection, setActiveSection] = useState(sections[0]);
   const [dirty, setDirty] = useState(false);
@@ -48,6 +54,8 @@ export function DocumentForm({ title, description, fields, size, submitLabel = "
   function close() {
     if (!busy && (!dirty || window.confirm("Buang perubahan yang belum disimpan?"))) onClose();
   }
+
+  useFormHistory(formId, !fullPage || dirty || busy, busy, dirty, onClose, skipBackRef);
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
@@ -67,10 +75,13 @@ export function DocumentForm({ title, description, fields, size, submitLabel = "
     };
   }, [busy, dirty]);
 
-  const formDescription = description || (!page && fields.length ? "Isi atau perbarui informasi di bawah, lalu simpan." : undefined);
 
-  return <Dialog title={title} description={formDescription} size={size === "full" || (!size && fields.some((field) => field.render)) ? "full" : undefined} inline={page} onClose={close} busy={busy}>
-    <form ref={form} onChange={() => setDirty(true)} onInvalidCapture={(event) => {
+  const pageForm = page && pageList;
+  const buttons = <>{dirty && <span className="badge warn">Belum disimpan</span>}
+    <button type="button" className="button outline" disabled={busy} onClick={close}>Batal</button>
+    <button type="submit" form={formId} className="button primary" disabled={busy}>{busy ? "Memproses…" : submitLabel}</button>
+  </>;
+  const content = <form id={formId} ref={form} onChange={() => setDirty(true)} onInvalidCapture={(event) => {
       const control = event.target;
       if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) return;
       event.preventDefault();
@@ -95,7 +106,7 @@ export function DocumentForm({ title, description, fields, size, submitLabel = "
         setBusy(false);
       }
     }}>
-      {page && sections.length > 0 && <div className="tabs doc-tabs" role="tablist" aria-label="Bagian formulir">
+      {page && sections.length > 1 && <div className="tabs doc-tabs" role="tablist" aria-label="Bagian formulir">
         {sections.map((section) => <button key={section} type="button" role="tab" aria-selected={activeSection === section}
           onClick={() => setActiveSection(section)}>{section === "Informasi utama" ? "Rincian" : section}</button>)}
       </div>}
@@ -105,18 +116,27 @@ export function DocumentForm({ title, description, fields, size, submitLabel = "
         </div>}
         {error && renderErrorDetails?.(errorDetails)}
         {sections.map((section) => <fieldset key={section} data-form-section={section} hidden={page && activeSection !== section} className="form-group wide">
-          <legend>{section}</legend>
+          <legend className={sections.length > 1 ? undefined : "sr-only"}>{section}</legend>
           <div className="form-fields"><FormFields fields={fields.filter((field) => (field.section ?? "Informasi utama") === section)} onChange={() => setDirty(true)} /></div>
         </fieldset>)}
       </div>
-      <footer className="form-footer">
-        {fullHref && <Link className="button form-full-link" href={fullHref} onClick={(event) => { if (busy || (dirty && !window.confirm("Buka form lengkap dan buang perubahan di modal?"))) event.preventDefault(); }}>Buka form lengkap</Link>}
-        {(dirty || page) && <span className="badge warn">Belum disimpan</span>}
-        <button type="button" className="button outline" disabled={busy} onClick={close}>Batal</button>
-        <button type="submit" className="button primary" disabled={busy}>{busy ? "Memproses…" : submitLabel}</button>
-      </footer>
-    </form>
-  </Dialog>;
+      {!pageForm && <footer className="form-footer">
+        {fullHref && <Link replace className="button form-full-link" href={fullHref} onClick={(event) => {
+          if (busy || (dirty && !window.confirm("Buka form lengkap dan buang perubahan di modal?"))) {
+            event.preventDefault();
+            return;
+          }
+          skipBackRef.current = true;
+        }}>Buka form lengkap</Link>}
+        {buttons}
+      </footer>}
+    </form>;
+
+  return pageForm
+    ? <DetailLayout list={pageList} title={title} editing onBack={close} primary={buttons}>
+      <div className="document-content document-form-page">{description && <p className="muted">{description}</p>}{content}</div>
+    </DetailLayout>
+    : <Dialog title={title} description={description} size={size === "default" ? undefined : size ?? (fields.some((field) => field.render) ? "full" : undefined)} inline={page} onClose={close} busy={busy} skipBackRef={skipBackRef}>{content}</Dialog>;
 }
 
 export function readFormValues(form: HTMLFormElement, fields: Field[]): Record<string, unknown> {
@@ -157,7 +177,7 @@ function DecimalField({ name, label, value, required, hint }: {
   return <label className="form-field">
     <span>{label}{required && " *"}</span>
     <input name={name} inputMode="decimal" required={required} defaultValue={formatDecimal(value)}
-      aria-describedby={noteId} aria-invalid={!!error}
+      aria-describedby={error || hint ? noteId : undefined} aria-invalid={!!error}
       onChange={(event) => { groupTyping(event.currentTarget, event.nativeEvent); validate(event.currentTarget); }}
       onInvalid={() => setError(required ? "Isi nominal yang valid." : idrInputError)}
       onBlur={(event) => {
@@ -165,9 +185,7 @@ function DecimalField({ name, label, value, required, hint }: {
         const amount = parseIdrAmount(input.value);
         if (amount !== null) input.value = formatDecimal(amount);
       }} />
-    <span id={noteId} className={error ? "form-note field-error" : "form-note"}>
-      {error || hint || idrInputHint}
-    </span>
+    {(error || hint) && <span id={noteId} className={error ? "form-note field-error" : "form-note"}>{error || hint}</span>}
   </label>;
 }
 

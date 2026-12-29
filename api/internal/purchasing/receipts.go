@@ -458,7 +458,7 @@ func saveGRLinesTx(ctx context.Context, tx pgx.Tx, receiptID, branchID, warehous
 			orderedBase = orderedBase.Mul(of)
 			received, _ := decimal.NewFromString(poLine.QtyReceived)
 			if received.Add(baseQty).GreaterThan(orderedBase) {
-				return shared.Conflict("Baris " + itoa(lineNo) + ": qty diterima melebihi sisa PO (" + orderedBase.Sub(received).StringFixed(6) + ").")
+				return shared.Conflict("Baris " + itoa(lineNo) + ": jumlah diterima melebihi sisa PO (" + orderedBase.Sub(received).StringFixed(6) + ").")
 			}
 		}
 		unitCostBase := decimal.Zero
@@ -814,6 +814,14 @@ func (s *Service) PostGoodsReceipt(ctx context.Context, actor *auth.Actor, id st
 	if g.Status != "draft" && g.Status != "approved" {
 		return nil, shared.Conflict("Penerimaan tidak dapat diposting pada status saat ini.")
 	}
+	for _, ln := range g.Lines {
+		if !mustDec(ln.BaseQty).IsPositive() {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": jumlah harus lebih dari 0.")
+		}
+		if mustDec(ln.UnitCost).IsNegative() {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": harga pokok satuan tidak boleh negatif.")
+		}
+	}
 	if err := requireApprovalTx(ctx, tx, "goods_receipt", g.BranchID, g.Status, decimal.Zero); err != nil {
 		return nil, err
 	}
@@ -975,7 +983,7 @@ func (s *Service) PostGoodsReceipt(ctx context.Context, actor *auth.Actor, id st
 				return nil, shared.Internal("Gagal memperbarui qty diterima PO.", err)
 			}
 			if tag.RowsAffected() != 1 {
-				return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": qty diterima melebihi sisa qty PO.")
+				return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": jumlah diterima melebihi sisa jumlah PO.")
 			}
 			if pl, ok := poByID[*l.POLineID]; ok {
 				recv, _ := decimal.NewFromString(pl.QtyReceived)

@@ -456,7 +456,7 @@ func insertOpeningLinesTx(ctx context.Context, tx pgx.Tx, openingID, branchID st
 	for i, in := range inputs {
 		qty, err := shared.ParseQty(in.Qty)
 		if err != nil || !qty.IsPositive() {
-			return shared.BadRequest(fmt.Sprintf("Qty baris %d harus lebih dari 0.", i+1))
+			return shared.BadRequest(fmt.Sprintf("Jumlah baris %d harus lebih dari 0.", i+1))
 		}
 		unitCost, err := shared.ParseQty(in.UnitCost)
 		if err != nil || unitCost.IsNegative() {
@@ -482,7 +482,7 @@ func insertOpeningLinesTx(ctx context.Context, tx pgx.Tx, openingID, branchID st
 		// A-10: reject fractional quantity for integer-only UOMs.
 		var isIntOnly bool
 		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
-			return shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat (A-10).", i+1))
+			return shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat.", i+1))
 		}
 		lineID := shared.NewID("sol")
 		if _, err := tx.Exec(ctx, `
@@ -771,7 +771,7 @@ func (s *Service) CancelStockOpening(ctx context.Context, actor *auth.Actor, id 
 		return nil, shared.Internal("Gagal memeriksa pergerakan batch saldo awal.", err)
 	}
 	if movedBatchCount > 0 {
-		return nil, shared.Conflict("Saldo awal tidak dapat dibatalkan karena sebagian batch sudah keluar (AC-34).")
+		return nil, shared.Conflict("Saldo awal tidak dapat dibatalkan karena sebagian batch sudah keluar.")
 	}
 
 	doc, err := loadOpeningTx(ctx, tx, id)
@@ -976,7 +976,7 @@ func insertAdjLinesTx(ctx context.Context, tx pgx.Tx, adjID, branchID string, in
 	for i, in := range inputs {
 		qd, err := shared.ParseQty(in.QtyDelta)
 		if err != nil || qd.IsZero() {
-			return shared.BadRequest(fmt.Sprintf("Selisih qty baris %d tidak boleh nol.", i+1))
+			return shared.BadRequest(fmt.Sprintf("Selisih jumlah baris %d tidak boleh nol.", i+1))
 		}
 		whBranch, _, err := resolveWarehouseBranchTx(ctx, tx, in.WarehouseID)
 		if err != nil {
@@ -1006,13 +1006,13 @@ func insertAdjLinesTx(ctx context.Context, tx pgx.Tx, adjID, branchID string, in
 		var baseIntOnly bool
 		_ = tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, baseUomID).Scan(&baseIntOnly)
 		if baseIntOnly && !baseQD.Equal(baseQD.Truncate(0)) {
-			return shared.BadRequest(fmt.Sprintf("Selisih qty baris %d harus bilangan bulat untuk satuan dasar barang.", i+1))
+			return shared.BadRequest(fmt.Sprintf("Selisih jumlah baris %d harus bilangan bulat untuk satuan dasar barang.", i+1))
 		}
 		if in.UOMID != "" && in.UOMID != baseUomID {
 			var lineIntOnly bool
 			_ = tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, in.UOMID).Scan(&lineIntOnly)
 			if lineIntOnly && !qd.Equal(qd.Truncate(0)) {
-				return shared.BadRequest(fmt.Sprintf("Selisih qty baris %d harus bilangan bulat untuk satuan yang dipilih.", i+1))
+				return shared.BadRequest(fmt.Sprintf("Selisih jumlah baris %d harus bilangan bulat untuk satuan yang dipilih.", i+1))
 			}
 		}
 		var ucPtr *string
@@ -1114,7 +1114,7 @@ func (s *Service) CreateStockAdjustment(ctx context.Context, actor *auth.Actor, 
 	}
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
-		return nil, shared.BadRequest("Alasan penyesuaian stok wajib diisi (INV-04).")
+		return nil, shared.BadRequest("Alasan penyesuaian stok wajib diisi.")
 	}
 	docDate := defaultDate(in.DocDate)
 	postingDate := in.PostingDate
@@ -1674,7 +1674,7 @@ func (s *Service) CreateStockValueAdjustment(ctx context.Context, actor *auth.Ac
 	}
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
-		return nil, shared.BadRequest("Alasan penyesuaian nilai wajib diisi (INV-21).")
+		return nil, shared.BadRequest("Alasan penyesuaian nilai wajib diisi.")
 	}
 	docDate := defaultDate(in.DocDate)
 	postingDate := in.PostingDate
@@ -1785,21 +1785,21 @@ func applyValueAdjustmentLineTx(ctx context.Context, tx pgx.Tx, actor *auth.Acto
 	`, itemID, warehouseID).Scan(&balQtyStr, &balValStr, &lastPostingAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return shared.Conflict("Tidak ada saldo stok untuk dilakukan penyesuaian nilai (INV-21).")
+			return shared.Conflict("Tidak ada saldo stok untuk dilakukan penyesuaian nilai.")
 		}
 		return shared.Internal("Gagal mengunci saldo stok.", err)
 	}
 	balQty, _ := decimal.NewFromString(balQtyStr)
 	balVal, _ := decimal.NewFromString(balValStr)
 	if !balQty.IsPositive() {
-		return shared.Conflict("Penyesuaian nilai tidak diizinkan saat kuantitas stok adalah nol (INV-21, AC-37).")
+		return shared.Conflict("Penyesuaian nilai tidak diizinkan saat kuantitas stok adalah nol.")
 	}
 	if lastPostingAt != nil && postingAt.Before(*lastPostingAt) {
-		return shared.Conflict("Posting mundur ditolak untuk penyesuaian nilai (BR-02).")
+		return shared.Conflict("Posting mundur ditolak untuk penyesuaian nilai.")
 	}
 	newVal := balVal.Add(valueDelta)
 	if newVal.IsNegative() {
-		return shared.Conflict("Nilai persediaan setelah penyesuaian tidak boleh negatif (INV-21).")
+		return shared.Conflict("Nilai persediaan setelah penyesuaian tidak boleh negatif.")
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE stock_balance SET value = $3::numeric, last_posting_at = $4, updated_at = now()
@@ -2081,6 +2081,7 @@ type StockTransfer struct {
 	CancelledAt        *time.Time          `json:"cancelledAt"`
 	CreatedAt          time.Time           `json:"createdAt"`
 	UpdatedAt          time.Time           `json:"updatedAt"`
+	HasVariance        bool                `json:"hasVariance"`
 	Lines              []StockTransferLine `json:"lines,omitempty"`
 }
 
@@ -2126,7 +2127,15 @@ const transferCols = `
 	id, number, branch_id, to_branch_id, source_warehouse_id, transit_warehouse_id, dest_warehouse_id,
 	doc_date::text, posting_date::text, period_id, status, version, notes, cancel_reason,
 	created_by, dispatched_by, dispatched_at, received_by, received_at, cancelled_by, cancelled_at,
-	created_at, updated_at
+	created_at, updated_at,
+	EXISTS (
+		SELECT 1 FROM stock_transfer_line stl
+		WHERE stl.transfer_id = stock_transfer.id
+		  AND (
+			COALESCE(stl.resolved_base_qty, 0) > 0
+			OR (stock_transfer.received_at IS NOT NULL AND COALESCE(stl.received_base_qty, 0) + COALESCE(stl.resolved_base_qty, 0) < stl.base_qty)
+		  )
+	) AS has_variance
 `
 
 func scanTransfer(row pgx.Row) (StockTransfer, error) {
@@ -2135,7 +2144,7 @@ func scanTransfer(row pgx.Row) (StockTransfer, error) {
 		&d.ID, &d.Number, &d.BranchID, &d.ToBranchID, &d.SourceWarehouseID, &d.TransitWarehouseID, &d.DestWarehouseID,
 		&d.DocDate, &d.PostingDate, &d.PeriodID, &d.Status, &d.Version, &d.Notes, &d.CancelReason,
 		&d.CreatedBy, &d.DispatchedBy, &d.DispatchedAt, &d.ReceivedBy, &d.ReceivedAt, &d.CancelledBy, &d.CancelledAt,
-		&d.CreatedAt, &d.UpdatedAt,
+		&d.CreatedAt, &d.UpdatedAt, &d.HasVariance,
 	)
 	return d, err
 }
@@ -2184,7 +2193,7 @@ func insertTransferLinesTx(ctx context.Context, tx pgx.Tx, transferID string, in
 	for i, in := range inputs {
 		qty, err := shared.ParseQty(in.Qty)
 		if err != nil || !qty.IsPositive() {
-			return shared.BadRequest(fmt.Sprintf("Qty baris %d harus lebih dari 0.", i+1))
+			return shared.BadRequest(fmt.Sprintf("Jumlah baris %d harus lebih dari 0.", i+1))
 		}
 		factor, err := resolveConversionFactorTx(ctx, tx, in.ItemID, in.UOMID)
 		if err != nil {
@@ -2198,7 +2207,7 @@ func insertTransferLinesTx(ctx context.Context, tx pgx.Tx, transferID string, in
 		// A-10: reject fractional quantity for integer-only UOMs.
 		var isIntOnly bool
 		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
-			return shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat (A-10).", i+1))
+			return shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat.", i+1))
 		}
 		lineID := shared.NewID("stl")
 		if _, err := tx.Exec(ctx, `
@@ -2626,7 +2635,7 @@ func (s *Service) ReceiveStockTransfer(ctx context.Context, actor *auth.Actor, i
 		alreadyRes, _ := decimal.NewFromString(line.ResolvedBaseQty)
 		remQty := totalBase.Sub(alreadyRec).Sub(alreadyRes)
 		if recQty.GreaterThan(remQty) {
-			return nil, shared.Conflict(fmt.Sprintf("Qty terima (%s) melebihi sisa dalam perjalanan (%s).", recQty.StringFixed(6), remQty.StringFixed(6)))
+			return nil, shared.Conflict(fmt.Sprintf("Jumlah terima (%s) melebihi sisa dalam perjalanan (%s).", recQty.StringFixed(6), remQty.StringFixed(6)))
 		}
 		dispVal, _ := decimal.NewFromString(line.DispatchedValue)
 		recValPrev, _ := decimal.NewFromString(line.ReceivedValue)
@@ -2754,7 +2763,7 @@ func (s *Service) ReceiveStockTransfer(ctx context.Context, actor *auth.Actor, i
 func (s *Service) ResolveTransferVariance(ctx context.Context, actor *auth.Actor, id string, in ResolveTransferVarianceInput, meta system.AuditMeta) (*StockTransfer, error) {
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
-		return nil, shared.BadRequest("Alasan penyelesaian selisih transfer wajib diisi (INV-22).")
+		return nil, shared.BadRequest("Alasan penyelesaian selisih transfer wajib diisi.")
 	}
 	if in.Action != "receive_later" && in.Action != "return_to_source" && in.Action != "write_off_loss" {
 		return nil, shared.BadRequest("Aksi selisih tidak valid. Pilih: receive_later, return_to_source, atau write_off_loss.")
@@ -2818,7 +2827,7 @@ func (s *Service) ResolveTransferVariance(ctx context.Context, actor *auth.Actor
 	alreadyRes, _ := decimal.NewFromString(line.ResolvedBaseQty)
 	remQty := totalBase.Sub(alreadyRec).Sub(alreadyRes)
 	if qty.GreaterThan(remQty) {
-		return nil, shared.Conflict("Qty penyelesaian melebihi sisa dalam perjalanan.")
+		return nil, shared.Conflict("Jumlah penyelesaian melebihi sisa dalam perjalanan.")
 	}
 	dispVal, _ := decimal.NewFromString(line.DispatchedValue)
 	recValPrev, _ := decimal.NewFromString(line.ReceivedValue)
@@ -3178,7 +3187,7 @@ func insertCountLinesTx(ctx context.Context, tx pgx.Tx, countID string, inputs [
 		if in.CountedBaseQty != nil && strings.TrimSpace(*in.CountedBaseQty) != "" {
 			cq, err := shared.ParseQty(*in.CountedBaseQty)
 			if err != nil || cq.IsNegative() {
-				return shared.BadRequest(fmt.Sprintf("Qty fisik baris %d tidak boleh negatif.", i+1))
+				return shared.BadRequest(fmt.Sprintf("Jumlah fisik baris %d tidak boleh negatif.", i+1))
 			}
 			s := shared.FormatQty(cq)
 			countedPtr = &s
@@ -3429,15 +3438,17 @@ func (s *Service) PostStockCount(ctx context.Context, actor *auth.Actor, id stri
 
 	postingAt := time.Now().UTC()
 	var journalLines []LedgerJournalLine
+	countedLines := 0
 
 	for _, l := range doc.Lines {
 		// AC-48: blank counted_base_qty means untouched (not zero).
 		if l.CountedBaseQty == nil || strings.TrimSpace(*l.CountedBaseQty) == "" {
 			continue
 		}
+		countedLines++
 		countedQty, err := decimal.NewFromString(*l.CountedBaseQty)
 		if err != nil {
-			return nil, shared.BadRequest("Nilai qty fisik tidak valid.")
+			return nil, shared.BadRequest("Nilai jumlah fisik tidak valid.")
 		}
 		countedAt := postingAt
 		if l.CountedAt != nil {
@@ -3487,13 +3498,13 @@ func (s *Service) PostStockCount(ctx context.Context, actor *auth.Actor, id stri
 			// Found batch requires expiryDate if has_expiry and unitCost (INV-06).
 			if hasBatch && (l.BatchID == nil || *l.BatchID == "") {
 				if l.BatchNo == nil || strings.TrimSpace(*l.BatchNo) == "" {
-					return nil, shared.BadRequest("Nomor batch wajib diisi untuk temuan lebih stok barang berbatch (INV-06).")
+					return nil, shared.BadRequest("Nomor batch wajib diisi untuk temuan lebih stok barang berbatch.")
 				}
 				if hasExpiry && (l.ExpiryDate == nil || strings.TrimSpace(*l.ExpiryDate) == "") {
-					return nil, shared.BadRequest("Tanggal kedaluwarsa wajib diisi untuk temuan batch baru (INV-06).")
+					return nil, shared.BadRequest("Tanggal kedaluwarsa wajib diisi untuk temuan batch baru.")
 				}
 				if unitCost.IsZero() {
-					return nil, shared.BadRequest("Harga pokok wajib diisi untuk temuan lebih stok (INV-06).")
+					return nil, shared.BadRequest("Harga pokok wajib diisi untuk temuan lebih stok.")
 				}
 			}
 		}
@@ -3571,6 +3582,9 @@ func (s *Service) PostStockCount(ctx context.Context, actor *auth.Actor, id stri
 				)
 			}
 		}
+	}
+	if countedLines == 0 {
+		return nil, shared.BadRequest("Isi minimal satu hitungan fisik sebelum memposting stok opname.")
 	}
 
 	number, err := system.NextDocNumberTx(ctx, tx, "STOCK_COUNT", prev.BranchID, prev.PostingDate)

@@ -7,6 +7,15 @@ export const accents = {
   amber: "Kuning tua",
 };
 
+/** Teks di atas warna aksen: gelap untuk warna terang, putih untuk warna tua. */
+export function onAccent(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const channel = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+}
+
 export const densities = { compact: "Ringkas", normal: "Normal", comfortable: "Longgar" };
 
 export const dashboardCards = {
@@ -23,7 +32,8 @@ export const dashboardCards = {
 };
 
 export type CompanyPreferences = {
-  accentColor: keyof typeof accents;
+  /** Nama preset atau kode #rrggbb. */
+  accentColor: string;
   allowedAccentColors: (keyof typeof accents)[];
   hasLogo: boolean;
   logoUrl: string | null;

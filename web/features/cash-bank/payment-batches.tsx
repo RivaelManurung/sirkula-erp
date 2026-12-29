@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
+import { Dialog } from "@/components/dialog";
 import { DocumentForm } from "@/components/document-form";
 import { api, apiAll, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
@@ -135,20 +136,21 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
   return <>
     <PageHeader title={screen.title}>
       {canCreate && (
-        <button type="button" className="button primary" onClick={() => setCreating((v) => !v)}>
-          <Plus /> {creating ? "Tutup form" : "Buat batch"}
+        <button type="button" className="button primary" onClick={() => { setProblem(""); setCreating(true); }}>
+          <Plus /> Buat batch
         </button>
       )}
     </PageHeader>
     <p className="muted" style={{ marginBottom: 12 }}>
       Batch pembayaran menghasilkan dokumen pembayaran berstatus <strong>Draf</strong>.
     </p>
-    {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
+    {!creating && problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
 
-    {creating && (
-      <form onSubmit={saveBatch} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 16, marginBottom: 16 }}>
-        <div className="form-fields" style={{ maxWidth: 920 }}>
+    {creating && <Dialog trackChanges size="wide" title="Buat batch" onClose={() => setCreating(false)}>
+      <form onSubmit={saveBatch}>
+        <div className="form-fields">
+          {problem && <div className="form-message wide" role="alert">{problem}</div>}
           <label className="form-field"><span>Cabang *</span>
             <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
               <option value="">Pilih cabang</option>
@@ -163,47 +165,47 @@ export function PaymentBatchesScreen({ path }: { path: string }) {
             <DateInput value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} required /></label>
           <label className="form-field"><span>Catatan</span>
             <input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-            <strong>Daftar tagihan pemasok</strong>
-            <button type="button" className="button" onClick={() => setItems((p) => [...p, { billId: "", vendorId: "", amount: "" }])}><Plus /> Tambah tagihan</button>
-          </div>
-          {items.map((item, idx) => (
-            <div key={idx} className="form-fields" style={{ maxWidth: 820, marginBottom: 8, alignItems: "end" }}>
-              <label className="form-field"><span>Tagihan *</span>
-                <Select value={item.billId} onChange={(e) => {
-                  const bill = bills.find((b) => b.id === e.target.value);
-                  setItems((p) => p.map((x, i) => (i === idx ? {
-                    billId: e.target.value,
-                    vendorId: String(bill?.vendorId ?? ""),
-                    amount: bill?.outstanding ? formatDecimal(String(bill.outstanding)) : "",
-                  } : x)));
-                }} required>
-                  <option value="">Pilih tagihan terposting</option>
-                  {bills.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {String(b.number || b.vendorBillNo || "Belum bernomor")} — {String(b.vendorName ?? "")}{b.outstanding ? ` (sisa ${formatDecimal(String(b.outstanding))})` : ""}
-                    </option>
-                  ))}
-                </Select></label>
-              <label className="form-field"><span>Nominal bayar *</span>
-                <input value={item.amount} onChange={(e) => setItems((p) => p.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)))} required /></label>
-              <button type="button" className="button icon-button" aria-label="Hapus baris" disabled={items.length <= 1}
-                onClick={() => setItems((p) => p.filter((_, i) => i !== idx))}><Trash2 /></button>
+          <div className="wide" style={{ display: "grid", gap: 8, paddingTop: 8, borderTop: "1px solid var(--border)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong>Daftar tagihan pemasok</strong>
+              <button type="button" className="button" onClick={() => setItems((p) => [...p, { billId: "", vendorId: "", amount: "" }])}><Plus /> Tambah tagihan</button>
             </div>
-          ))}
+            {items.map((item, idx) => (
+              <div key={idx} className="form-fields" style={{ padding: 0, alignItems: "end" }}>
+                <label className="form-field"><span>Tagihan *</span>
+                  <Select value={item.billId} onChange={(e) => {
+                    const bill = bills.find((b) => b.id === e.target.value);
+                    setItems((p) => p.map((x, i) => (i === idx ? {
+                      billId: e.target.value,
+                      vendorId: String(bill?.vendorId ?? ""),
+                      amount: bill?.outstanding ? formatDecimal(String(bill.outstanding)) : "",
+                    } : x)));
+                  }} required>
+                    <option value="">Pilih tagihan terposting</option>
+                    {bills.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {String(b.number || b.vendorBillNo || "Belum bernomor")} — {String(b.vendorName ?? "")}{b.outstanding ? ` (sisa ${formatDecimal(String(b.outstanding))})` : ""}
+                      </option>
+                    ))}
+                  </Select></label>
+                <label className="form-field"><span>Nominal bayar *</span>
+                  <input value={item.amount} onChange={(e) => setItems((p) => p.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)))} required /></label>
+                <button type="button" className="button icon-button" aria-label="Hapus baris" disabled={items.length <= 1}
+                  onClick={() => setItems((p) => p.filter((_, i) => i !== idx))}><Trash2 /></button>
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="inline-actions" style={{ marginTop: 12 }}>
+        <footer className="form-footer">
+          <button type="button" className="button outline" onClick={() => setCreating(false)}>Batal</button>
           <button type="submit" className="button primary">Simpan draf batch</button>
-          <button type="button" className="button" onClick={() => setCreating(false)}>Batal</button>
-        </div>
+        </footer>
       </form>
-    )}
+    </Dialog>}
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada batch pembayaran" description="Susun usulan pembayaran pemasok untuk disetujui bersama." />
-        : <DataTable rows={rows} title="Daftar batch pembayaran pemasok" columns={[
+        : <DataTable listTools rows={rows} title="Daftar batch pembayaran pemasok" columns={[
           { key: "number", label: "Nomor", render: (r) => txt(r, "number", "Belum bernomor") },
           { key: "paymentDate", label: "Tanggal bayar", render: (r) => txt(r, "paymentDate") },
           { key: "bankAccountName", label: "Rekening", render: (r) => txt(r, "bankAccountName") },

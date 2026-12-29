@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import type { CompanyPreferences, UserPreferences } from "@/lib/display-preferences";
+import { onAccent } from "@/lib/display-preferences";
 
 type Preferences = {
   company?: CompanyPreferences;
@@ -41,9 +42,18 @@ export function DisplayPreferencesProvider({ children }: { children: ReactNode }
 
   useEffect(() => {
     const root = document.documentElement;
-    root.dataset.accent = company?.accentColor ?? "indigo";
+    const accent = company?.accentColor ?? "indigo";
+    const custom = accent.startsWith("#");
+    root.dataset.accent = custom ? "custom" : accent;
+    if (custom) {
+      root.style.setProperty("--custom-accent", accent);
+      root.style.setProperty("--on-accent", onAccent(accent));
+    }
     root.dataset.tableDensity = personal?.tableDensity ?? "normal";
-    return () => { delete root.dataset.accent; delete root.dataset.tableDensity; };
+    return () => {
+      delete root.dataset.accent; delete root.dataset.tableDensity;
+      root.style.removeProperty("--custom-accent"); root.style.removeProperty("--on-accent");
+    };
   }, [company?.accentColor, personal?.tableDensity]);
 
   return <DisplayPreferences.Provider value={{ company, personal, companyError, personalError, setCompany, setPersonal }}>

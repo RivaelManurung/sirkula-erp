@@ -76,14 +76,18 @@ func (s *Service) PrintPurchaseOrder(ctx context.Context, actor *auth.Actor, id 
 	vendorAddr := strings.TrimSpace(deref(po.VendorAddressSnapshot))
 	var payTermName string
 	if vendorAddr == "" {
-		_ = s.pool.QueryRow(ctx, `
+		if err := s.pool.QueryRow(ctx, `
 			SELECT COALESCE(address, '') || CASE WHEN COALESCE(city, '') <> '' THEN ', ' || city ELSE '' END
 			FROM party_address WHERE party_id = $1
 			ORDER BY is_default DESC, (address_type = 'billing') DESC, created_at ASC LIMIT 1
-		`, po.VendorID).Scan(&vendorAddr)
+		`, po.VendorID).Scan(&vendorAddr); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return "", shared.Internal("Gagal membaca alamat pemasok untuk cetak.", err)
+		}
 	}
 	if po.PaymentTermID != nil && *po.PaymentTermID != "" {
-		_ = s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM payment_term WHERE id = $1`, *po.PaymentTermID).Scan(&payTermName)
+		if err := s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM payment_term WHERE id = $1`, *po.PaymentTermID).Scan(&payTermName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return "", shared.Internal("Gagal membaca termin pembayaran untuk cetak.", err)
+		}
 	}
 	totals := [][2]string{}
 	if !hideCost {
@@ -243,8 +247,12 @@ func (s *Service) bumpPrintCount(ctx context.Context, table, id string) error {
 
 func (s *Service) renderPrintHTML(ctx context.Context, branchID string, d printDoc) (string, error) {
 	var companyName, companyAddr, branchName string
-	_ = s.pool.QueryRow(ctx, `SELECT name, COALESCE(address, '') FROM company LIMIT 1`).Scan(&companyName, &companyAddr)
-	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM branch WHERE id = $1`, branchID).Scan(&branchName)
+	if err := s.pool.QueryRow(ctx, `SELECT name, COALESCE(address, '') FROM company LIMIT 1`).Scan(&companyName, &companyAddr); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", shared.Internal("Gagal membaca data perusahaan untuk cetak.", err)
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM branch WHERE id = $1`, branchID).Scan(&branchName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", shared.Internal("Gagal membaca data cabang untuk cetak.", err)
+	}
 	status := strings.ToLower(d.Status)
 	watermark := ""
 	statusLabel := ""

@@ -8,6 +8,7 @@ import { CircleAlert, Printer, ShieldAlert } from "lucide-react";
 import { DocumentForm } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { ResourceList, type ListConfig, type Pair, str } from "@/components/resource-list";
+import { useAll } from "@/lib/use-all";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, ApiError, has } from "@/lib/api";
@@ -38,6 +39,8 @@ const textCol = (key: string, label: string) => ({
   render: (r: Rec) => str(r, key) || "—",
 });
 
+const policyLabel: Record<string, string> = { warn: "Peringatan", block: "Blokir", allow: "Izinkan" };
+
 const docStatus = statusColumn(
   "status",
   "Status",
@@ -48,9 +51,9 @@ const docStatus = statusColumn(
     posted: "Diposting",
     cancelled: "Dibatalkan",
   },
-  ["posted"],
+  ["posted", "approved"],
   ["cancelled"],
-  ["pending_approval", "approved"],
+  ["pending_approval"],
 );
 
 const fulfillStatus = (key: string, label: string) =>
@@ -91,6 +94,15 @@ function salesListConfig(route: string, endpoint: string, item: string, columns:
 export function SalesListScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const user = useSession();
+  const [customers, setCustomers] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    if (path !== "/sales/orders") return;
+    let live = true;
+    loadAll<{ id: string; name: string }>("/parties?kind=customer&active=true").then((rows) => {
+      if (live) setCustomers(rows.map((row) => ({ value: row.id, label: row.name })));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [path]);
   const statusFilter = {
     key: "status",
     label: "Status",
@@ -112,7 +124,7 @@ export function SalesListScreen({ path }: { path: string }) {
       docStatus,
       statusColumn("outcome", "Hasil", { terbuka: "Terbuka", menang: "Menang", kalah: "Kalah", kedaluwarsa: "Kedaluwarsa" }, ["menang"], ["kalah", "kedaluwarsa"]),
       money("grandTotal", "Total"),
-    ], { filters: [statusFilter] }),
+    ], { filters: [{ key: "q", label: "Nomor atau pelanggan" }, statusFilter] }),
 
     "/sales/orders": salesListConfig("orders", "/sales-orders", "pesanan penjualan", [
       docNumberColumn,
@@ -122,7 +134,7 @@ export function SalesListScreen({ path }: { path: string }) {
       fulfillStatus("deliveryStatus", "Kirim"),
       fulfillStatus("invoiceStatus", "Faktur"),
       money("grandTotal", "Total"),
-    ], { filters: [statusFilter] }),
+    ], { filters: [statusFilter, { key: "customerId", label: "Pelanggan", options: customers }] }),
 
     "/sales/deliveries": salesListConfig("deliveries", "/delivery-notes", "surat jalan", [
       docNumberColumn,
@@ -359,9 +371,9 @@ export function StockReservationsScreen({ path }: { path: string }) {
       { key: "orderDocNumber", label: "Pesanan" },
       { key: "itemName", label: "Barang" },
       { key: "warehouseName", label: "Gudang" },
-      money("qty", "Qty reservasi"),
+      money("qty", "Jumlah reservasi"),
       money("remainingQty", "Sisa aktif"),
-      statusColumn("status", "Status", { aktif: "Aktif", terpenuhi: "Terpenuhi", dilepas: "Dilepas" }, ["aktif"], [], ["terpenuhi"]),
+      statusColumn("status", "Status", { aktif: "Aktif", terpenuhi: "Terpenuhi", dilepas: "Dilepas" }, ["aktif", "terpenuhi"]),
     ],
     filters: [
       {
@@ -405,7 +417,7 @@ export function SalesSettingsScreen({ path }: { path: string }) {
       </PageHeader>
       <div className="doc-body">
         {err && <div className="form-message" role="alert"><CircleAlert size={16} /><p>{err}</p></div>}
-        {notice && <p className="notice" role="status">{notice}</p>}
+        {notice && <p className="notice success-notice" role="status">{notice}</p>}
         {data && (
           <dl className="detail-grid" style={{ maxWidth: 640, fontSize: 13 }}>
             <dt>Wajib SO sebelum faktur</dt>
@@ -417,9 +429,9 @@ export function SalesSettingsScreen({ path }: { path: string }) {
             <dt>Blokir tunggakan lewat tempo (hari)</dt>
             <dd>{String(data.overdueDaysBlock ?? 0)}</dd>
             <dt>Kebijakan jual di bawah HPP</dt>
-            <dd>{String(data.belowCostPolicy ?? "warn")}</dd>
+            <dd>{policyLabel[String(data.belowCostPolicy ?? "warn")] ?? "—"}</dd>
             <dt>Kebijakan ubah harga SO ke faktur</dt>
-            <dd>{String(data.priceChangePolicy ?? "warn")}</dd>
+            <dd>{policyLabel[String(data.priceChangePolicy ?? "warn")] ?? "—"}</dd>
           </dl>
         )}
       </div>
@@ -546,7 +558,7 @@ export function BatchTraceScreen({ path }: { path: string }) {
           </div>
         </div>
         {err && <div className="form-message" role="alert"><CircleAlert size={16} /><p>{err}</p></div>}
-        {notice && <p className="notice" role="status">{notice}</p>}
+        {notice && <p className="notice success-notice" role="status">{notice}</p>}
         {result && <BatchTraceResult result={result} />}
       </div>
       {holdOpen && (
@@ -780,6 +792,8 @@ export function SalesReportScreen({ path }: { path: string }) {
   const [to, setTo] = useState(() => params.get("to") || today());
   const [branchId, setBranchId] = useState(params.get("branchId") ?? "");
   const [groupBy, setGroupBy] = useState(params.get("groupBy") ?? "item");
+  const [periodGroup, setPeriodGroup] = useState(groupBy);
+  const services = useAll(periodGroup === "item" ? "/items?itemType=service" : null);
   const [rows, setRows] = useState<Rec[]>([]);
   const [err, setErr] = useState("");
 
@@ -790,6 +804,7 @@ export function SalesReportScreen({ path }: { path: string }) {
     try {
       const res = await api<{ data: Rec[] }>(`/reports/sales?${params.toString()}`);
       setRows((res.data ?? []).map((r, i) => ({ ...r, id: String(r.key ?? r.id ?? i) })));
+      setPeriodGroup(groupBy);
     } catch (e: unknown) {
       setErr(e instanceof ApiError ? e.message : "Gagal memuat laporan penjualan.");
     }
@@ -799,8 +814,10 @@ export function SalesReportScreen({ path }: { path: string }) {
   }, []);
 
   if (!screen) return null;
+  const nonStock = (row: Rec) => periodGroup === "item" && (!row.key || services?.some((item) => item.id === row.key));
+  const adjustedRows = rows.map((row) => nonStock(row) ? { ...row, cogs: undefined, grossMargin: undefined, marginPercent: undefined } : row);
   const cols = [
-    { key: "label", label: "Kelompok", render: (r: Rec) => str(r, "label") || "—" },
+    { key: "label", label: "Kelompok", render: (r: Rec) => nonStock(r) ? `${str(r, "label") || "Tanpa barang"} · Nonstok` : str(r, "label") || "—" },
     { ...money("grossSales", "Penjualan"), sum: true },
     { ...money("returns", "Retur & nota kredit"), sum: true },
     { ...money("netSales", "Penjualan bersih"), sum: true },
@@ -808,7 +825,7 @@ export function SalesReportScreen({ path }: { path: string }) {
       ? [
           { ...money("cogs", "HPP bersih"), sum: true },
           { ...money("grossMargin", "Margin"), sum: true },
-          { key: "marginPercent", label: "Margin %", numeric: true, render: (r: Rec) => formatDecimal(str(r, "marginPercent") || "0") },
+          { key: "marginPercent", label: "Margin %", numeric: true, render: (r: Rec) => r.marginPercent == null ? "—" : formatDecimal(str(r, "marginPercent")) },
         ]
       : []),
   ];
@@ -839,7 +856,7 @@ export function SalesReportScreen({ path }: { path: string }) {
           <button type="button" className="button primary" onClick={() => void load()}>Tampilkan</button>
         </div>
         {err && <div className="form-message" role="alert"><p>{err}</p></div>}
-        <DataTable title="Laporan penjualan" rows={rows} columns={cols} />
+        <DataTable title="Laporan penjualan" rows={adjustedRows} columns={cols} />
       </div>
     </>
   );
@@ -870,9 +887,9 @@ export function DeliveredNotInvoicedScreen({ path }: { path: string }) {
             textCol("customerName", "Pelanggan"),
             textCol("itemName", "Barang"),
             textCol("uomName", "Satuan"),
-            money("deliveredBaseQty", "Qty kirim"),
-            money("invoicedBaseQty", "Qty faktur"),
-            money("returnedBaseQty", "Qty retur"),
+            money("deliveredBaseQty", "Jumlah kirim"),
+            money("invoicedBaseQty", "Jumlah faktur"),
+            money("returnedBaseQty", "Jumlah retur"),
             money("pendingBaseQty", "Sisa belum faktur"),
           ]}
         />

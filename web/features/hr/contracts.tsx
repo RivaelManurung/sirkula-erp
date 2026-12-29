@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { FileSignature, Plus } from "lucide-react";
+import { ActionMenu } from "@/components/action-menu";
+import { Status } from "@/components/table";
 import { Select } from "@/components/select";
 import { formatDecimal } from "@/lib/decimal";
 import {
@@ -71,22 +73,22 @@ export function ContractsScreen({ path }: { path: string }) {
     {hr.messages}
     {estimate && <p className="notice" role="status">{estimate}</p>}
     <Table list={contracts} title="Kontrak" icon={FileSignature} columns={[
-      { key: "contractNumber", label: "Nomor", render: (r) => r.contractNumber },
+      { key: "contractNumber", label: "Nomor", nowrap: true, render: (r) => r.contractNumber },
       { key: "employeeName", label: "Karyawan", render: (r) => r.employeeName },
       { key: "branchName", label: "Cabang", render: (r) => r.branchName },
       { key: "contractType", label: "Jenis", render: (r) => r.contractType.toUpperCase() },
       { key: "startDate", label: "Mulai", render: (r) => showDate(r.startDate) },
       { key: "endDate", label: "Berakhir", render: (r) => showDate(r.endedAt || r.endDate) },
-      { key: "extensionCount", label: "Perpanjangan", numeric: true, render: (r) => r.contractType === "pkwt" ? r.extensionCount : "—" },
+      { key: "extensionCount", label: "Perpj.", numeric: true, render: (r) => r.contractType === "pkwt" ? r.extensionCount : "—" },
       { key: "daysLeft", label: "Sisa hari", numeric: true, render: (r) => r.daysLeft ?? "—" },
-      { key: "notifyBy", label: "Beri tahu paling lambat", render: (r) => showDate(r.notifyBy) },
-      { key: "registeredAt", label: "Dicatatkan", render: (r) => r.registeredAt ? showDate(r.registeredAt) : r.registerDeadline ? `Batas ${showDate(r.registerDeadline)}` : "—" },
-      { key: "actions", label: "Aksi", render: (r) => <span className="inline-actions">
+      { key: "notifyBy", label: "Batas info", render: (r) => showDate(r.notifyBy) },
+      { key: "registeredAt", label: "Dicatat", render: (r) => r.registeredAt ? showDate(r.registeredAt) : r.registerDeadline ? r.registerDeadline < todayIso() ? <Status tone="bad">Terlambat · {showDate(r.registerDeadline)}</Status> : `Batas ${showDate(r.registerDeadline)}` : "—" },
+      { key: "actions", label: "Aksi", render: (r) => (r.contractType === "pkwt" || (hr.can("cancel") && !r.endedAt)) && <ActionMenu label="Aksi">
         {hr.can("create") && r.contractType === "pkwt" && !r.endedAt && <button type="button" className="button" onClick={() => hr.setForm(action(r, "extensions"))}>Perpanjang</button>}
         {hr.can("create") && r.contractType === "pkwt" && !r.registeredAt && <button type="button" className="button" onClick={() => hr.setForm(action(r, "register"))}>Catat</button>}
         {r.contractType === "pkwt" && <button type="button" className="button" onClick={() => hr.setForm(compensation(r))}>Kompensasi</button>}
         {hr.can("cancel") && !r.endedAt && <button type="button" className="button" onClick={() => hr.setForm(action(r, "end"))}>Akhiri</button>}
-      </span> },
+      </ActionMenu> },
     ]} />
   </>;
 }

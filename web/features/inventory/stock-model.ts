@@ -52,7 +52,7 @@ export function receivePayload(lines: TransferLine[], values: Record<string, str
     const remaining = remainingBaseQty(line);
     if (compareDecimal(remaining, "0") <= 0) continue;
     const entered = (key: string) => (values[key] ?? "").trim()
-      ? parseQtyInput(values[key], "Qty diterima", integerItems?.has(line.itemId)) : "0";
+      ? parseQtyInput(values[key], "Jumlah diterima", integerItems?.has(line.itemId)) : "0";
     const allocations = (line.allocations ?? [])
       .map((allocation, index) => ({ ...allocation, baseQty: entered(receiveKey(line, index)) }))
       .filter((allocation) => !isZeroDecimal(allocation.baseQty));
@@ -61,11 +61,11 @@ export function receivePayload(lines: TransferLine[], values: Record<string, str
       : entered(receiveKey(line));
     if (isZeroDecimal(qty)) continue;
     if (compareDecimal(addDecimal(qty, "0", 6), remaining) > 0) {
-      throw new Error(`Qty diterima melebihi sisa dalam perjalanan (${formatDecimal(remaining)}).`);
+      throw new Error(`Jumlah diterima melebihi sisa dalam perjalanan (${formatDecimal(remaining)}).`);
     }
     result.push({ lineId: line.id, receivedBaseQty: qty, ...(allocations.length ? { allocations } : {}) });
   }
-  if (!result.length) throw new Error("Isi qty diterima minimal pada satu baris.");
+  if (!result.length) throw new Error("Isi jumlah diterima minimal pada satu baris.");
   return result;
 }
 
@@ -87,7 +87,7 @@ export function countPayload(lines: CountLine[], now: string) {
   return filled.map((line) => {
     const unchanged = line.countedBaseQty && line.countedText === formatDecimal(line.countedBaseQty);
     const counted = unchanged ? line.countedBaseQty
-      : line.countedText.trim() ? parseQtyInput(line.countedText, "Qty fisik") : "";
+      : line.countedText.trim() ? parseQtyInput(line.countedText, "Jumlah fisik") : "";
     const cost = line.unitCost && line.costText === formatDecimal(line.unitCost) ? line.unitCost
       : line.costText.trim() ? parseQtyInput(line.costText, "Biaya satuan") : "";
     const countedAt = !counted ? "" : unchanged && line.countedAt ? line.countedAt : now;

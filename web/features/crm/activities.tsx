@@ -45,7 +45,7 @@ export function ActivitiesScreen({ path }: { path: string }) {
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat aktivitas…" />
       : rows.length === 0 ? <EmptyState icon={CalendarCheck} title="Belum ada aktivitas" description="Catat telepon, kunjungan, atau tugas." />
-      : <DataTable rows={rows} title="Daftar aktivitas" columns={[
+      : <DataTable listTools rows={rows} title="Daftar aktivitas" columns={[
         { key: "dueDate", label: "Tenggat", render: (r) => showDate(r.dueDate) },
         { key: "type", label: "Jenis", render: (r) => activityTypeLabels[r.type] ?? r.type },
         { key: "subject", label: "Judul", render: (r) => r.subject },

@@ -299,11 +299,11 @@ func prepareSalesInvoiceLinesTx(ctx context.Context, tx pgx.Tx, in SalesInvoiceI
 			} else {
 				if requireSO && strings.TrimSpace(l.SalesOrderLineID) == "" && strings.TrimSpace(in.SalesOrderID) == "" {
 					return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero,
-						shared.BadRequest(fmt.Sprintf("Baris %d: pengaturan mewajibkan pesanan penjualan sebelum faktur (SAL-23).", lineNo))
+						shared.BadRequest(fmt.Sprintf("Baris %d: pengaturan mewajibkan pesanan penjualan sebelum faktur.", lineNo))
 				}
 				if requireDelivery && strings.TrimSpace(l.DeliveryNoteLineID) == "" {
 					return nil, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero,
-						shared.BadRequest(fmt.Sprintf("Baris %d: pengaturan mewajibkan surat jalan sebelum faktur (SAL-23).", lineNo))
+						shared.BadRequest(fmt.Sprintf("Baris %d: pengaturan mewajibkan surat jalan sebelum faktur.", lineNo))
 				}
 			}
 		}
@@ -1188,13 +1188,15 @@ func (s *Service) PostSalesInvoice(ctx context.Context, actor *auth.Actor, id st
 
 	type lineRow struct {
 		id, itemID, itemType, warehouseID, revAccID, soLineID, dnLineID, taxCodeID string
+		qty, unitPrice, discPct, discAmt                                           decimal.Decimal
 		baseQty, lineSubtotal, taxAmt                                              decimal.Decimal
 		taxInclusive                                                               bool
 	}
 	lrows, err := tx.Query(ctx, `
 		SELECT l.id, l.item_id, COALESCE(i.item_type,'stock'), COALESCE(l.warehouse_id,''),
 		       COALESCE(l.revenue_account_id,''), COALESCE(l.sales_order_line_id,''), COALESCE(l.delivery_note_line_id,''),
-		       COALESCE(l.tax_code_id,''), l.base_qty::text, l.line_subtotal::text, l.tax_amount::text, l.tax_price_inclusive
+		       COALESCE(l.tax_code_id,''), l.qty::text, l.unit_price::text, l.discount_percent::text, l.discount_amount::text,
+		       l.base_qty::text, l.line_subtotal::text, l.tax_amount::text, l.tax_price_inclusive
 		FROM sales_invoice_line l
 		JOIN item i ON i.id = l.item_id
 		WHERE l.sales_invoice_id = $1
@@ -1206,17 +1208,38 @@ func (s *Service) PostSalesInvoice(ctx context.Context, actor *auth.Actor, id st
 	var litems []lineRow
 	for lrows.Next() {
 		var r lineRow
-		var bq, ls, ta string
-		if err := lrows.Scan(&r.id, &r.itemID, &r.itemType, &r.warehouseID, &r.revAccID, &r.soLineID, &r.dnLineID, &r.taxCodeID, &bq, &ls, &ta, &r.taxInclusive); err != nil {
+		var qStr, upStr, dpStr, daStr, bq, ls, ta string
+		if err := lrows.Scan(&r.id, &r.itemID, &r.itemType, &r.warehouseID, &r.revAccID, &r.soLineID, &r.dnLineID, &r.taxCodeID, &qStr, &upStr, &dpStr, &daStr, &bq, &ls, &ta, &r.taxInclusive); err != nil {
 			lrows.Close()
 			return nil, shared.Internal("Gagal memindai baris faktur.", err)
 		}
+		r.qty = mustDec(qStr)
+		r.unitPrice = mustDec(upStr)
+		r.discPct = mustDec(dpStr)
+		r.discAmt = mustDec(daStr)
 		r.baseQty = mustDec(bq)
 		r.lineSubtotal = mustDec(ls)
 		r.taxAmt = mustDec(ta)
 		litems = append(litems, r)
 	}
 	lrows.Close()
+
+	var invDocDiscPctStr string
+	if err := tx.QueryRow(ctx, `SELECT doc_discount_percent::text FROM sales_invoice WHERE id = $1`, id).Scan(&invDocDiscPctStr); err != nil {
+		return nil, shared.Internal("Gagal membaca diskon dokumen faktur penjualan.", err)
+	}
+	invGrossSum := decimal.Zero
+	invLineDiscSum := decimal.Zero
+	for i, li := range litems {
+		if err := validateSalesLineValues(i+1, li.qty, li.unitPrice, li.discPct, li.discAmt); err != nil {
+			return nil, err
+		}
+		invGrossSum = invGrossSum.Add(shared.RoundMoney(li.qty.Mul(li.unitPrice)))
+		invLineDiscSum = invLineDiscSum.Add(li.discAmt)
+	}
+	if err := validateSalesDocDiscount(mustDec(invDocDiscPctStr), mustDec(docDiscAmtStr), invGrossSum.Sub(invLineDiscSum)); err != nil {
+		return nil, err
+	}
 
 	var dnRefs []deliveryLineRef
 	for _, li := range litems {
@@ -1497,17 +1520,23 @@ func (s *Service) CancelSalesInvoice(ctx context.Context, actor *auth.Actor, id 
 	}
 
 	var activeAllocs int
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM customer_receipt_allocation WHERE invoice_id = $1 AND status = 'aktif'`, id).Scan(&activeAllocs)
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM customer_receipt_allocation WHERE invoice_id = $1 AND status = 'aktif'`, id).Scan(&activeAllocs); err != nil {
+		return nil, shared.Internal("Gagal memeriksa alokasi penerimaan faktur.", err)
+	}
 	if activeAllocs > 0 {
 		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena masih memiliki alokasi penerimaan aktif.")
 	}
 	var activeCN int
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM credit_note WHERE sales_invoice_id = $1 AND status <> 'cancelled'`, id).Scan(&activeCN)
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM credit_note WHERE sales_invoice_id = $1 AND status <> 'cancelled'`, id).Scan(&activeCN); err != nil {
+		return nil, shared.Internal("Gagal memeriksa nota kredit/debit terkait faktur.", err)
+	}
 	if activeCN > 0 {
 		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena sudah memiliki nota kredit/debit.")
 	}
 	var activeCNAlloc int
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM credit_note_allocation WHERE invoice_id = $1 AND status = 'aktif'`, id).Scan(&activeCNAlloc)
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM credit_note_allocation WHERE invoice_id = $1 AND status = 'aktif'`, id).Scan(&activeCNAlloc); err != nil {
+		return nil, shared.Internal("Gagal memeriksa alokasi nota kredit pada faktur.", err)
+	}
 	if activeCNAlloc > 0 {
 		return nil, shared.Conflict("Faktur penjualan tidak dapat dibatalkan karena masih memiliki alokasi nota kredit aktif.")
 	}

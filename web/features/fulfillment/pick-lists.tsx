@@ -15,7 +15,7 @@ import { makeF5IdempotencyKey, pickListStatusLabels } from "@/lib/distribution-l
 const statusLabels = { ...pickListStatusLabels, picked: { label: "Diambil", tone: "warn" as const } };
 
 type Rec = Record<string, unknown> & { id: string };
-type Option = { id: string; code?: string; name?: string; docNumber?: string; customerName?: string; branchId?: string; status?: string };
+type Option = { id: string; code?: string; name?: string; docNumber?: string; customerName?: string; branchId?: string; status?: string; deliveryStatus?: string; type?: string };
 
 export function PickListsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -30,7 +30,7 @@ export function PickListsScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    loadAll<Option>("/sales-orders?status=posted").then(setOrders).catch(() => undefined);
+    loadAll<Option>("/sales-orders?status=posted").then((list) => setOrders(list.filter((order) => !["penuh", "ditutup"].includes(order.deliveryStatus ?? "")))).catch(() => undefined);
     api<{ data: Option[] }>("/warehouses").then((r) => setWarehouses(r.data ?? [])).catch(() => undefined);
   }, []);
 
@@ -62,7 +62,7 @@ export function PickListsScreen({ path }: { path: string }) {
     <PageHeader title={screen.title}>
       {canCreate && (
         <button type="button" className="button primary" onClick={() => setShowCreate(true)}>
-          <Plus size={15} /> Buat Daftar Ambil
+          <Plus size={15} /> Buat daftar ambil
         </button>
       )}
     </PageHeader>
@@ -95,11 +95,11 @@ export function PickListsScreen({ path }: { path: string }) {
 
     {showCreate && (
       <DocumentForm
-        title="Buat Daftar Ambil (Pick List)"
+        title="Buat daftar ambil"
         submitLabel="Simpan"
         fields={[
-          { name: "salesOrderId", label: "Pesanan penjualan", kind: "select", required: true, value: orders[0]?.id ?? "", options: orders.map((o) => ({ value: o.id, label: [o.docNumber || "Draf", o.customerName].filter(Boolean).join(" — ") })) },
-          { name: "warehouseId", label: "Gudang", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: String(w.name ?? w.code ?? "") })) },
+          { name: "salesOrderId", label: "Pesanan penjualan", kind: "select", required: true, options: orders.map((o) => ({ value: o.id, label: [o.docNumber || "Draf", o.customerName].filter(Boolean).join(" — ") })) },
+          { name: "warehouseId", label: "Gudang", kind: "select", required: true, options: warehouses.filter((w) => !["quarantine", "transit"].includes(w.type ?? "")).map((w) => ({ value: w.id, label: String(w.name ?? w.code ?? "") })) },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}
         onClose={() => setShowCreate(false)}

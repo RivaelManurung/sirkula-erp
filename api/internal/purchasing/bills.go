@@ -529,10 +529,10 @@ func computeBillMatchTx(ctx context.Context, tx pgx.Tx, vendorID, branchID, poID
 		anyStock = true
 		// PUR-16: PO and receipt required for stock item bills (configurable per supplier).
 		if st.RequirePo && l.POLineID == "" {
-			return "", "", shared.Conflict("Baris " + itoa(i+1) + ": tagihan barang wajib merujuk PO (PUR-16). Pengecualian dapat diatur per pemasok.")
+			return "", "", shared.Conflict("Baris " + itoa(i+1) + ": tagihan barang wajib merujuk PO. Pengecualian dapat diatur per pemasok.")
 		}
 		if st.RequireReceipt && l.ReceiptInfo == nil {
-			return "", "", shared.Conflict("Baris " + itoa(i+1) + ": tagihan barang wajib merujuk penerimaan yang sudah diposting (PUR-16).")
+			return "", "", shared.Conflict("Baris " + itoa(i+1) + ": tagihan barang wajib merujuk penerimaan yang sudah diposting.")
 		}
 		if l.POLineID != "" && poID == "" {
 			return "", "", shared.BadRequest("Baris " + itoa(i+1) + ": baris PO dipilih tanpa header PO.")
@@ -637,7 +637,7 @@ func saveBillLinesTx(ctx context.Context, tx pgx.Tx, billID, vendorID, branchID,
 		calc := billLineCalc{Input: in, LineID: shared.NewID("vbl"), ItemID: strings.TrimSpace(in.ItemID), POLineID: strings.TrimSpace(in.POLineID), ReceiptLineID: strings.TrimSpace(in.ReceiptLineID)}
 		qty, err := shared.ParseQty(in.Qty)
 		if err != nil || !qty.IsPositive() {
-			return nil, subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, "", "", shared.BadRequest("Baris " + itoa(lineNo) + ": qty harus lebih dari 0.")
+			return nil, subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, "", "", shared.BadRequest("Baris " + itoa(lineNo) + ": jumlah harus lebih dari 0.")
 		}
 		unitPrice, err := shared.ParseQty(in.UnitPrice)
 		if err != nil || unitPrice.IsNegative() {
@@ -959,7 +959,7 @@ func (s *Service) CreateVendorBill(ctx context.Context, actor *auth.Actor, in Bi
 		return nil, shared.Internal("Gagal memeriksa nomor tagihan.", err)
 	}
 	if dup {
-		return nil, shared.Conflict("Nomor tagihan pemasok sudah dipakai untuk pemasok ini (PUR-04).")
+		return nil, shared.Conflict("Nomor tagihan pemasok sudah dipakai untuk pemasok ini.")
 	}
 	ttID, termsText, err := resolveTermsTx(ctx, tx, in.TermsTemplateID)
 	if err != nil {
@@ -1059,7 +1059,7 @@ func (s *Service) UpdateVendorBill(ctx context.Context, actor *auth.Actor, id st
 		return nil, shared.Internal("Gagal memeriksa nomor tagihan.", err)
 	}
 	if dup {
-		return nil, shared.Conflict("Nomor tagihan pemasok sudah dipakai untuk pemasok ini (PUR-04).")
+		return nil, shared.Conflict("Nomor tagihan pemasok sudah dipakai untuk pemasok ini.")
 	}
 	paymentTerm := deref(prev.PaymentTermID)
 	if strings.TrimSpace(in.PaymentTermID) != "" {
@@ -1203,10 +1203,10 @@ func applyStockValueDeltaTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, i
 	qty, _ := decimal.NewFromString(qtyStr)
 	val, _ := decimal.NewFromString(valStr)
 	if qty.IsZero() {
-		return shared.Conflict("Tidak dapat menambah nilai stok pada barang yang qty-nya nol.")
+		return shared.Conflict("Tidak dapat menambah nilai stok pada barang yang jumlah-nya nol.")
 	}
 	if lastPosting != nil && postingAt.Before(*lastPosting) {
-		return shared.Conflict("Posting mundur ditolak untuk barang ini (BR-02).")
+		return shared.Conflict("Posting mundur ditolak untuk barang ini.")
 	}
 	newVal := val.Add(delta)
 	if newVal.IsNegative() {
@@ -1272,10 +1272,29 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 		return nil, shared.Conflict("Tagihan masih menunggu persetujuan dan belum dapat diposting atau dibayar.")
 	}
 	if b.MatchStatus == "selisih" && b.Status == "draft" {
-		return nil, shared.Conflict("Tagihan selisih 3-way match harus diajukan dan disetujui sebelum diposting (PUR-05).")
+		return nil, shared.Conflict("Tagihan selisih 3-way match harus diajukan dan disetujui sebelum diposting.")
 	}
 	if b.Status != "draft" && b.Status != "approved" {
 		return nil, shared.Conflict("Tagihan tidak dapat diposting pada status saat ini.")
+	}
+	for _, ln := range b.Lines {
+		qty := mustDec(ln.Qty)
+		up := mustDec(ln.UnitPrice)
+		dp := mustDec(ln.DiscountPercent)
+		ld := mustDec(ln.LineDiscount)
+		ls := mustDec(ln.LineSubtotal)
+		if !qty.IsPositive() {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": jumlah harus lebih dari 0.")
+		}
+		if up.IsNegative() {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": harga satuan tidak boleh negatif.")
+		}
+		if dp.IsNegative() || dp.GreaterThan(decimal.NewFromInt(100)) {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": persen diskon harus antara 0 dan 100.")
+		}
+		if ld.IsNegative() || ld.GreaterThan(ls) {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": diskon melebihi nilai baris.")
+		}
 	}
 	if deref(b.POID) != "" {
 		if err := ensurePONotOnHoldTx(ctx, tx, deref(b.POID), "ditagih"); err != nil {
@@ -1345,7 +1364,7 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 					return nil, shared.Internal("Gagal memperbarui qty ditagih penerimaan.", err)
 				}
 				if tag.RowsAffected() != 1 {
-					return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": qty ditagih melebihi sisa penerimaan yang belum ditagih.")
+					return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": jumlah ditagih melebihi sisa penerimaan yang belum ditagih.")
 				}
 			}
 		}
@@ -1369,7 +1388,7 @@ func (s *Service) PostVendorBill(ctx context.Context, actor *auth.Actor, id stri
 					return nil, shared.Internal("Gagal memperbarui qty ditagih PO.", err)
 				}
 				if tag.RowsAffected() != 1 {
-					return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": qty ditagih melebihi qty PO.")
+					return nil, shared.Conflict("Baris " + itoa(l.LineNo) + ": jumlah ditagih melebihi jumlah PO.")
 				}
 			}
 		}
@@ -1526,7 +1545,7 @@ func (s *Service) SetVendorBillHold(ctx context.Context, actor *auth.Actor, id s
 	}
 	reason = strings.TrimSpace(reason)
 	if hold && reason == "" {
-		return nil, shared.BadRequest("Alasan penahanan pembayaran wajib diisi (FIN-25).")
+		return nil, shared.BadRequest("Alasan penahanan pembayaran wajib diisi.")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

@@ -37,7 +37,7 @@ export function UnificationTaxScreen({ path }: { path: string }) {
     <PageHeader title={screen.title}>
       <a className="button primary" href={`/api/tax/unification/export${exportQs}`}><Download /> Ekspor CSV</a>
     </PageHeader>
-    <div className="form-fields" style={{ maxWidth: 280, marginBottom: 16 }}>
+    <div className="report-filters inline-filters">
       <label className="form-field"><span>Masa pajak</span><MonthInput value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}

@@ -145,9 +145,9 @@ export function VendorPriceListsScreen({ path }: { path: string }) {
           columns={[
             { key: "itemName", label: "Barang", render: (r) => [r.sku, r.itemName].filter(Boolean).join(" — ") || "—" },
             { key: "uomCode", label: "Satuan", render: (r) => String(r.uomCode ?? "—") },
-            { key: "minQty", label: "Min qty", numeric: true, render: (r) => formatDecimal(String(r.minQty ?? "0")) },
+            { key: "minQty", label: "Jumlah minimum", numeric: true, render: (r) => formatDecimal(String(r.minQty ?? "0")) },
             { key: "unitPrice", label: "Harga satuan", numeric: true, render: (r) => formatDecimal(String(r.unitPrice ?? "0")) },
-            { key: "leadTimeDays", label: "Lead time (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
+            { key: "leadTimeDays", label: "Waktu tunggu (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
           ]}
         />
       </section>
@@ -193,14 +193,14 @@ export function VendorPriceListsScreen({ path }: { path: string }) {
         title="Tambah Daftar Harga Pemasok"
         submitLabel="Simpan"
         fields={[
-          { name: "vendorId", label: "Pemasok", kind: "select", required: true, value: vendors[0]?.id ?? "", options: vendors.map((p) => ({ value: p.id, label: p.name })) },
+          { name: "vendorId", label: "Pemasok", kind: "select", required: true, options: vendors.map((p) => ({ value: p.id, label: p.name })) },
           { name: "code", label: "Kode daftar harga", required: true, value: "" },
           { name: "name", label: "Nama daftar harga", required: true, value: "" },
-          { name: "itemId", label: "Barang", kind: "select", required: true, value: items[0]?.id ?? "", options: itemOptions(items) },
+          { name: "itemId", label: "Barang", kind: "select", required: true, options: itemOptions(items) },
           { name: "uomId", label: "Satuan", kind: "select", value: "", options: [{ value: "", label: "Satuan dasar barang" }, ...uoms.map((u) => ({ value: u.id, label: u.code ? `${u.code} — ${u.name}` : u.name }))] },
-          { name: "minQty", label: "Min qty", kind: "decimal", required: true, value: "1.00" },
+          { name: "minQty", label: "Jumlah minimum", kind: "decimal", required: true, value: "1.00" },
           { name: "unitPrice", label: "Harga satuan", kind: "decimal", required: true, value: "0.00" },
-          { name: "leadTimeDays", label: "Lead time (hari)", kind: "integer", value: "0" },
+          { name: "leadTimeDays", label: "Waktu tunggu (hari)", kind: "integer", value: "0" },
           { name: "effectiveFrom", label: "Berlaku dari", kind: "date", required: true, value: today() },
           { name: "effectiveTo", label: "Berlaku sampai", kind: "date", value: "" },
         ]}

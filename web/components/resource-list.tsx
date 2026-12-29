@@ -6,30 +6,35 @@ import { displayCode } from "@/lib/display-labels";
 import { displayDateValue } from "@/lib/business-date";
 import { ListViewMenu } from "./list-view-menu";
 import Link from "next/link";
-import { CircleAlert, ChevronDown, Ellipsis, MessageSquare, Plus, RefreshCw, SearchX } from "lucide-react";
+import { CircleAlert, ChevronDown, Download, Ellipsis, MessageSquare, Plus, RefreshCw, SearchX } from "lucide-react";
 import { api, apiAll, ApiError, has } from "@/lib/api";
 import { relatedReports, type Screen } from "@/lib/navigation";
 import { DocumentForm, type Field } from "./document-form";
 import { FilterBar, type Filter } from "./filter-bar";
 import { PageHeader } from "./page-header";
 import { StructuredValue } from "./structured-value";
-import { DataTable, EmptyState, Status, type Column } from "./table";
+import { DataTable, EmptyState, Status, displayedCellText, type Column } from "./table";
 import { ExportButton } from "./export-button";
 import { canImportKind, type ExportEntity } from "@/lib/data-transfer";
 import { Select } from "@/components/select";
 import { completeRows } from "@/lib/row-names";
+import { workbook } from "@/lib/xlsx";
 import { useSession } from "@/components/session";
 
 import { ActionMenu, copyLink } from "./action-menu";
-import { DetailLayout, DetailSection, rememberDetailList } from "./detail-layout";
+import { DetailCards } from "./detail-cards";
+import { DetailLayout, rememberDetailList } from "./detail-layout";
 import { AssignmentForm, TagForm } from "./document-context";
 import { SavedViewsBar } from "./saved-views";
 import { documentHref, entityForEndpoint } from "@/lib/document-links";
-import { apiListRules, compareListValues, matchesListRules, parseRules, serverListFields, type ListField } from "@/lib/list-filters";
+import { apiListRules, compareListValues, matchesListRules, operatorLabels, parseRules, serverListFields, type ListField } from "@/lib/list-filters";
 import { formatDecimal } from "@/lib/decimal";
 
 export type Row = { id: string; [key: string]: unknown };
-export type Pair = { key: string; label: string; numeric?: boolean; render?: (row: Row) => ReactNode };
+export type Pair = { key: string; label: string; numeric?: boolean; nowrap?: boolean; render?: (row: Row) => ReactNode;
+  /** Kelompok kotak di halaman rincian. */
+  group?: string;
+};
 export type Edit = {
   title: string;
   path: string;
@@ -42,8 +47,13 @@ export type Edit = {
   renderErrorDetails?: (details: unknown) => ReactNode;
   successMessage?: string;
   versioned?: boolean;
+  /** Form buat baru: hanya ini yang punya "Buka form lengkap". */
+  isNew?: boolean;
+  /** Hanya untuk halaman ?new=1. */
+  fullOnly?: boolean;
   fullHref?: string;
-  dialogSize?: "default" | "full";
+  dialogSize?: "default" | "wide" | "full";
+  page?: boolean;
   mapValues?: (values: Record<string, unknown>) => Record<string, unknown>;
 };
 export type Action = { label: string; href: string; newTab?: boolean } | { label: string; edit: () => Edit | Promise<Edit> };
@@ -52,6 +62,8 @@ export type ListConfig = {
   item: string;
   columns: Pair[];
   details?: Pair[];
+  /** Peringatan di atas kotak rincian. */
+  detailAlert?: (row: Row) => ReactNode;
   detailEndpoint?: (row: Row) => string;
   detailHref?: (row: Row) => string;
   wideDetail?: boolean;
@@ -63,6 +75,7 @@ export type ListConfig = {
   single?: boolean;
   /** Laporan: tabel berkotak dengan saringan per kolom, tanpa kotak pilih. */
   report?: boolean;
+  hideColumnFilters?: boolean;
   read?: (result: unknown) => { rows: Row[]; total?: number };
   /** Lengkapi atau gabungkan baris dengan data yang tidak dikirim endpoint daftar. */
   enrich?: (rows: Row[]) => Promise<Row[]>;
@@ -110,20 +123,38 @@ function readData(result: unknown, single?: boolean): { rows: Row[]; total?: num
 
 const pageSizes = [20, 100, 200];
 
-function downloadCsv(title: string, columns: { key: string; label: string }[], rows: Row[]) {
+function downloadCsv(title: string, columns: Pair[], rows: Row[]) {
   // Awalan kutip mencegah isi sel dibaca sebagai rumus oleh aplikasi lembar kerja.
   const cell = (value: unknown) => {
     const raw = typeof value === "object" || value == null ? "" : String(value);
     const safe = /^[=+\-@\t\r]/.test(raw) && !/^-?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw;
     return `"${safe.replaceAll('"', '""')}"`;
   };
-  columns = columns.filter((column) => !/(^id$|Id$)/.test(column.key));
-  const lines = [columns.map((column) => cell(column.label)), ...rows.map((row) => columns.map((column) => cell(row[column.key])))];
+  columns = columns.filter((column) => !/(^id$|Id$)/.test(column.key) && (column.label !== "Aksi" || rows.some((row) => row[column.key] !== undefined)));
+  const lines = [columns.map((column) => cell(column.label)), ...rows.map((row) => columns.map((column) => cell(column.render ? displayedCellText(column.render(row)) : display(row[column.key]))))];
+  saveFile(`${title}.csv`, "\ufeff" + lines.map((line) => line.join(",")).join("\r\n"), "text/csv;charset=utf-8");
+}
+function saveFile(name: string, content: BlobPart, type: string) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob(["\ufeff" + lines.map((line) => line.join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
-  link.download = `${title}.csv`;
+  link.href = URL.createObjectURL(new Blob([content], { type }));
+  link.download = name;
   link.click();
   URL.revokeObjectURL(link.href);
+}
+function downloadExcel(title: string, columns: Pair[], rows: Row[], filters: [string, string][] = []) {
+  const shown = columns.filter((column) => !/(^id$|Id$)/.test(column.key) && (column.label !== "Aksi" || rows.some((row) => row[column.key] !== undefined)));
+  const value = (row: Row, column: Pair) => {
+    const raw = str(row, column.key);
+    if (/Date$|^date$|^(validUntil|effectiveFrom|effectiveTo)$/.test(column.key) && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const label = column.render ? displayedCellText(column.render(row)) : "";
+    if (column.numeric) return label === "—" ? "" : raw || label;
+    if (label) return label;
+    const text = raw;
+    if (typeof row[column.key] === "boolean") return row[column.key] ? "Ya" : "Tidak";
+    return column.key === "status" ? statusNames[text] ?? displayCode(text) : displayCode(text);
+  };
+  saveFile(`${title}.xlsx`, workbook(shown, rows.map((row) => shown.map((column) => value(row, column))), { title, filters }),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }
 const columnLabels: Record<string, string> = {
   brand: "Merek", barcode: "Barcode", email: "Email", phone: "Telepon", isCustomer: "Pelanggan", isSupplier: "Pemasok",
@@ -131,7 +162,7 @@ const columnLabels: Record<string, string> = {
   docDate: "Tanggal dokumen", dueDate: "Jatuh tempo", type: "Jenis", itemType: "Jenis barang", rootType: "Tipe akun",
   status: "Status", docNumber: "Nomor dokumen", number: "Nomor dokumen", vendorBillNo: "Nomor tagihan",
 };
-const statusNames: Record<string, string> = { draft: "Draf", posted: "Terposting", cancelled: "Dibatalkan", approved: "Disetujui", pending_approval: "Menunggu persetujuan" };
+const statusNames: Record<string, string> = { draft: "Draf", posted: "Diposting", cancelled: "Dibatalkan", approved: "Disetujui", pending_approval: "Menunggu persetujuan" };
 type ListPreference = { hidden: string[]; quick: string[] };
 type DocMeta = { commentCount: number; updatedAt?: string };
 const age = new Intl.RelativeTimeFormat("id", { numeric: "auto" });
@@ -174,7 +205,7 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
     const filter = filters.find((entry) => entry.key === key);
     return { key, label: columnLabels[key] ?? column?.label ?? filter?.label ?? key,
       options: filter?.options ?? (key === "status" ? Object.entries(statusNames).map(([value, label]) => ({ value, label })) : undefined),
-      kind: /^(active|is[A-Z])/.test(key) ? "boolean" : /Date$|At$/.test(key) ? "date"
+      kind: /^(active|is[A-Z])/.test(key) ? "boolean" : /Date$|At$|^(validUntil|effectiveFrom|effectiveTo|startsOn|endsOn)$/.test(key) ? "date"
         : column?.numeric || key === "grandTotal" ? "number" : undefined };
   }
   const localKeys = config.columns.filter((entry) => !/Id$|^(id|action|lines|custom)$/.test(entry.key)
@@ -312,6 +343,8 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
     if (!linkedId && linkDetail) {
       pendingDetail.current?.abort();
       setDetail(undefined);
+      // Tombol Back meninggalkan dokumen: form ubahnya ikut ditutup, bukan berubah jadi modal.
+      setEdit(undefined);
     }
     // Memuat dokumen yang ditunjuk saat tautan berubah.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -373,29 +406,33 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const metadata = meta?.endpoint === endpoint && meta.revision === revision ? meta.data : undefined;
   const hasMetadata = tableRows.some((row) => metadata?.[row.id] || row.updatedAt);
   const creatingFull = params.get("new") === "1" && !!config.create && !config.createHref;
+  const wasCreatingFull = useRef(false);
   useEffect(() => {
-    if (creatingFull && config.create) void openEdit(() => config.create!(true));
+    if (creatingFull && config.create) void openEdit(async () => ({ ...await config.create!(true), isNew: true, fullOnly: true }));
+    else if (!creatingFull && wasCreatingFull.current) setEdit(undefined);
+    wasCreatingFull.current = creatingFull;
   }, [creatingFull]);
 
   const create = config.create;
   const createButton = (primary: boolean) => {
     const style = `button ${primary ? "primary" : ""}`;
-    const label = <><Plus /> {config.createLabel ?? `${primary ? "Tambah" : "Buat"} ${config.item}`}</>;
+    const label = <><Plus /> {config.createLabel ?? `${primary ? "Tambah" : "Buat"} ${config.item.toLocaleLowerCase("id")}`}</>;
     const shortcut = primary ? {
       ref: (element: HTMLElement | null) => { newButton.current = element; },
       "aria-keyshortcuts": "Alt+N",
     } : {};
     if (config.createHref) return <Link className={style} href={config.createHref} {...shortcut}>{label}</Link>;
     if (config.onCreate) return <button className={style} {...shortcut} type="button" onClick={config.onCreate}>{label}</button>;
-    return create && <button className={style} {...shortcut} onClick={() => void openEdit(create)}>{label}</button>;
+    return create && <button className={style} {...shortcut} onClick={() => void openEdit(async () => ({ ...await create(), isNew: true }))}>{label}</button>;
   };
   const columns: Column<Row>[] = config.columns.map((column, index) => ({
     ...column,
     render: (row) => {
       const value = column.render ? column.render(row) : /(^id$|Id$)/.test(column.key) ? "—" : column.numeric ? formatDecimal(str(row, column.key)) || "—" : display(row[column.key]);
       if (index !== 0) return value;
-      if (config.detailHref) return <Link className="cell-action" href={config.detailHref(row)} onClick={() => rememberDetailList(pathname, tableRows.map(config.detailHref!))}>{value}</Link>;
-      return <button className="cell-action" onClick={() => showDetail(row)}>{value}</button>;
+      const label = value === "—" && row.status === "draft" && /^(number|docNumber|docNo)$/.test(column.key) ? "Draf" : value;
+      if (config.detailHref) return <Link className="cell-action" href={config.detailHref(row)} onClick={() => rememberDetailList(pathname, tableRows.map(config.detailHref!))}>{label}</Link>;
+      return <button className="cell-action" onClick={() => showDetail(row)}>{label}</button>;
     },
   }));
   const denied = current?.error instanceof ApiError && current.error.status === 403;
@@ -415,9 +452,36 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
   const canCsv = !config.exportEntity;
   const visibleColumns = columns.filter((column, index) => index === 0 || !prefs.hidden.includes(column.key));
   const visibleFilters = filters;
-  const detailPage = shown && <DetailLayout key={shown.id} list={{ label: screen.title, href: pathname }} title={config.titleOf?.(shown) ?? labelOf(shown)}
+  const exportColumns = config.columns.filter((column) => visibleColumns.some((entry) => entry.key === column.key));
+  async function exportExcel() {
+    try {
+      let all = rows;
+      if (remotePage) {
+        const whole = new URL(endpoint, window.location.origin);
+        whole.searchParams.delete("limit");
+        whole.searchParams.delete("offset");
+        const result = await apiAll<Row>(whole.pathname + whole.search);
+        const data = config.read ? config.read(result) : readData(result);
+        all = await completeRows(config.enrich ? await config.enrich(data.rows) : data.rows, user.branches);
+      }
+      const shownValue = (value: string, options?: { value: string; label: string }[]) =>
+        options?.find((option) => option.value === value)?.label ?? displayDateValue(value);
+      downloadExcel(screen.title, exportColumns, all, [
+        ...filters.filter((filter) => filterValues[filter.key]).map((filter): [string, string] => [filter.label, shownValue(filterValues[filter.key], filter.options)]),
+        ...rules.map((rule): [string, string] => {
+          const entry = listField(rule.field);
+          const value = [rule.value, rule.valueTo].filter((part): part is string => !!part).map((part) => shownValue(part, entry.options)).join(" – ");
+          return [entry.label, `${operatorLabels[rule.op]} ${value}`.trim()];
+        }),
+      ]);
+    } catch (error) {
+      setNotice((error as Error).message);
+    }
+  }
+  const editPage = creatingFull || (!!shown && !!edit && (edit.page ?? edit.label === "Simpan"));
+  const detailPage = shown && <DetailLayout key={shown.id} list={{ label: screen.title, href: pathname }} title={config.titleOf?.(shown) ?? (labelOf(shown) === "Rincian" ? shown.status === "draft" ? `Draf ${config.item.toLocaleLowerCase("id")}` : screen.title : labelOf(shown))}
     href={entity ? documentHref(entity, shown.id) ?? `${pathname}?document=${encodeURIComponent(shown.id)}` : undefined}
-    onBack={config.single ? undefined : closeDetail} editing={!!edit}
+    onBack={config.single ? undefined : closeDetail} editing={editPage}
     identity={entity && !shown.id.startsWith("baris-") ? { entity: entity === "journal_entry" && shown.status === "draft" ? "journal_draft" : entity,
       id: shown.id, branchId: str(shown, "branchId"), updatedAt: str(shown, "updatedAt"), createdAt: str(shown, "createdAt") } : undefined}
     status={shown.status ? (config.columns.find((column) => column.key === "status")?.render?.(shown) ?? <Status tone={shown.status === "posted" ? "good" : shown.status === "cancelled" ? "bad" : undefined}>
@@ -433,22 +497,17 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
     createHref={config.createHref ?? (config.create ? `${pathname}?new=1` : undefined)}
     previous={!edit && position > 0 ? () => showDetail(rows[position - 1]) : undefined}
     next={!edit && position >= 0 && position < rows.length - 1 ? () => showDetail(rows[position + 1]) : undefined}
-    tabs={!edit ? config.detailTabs?.(shown) : undefined}>
+    tabs={!editPage ? config.detailTabs?.(shown) : undefined}>
     {notice && <p className="notice" role="status">{notice}</p>}
-    {!edit && <DetailSection title="Informasi utama">
-      <dl className="detail-grid detail-page">
-        {(config.details ?? config.columns).map((column) => <div key={column.key} className={typeof shown[column.key] === "object" && shown[column.key] !== null ? "wide" : undefined}>
-          <dt>{column.label}</dt><dd>{column.render ? column.render(shown) : /(^id$|Id$)/.test(column.key) ? "—" : display(shown[column.key])}</dd>
-        </div>)}
-      </dl>
-    </DetailSection>}
-    {!edit && config.detailContent?.(shown, () => openDetail(shown))}
+    {!editPage && config.detailAlert?.(shown)}
+    {!editPage && <DetailCards row={shown} columns={config.details ?? config.columns} />}
+    {!editPage && config.detailContent?.(shown, () => openDetail(shown))}
   </DetailLayout>;
 
   return <>
-    {(!creatingFull && detailPage) || (!creatingFull && <>
+    {(!editPage && detailPage) || (!editPage && <>
     <PageHeader title={screen.title}>
-      {!config.single && <ListViewMenu reports={relatedReports(user, screen.path)} compact={compact}
+      {!config.single && <ListViewMenu reports={relatedReports(user, screen.path)} compact={compact} tree={!!config.renderRows}
         onChange={(value) => update({ tampilan: value ? "ringkas" : "" })} />}
       <button className="button icon-button" aria-label="Segarkan" title="Segarkan" onClick={refresh}><RefreshCw /></button>
       <ActionMenu label="Opsi halaman" icon={<Ellipsis />}>
@@ -473,11 +532,12 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
               }} />
           </details>}
         </div>
-        {(config.headerAction || importHref || config.exportEntity || (canCsv && tableRows.length > 0)) && <div className="menu-group">
+        {(config.headerAction || importHref || config.exportEntity || tableRows.length > 0) && <div className="menu-group">
           <strong>Data</strong>
           {config.headerAction && <div data-keep-open>{config.headerAction(exportQuery)}</div>}
           {importHref && <Link href={importHref}>Impor</Link>}
           {config.exportEntity && <div data-keep-open><ExportButton entity={config.exportEntity} filters={exportQuery} advancedFilters={rules.length > 0} /></div>}
+          {tableRows.length > 0 && <button type="button" onClick={() => void exportExcel()}>Unduh Excel</button>}
           {(canCsv || rules.length > 0) && tableRows.length > 0 && <button type="button" onClick={() => downloadCsv(screen.title, visibleColumns, tableRows)}>Unduh CSV halaman ini</button>}
         </div>}
         {has(user, "admin_settings:view") && <div className="menu-group"><strong>Akses</strong><Link href="/settings/users?bagian=peran">Pengguna &amp; peran</Link></div>}
@@ -501,16 +561,16 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         description={current.error.message} action={!denied && <button className="button" onClick={refresh}>Coba lagi</button>} />
       : tableRows.length && useTree && config.renderRows ? config.renderRows(tableRows, showDetail)
       : tableRows.length ? <DataTable rows={tableRows} columns={[...visibleColumns, ...(hasMetadata ? [{
-        key: "documentMeta", label: "Aktivitas", render: (row: Row) => {
+        key: "documentMeta", label: "Aktivitas", nowrap: true, render: (row: Row) => {
           const data = metadata?.[row.id];
           const updated = data?.updatedAt || str(row, "updatedAt");
           return <span className="inline-actions muted">{updated && <time dateTime={updated}>{ageLabel(updated)}</time>}
             {!!data?.commentCount && <span className="inline-actions" aria-label={`${data.commentCount} komentar`}><MessageSquare size={14} />{data.commentCount}</span>}</span>;
         },
       }] : [])]} title={screen.title} compact={compact}
-        grid={config.report} selectable={!config.report} selectedIds={selectedIds} onSelectionChange={setPicked}
+        grid={config.report} hideColumnFilters={config.hideColumnFilters} selectable={!config.report} selectedIds={selectedIds} onSelectionChange={setPicked}
         bulkActions={<ActionMenu label="Aksi">
-          <button type="button" onClick={() => downloadCsv(screen.title, visibleColumns, pickedRows)}>Ekspor terpilih</button>
+          <button type="button" onClick={() => downloadExcel(screen.title, exportColumns, pickedRows)}>Ekspor terpilih (Excel)</button>
           <button type="button" onClick={() => void navigator.clipboard.writeText(pickedRows.map(labelOf).join("\n"))
             .then(() => setNotice("Pilihan disalin."), () => setNotice("Pilihan gagal disalin."))}>Salin nama atau nomor</button>
           {entity && pickedRows.every((row) => metadata?.[row.id]) && <button type="button" onClick={() => setBulk("tag")}>Tambah tag</button>}
@@ -524,18 +584,19 @@ export function ResourceList({ screen, config }: { screen: Screen; config: ListC
         description={filtersActive ? "Ubah atau hapus filter untuk melihat data lain." : offset ? "Kembali ke halaman pertama untuk melihat data." : screen.description}
         action={filtersActive ? <button className="button" onClick={clear}>Hapus filter</button>
           : offset ? <button className="button" onClick={() => update({ offset: "" }, false)}>Halaman pertama</button>
-          : createButton(false)} />}
+          : <>{createButton(false)}{importHref && <Link className="button outline" href={importHref}><Download /> Impor</Link>}</>} />}
     </>)}
     {entity && bulk === "tag" && <TagForm entity={entity} ids={selectedIds} onClose={() => setBulk(undefined)} onSaved={() => { setPicked([]); refresh(); }} />}
     {entity && bulk === "assign" && <AssignmentForm entity={entity} rows={pickedRows.map((row) => ({ id: row.id, branchId: str(row, "branchId") }))}
       onClose={() => setBulk(undefined)} onSaved={() => { setPicked([]); refresh(); }} />}
-    {creatingFull && !edit && <PageHeader title={`${screen.title} / ${config.item} baru`}>
+    {creatingFull && !edit && <PageHeader title={`${config.item} baru`}>
       <button type="button" className="button" onClick={() => update({ new: "", document: "" })}>Kembali</button>
-      {notice && <button type="button" className="button" onClick={() => config.create && void openEdit(() => config.create!(true))}>Coba lagi</button>}
+      {notice && <button type="button" className="button" onClick={() => config.create && void openEdit(async () => ({ ...await config.create!(true), isNew: true }))}>Coba lagi</button>}
     </PageHeader>}
     {creatingFull && notice && <p role="alert" className="notice">{notice}</p>}
-    {edit && <DocumentForm key={`${shown?.id ?? "new"}:${creatingFull}:${edit.title}`} page={!!shown || creatingFull} size={edit.dialogSize} fullHref={!shown && !creatingFull ? edit.fullHref ?? `${pathname}?new=1` : undefined}
-      title={creatingFull ? `${screen.title} / ${config.item} baru` : edit.title} description={edit.description} renderErrorDetails={edit.renderErrorDetails} fields={edit.fields} submitLabel={edit.label}
+    {/* Form lengkap tidak boleh sempat tampil sebagai modal setelah Back: modal itu akan mundur sekali lagi. */}
+    {edit && !(edit.fullOnly && !creatingFull) && <DocumentForm key={`${shown?.id ?? "new"}:${creatingFull}:${edit.title}`} page={editPage} fullPage={creatingFull} pageList={{ label: screen.title, href: pathname }} size={edit.dialogSize} fullHref={!shown && !creatingFull ? edit.fullHref ?? (edit.isNew ? `${pathname}?new=1` : undefined) : undefined}
+      title={edit.title} description={edit.description} renderErrorDetails={edit.renderErrorDetails} fields={edit.fields} submitLabel={edit.label}
       onClose={() => { setEdit(undefined); if (creatingFull) update({ new: "" }); }} onReload={edit.versioned ? () => {
         setEdit(undefined);
         if (detail) void openDetail(detail);

@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -32,7 +33,12 @@ const (
 var AllowedAccentColors = []string{"indigo", "blue", "teal", "emerald", "slate", "amber"}
 var AllowedTableDensities = []string{"compact", "normal", "comfortable"}
 
+var hexColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
 func isAllowedAccentColor(v string) bool {
+	if hexColor.MatchString(v) {
+		return true
+	}
 	for _, c := range AllowedAccentColors {
 		if c == v {
 			return true
@@ -141,7 +147,7 @@ func (s *Service) UpdateCompanyPreferences(ctx context.Context, actor *auth.Acto
 	}
 	accent := strings.TrimSpace(strings.ToLower(in.AccentColor))
 	if !isAllowedAccentColor(accent) {
-		return nil, shared.BadRequest("Warna aksen tidak valid. Pilih salah satu: " + strings.Join(AllowedAccentColors, ", ") + ".")
+		return nil, shared.BadRequest("Warna aksen tidak valid. Pilih salah satu: " + strings.Join(AllowedAccentColors, ", ") + ", atau kode warna seperti #0f766e.")
 	}
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {

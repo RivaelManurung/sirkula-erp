@@ -4,8 +4,9 @@ import { showDate, today } from "@/lib/business-date";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert, Plus, Settings2, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
-import { DataTable, EmptyState } from "@/components/table";
+import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
+import { ActionMenu } from "@/components/action-menu";
 import { Select } from "@/components/select";
 import { useSession } from "@/components/session";
 import { has } from "@/lib/api";
@@ -140,6 +141,8 @@ export function PipelineScreen({ path }: { path: string }) {
                 <span className="muted">{row.subjectName}</span>
                 <span>Rp {formatDecimal(row.value)} · {formatDecimal(row.probability)}%</span>
                 <span className="muted">{row.ownerName}{row.expectedCloseDate && ` · tutup ${showDate(row.expectedCloseDate)}`}</span>
+                {row.expectedCloseDate && row.expectedCloseDate < today() && !["won", "lost"].includes(row.stageKind)
+                  && <Status tone="warn">Lewat perkiraan tutup</Status>}
                 {row.quotationNumber && <span className="muted">Penawaran: {row.quotationNumber}</span>}
                 {row.lossReason && <span className="muted">Alasan kalah: {row.lossReason}</span>}
                 {canEdit && <>
@@ -149,9 +152,11 @@ export function PipelineScreen({ path }: { path: string }) {
                   <div className="crm-card-actions">
                     <button type="button" className="button icon-button" aria-label={`Tahap sebelumnya untuk ${row.title}`} disabled={moving || columnIndex === 0} onClick={() => step(row, -1)}><ChevronLeft /></button>
                     <button type="button" className="button icon-button" aria-label={`Tahap berikutnya untuk ${row.title}`} disabled={moving || columnIndex === columns.length - 1} onClick={() => step(row, 1)}><ChevronRight /></button>
+                    <ActionMenu label="Aksi">
                     <button type="button" className="button" onClick={() => setForm({ kind: "edit", row })}>Ubah</button>
                     <button type="button" className="button" onClick={() => setForm({ kind: "activity", row })}>Aktivitas</button>
                     {!row.quotationId && row.stageKind !== "lost" && <button type="button" className="button" onClick={() => setForm({ kind: "quote", row })}>Penawaran</button>}
+                    </ActionMenu>
                   </div>
                 </>}
               </li>)}
@@ -162,11 +167,11 @@ export function PipelineScreen({ path }: { path: string }) {
 
     {(form?.kind === "create" || editing) && <DocumentForm
       title={editing ? "Ubah peluang" : "Tambah peluang"}
-      description={editing?.subjectName ?? "Pilih lead atau pelanggan. Cabang dan nama mengikuti lead."}
+      description={editing?.subjectName ?? "Pilih calon pelanggan atau pelanggan. Cabang dan nama mengikuti calon pelanggan."}
       fields={[
         ...(editing ? [] : [
-          { name: "leadId", label: "Lead", kind: "select" as const, options: leads.filter((l) => l.status !== "disqualified").map((l) => ({ value: l.id, label: l.companyName || l.name })) },
-          { name: "partyId", label: "Pelanggan (bila bukan dari lead)", kind: "select" as const, options: options(customers) },
+          { name: "leadId", label: "Calon pelanggan", kind: "select" as const, options: leads.filter((l) => l.status !== "disqualified").map((l) => ({ value: l.id, label: l.companyName || l.name })) },
+          { name: "partyId", label: "Pelanggan (bila bukan dari calon pelanggan)", kind: "select" as const, options: options(customers) },
           { name: "branchId", label: "Cabang (bila dari pelanggan)", kind: "select" as const, options: options(branches) },
         ]),
         { name: "title", label: "Judul", value: editing?.title, required: !!editing, hint: editing ? undefined : "Kosongkan untuk memakai nama lead." },

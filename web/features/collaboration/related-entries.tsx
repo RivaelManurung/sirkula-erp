@@ -90,7 +90,7 @@ export function RelatedEntriesScreen({ path }: { path: string }) {
               { key: "postingDate", label: "Tanggal", render: (r) => txt(r, "postingDate") },
               { key: "itemName", label: "Barang", render: (r) => txt(r, "itemName", txt(r, "itemSku")) },
               { key: "warehouseName", label: "Gudang", render: (r) => txt(r, "warehouseName") },
-              { key: "qtyDelta", label: "Qty", numeric: true, render: (r) => formatDecimal(String(r.qtyDelta ?? r.baseQtyDelta ?? "0")) },
+              { key: "qtyDelta", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.qtyDelta ?? r.baseQtyDelta ?? "0")) },
               { key: "sourceType", label: "Sumber", render: (r) => kindLabel(r.sourceType) },
             ]} />}
         </section>

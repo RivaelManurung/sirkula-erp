@@ -2,10 +2,12 @@ package sales
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
 	"sirkula/api/internal/auth"
@@ -247,13 +249,15 @@ func (s *Service) GetCustomerStatement(ctx context.Context, actor *auth.Actor, c
 	}
 
 	var openingStr string
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE(sum(amount), 0)::text
 		FROM open_item_entry
 		WHERE kind = 'receivable' AND party_id = $1
 		  AND branch_id = ANY($2) AND ($3 = '' OR branch_id = $3)
 		  AND posting_date < $4::date
-	`, customerID, actor.BranchIDs, branchID, from).Scan(&openingStr)
+	`, customerID, actor.BranchIDs, branchID, from).Scan(&openingStr); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.Internal("Gagal menghitung saldo awal rekening koran pelanggan.", err)
+	}
 
 	opening := mustDec(openingStr)
 	running := opening
@@ -726,24 +730,30 @@ func (s *Service) GetDashboardQueues(ctx context.Context, actor *auth.Actor, bra
 	today := shared.TodayDate(shared.DefaultTimezone)
 	q := &DashboardQueues{OverdueAmount: "0.00"}
 
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM approval_request
 		WHERE status = 'menunggu' AND branch_id = ANY($1) AND ($2 = '' OR branch_id = $2)
-	`, actor.BranchIDs, branchID).Scan(&q.PendingApprovals)
+	`, actor.BranchIDs, branchID).Scan(&q.PendingApprovals); err != nil {
+		return nil, shared.Internal("Gagal menghitung antrean persetujuan.", err)
+	}
 
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM sales_order
 		WHERE status = 'posted' AND is_short_closed = false
 		  AND branch_id = ANY($1) AND ($2 = '' OR branch_id = $2)
-	`, actor.BranchIDs, branchID).Scan(&q.OpenSalesOrders)
+	`, actor.BranchIDs, branchID).Scan(&q.OpenSalesOrders); err != nil {
+		return nil, shared.Internal("Gagal menghitung pesanan penjualan terbuka.", err)
+	}
 
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM delivery_note
 		WHERE posting_date = $3::date AND status <> 'cancelled'
 		  AND branch_id = ANY($1) AND ($2 = '' OR branch_id = $2)
-	`, actor.BranchIDs, branchID, today).Scan(&q.DeliveriesToday)
+	`, actor.BranchIDs, branchID, today).Scan(&q.DeliveriesToday); err != nil {
+		return nil, shared.Internal("Gagal menghitung pengiriman hari ini.", err)
+	}
 
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		WITH inv_bal AS (
 			SELECT si.id, si.due_date,
 			       COALESCE((SELECT sum(o.amount) FROM open_item_entry o WHERE o.kind='receivable' AND o.target_type='sales_invoice' AND o.target_id=si.id), 0) AS bal
@@ -754,16 +764,22 @@ func (s *Service) GetDashboardQueues(ctx context.Context, actor *auth.Actor, bra
 		       count(*) FILTER (WHERE bal > 0 AND due_date < $3::date),
 		       COALESCE(sum(bal) FILTER (WHERE bal > 0 AND due_date < $3::date), 0)::text
 		FROM inv_bal
-	`, actor.BranchIDs, branchID, today).Scan(&q.UnpaidInvoices, &q.OverdueInvoices, &q.OverdueAmount)
+	`, actor.BranchIDs, branchID, today).Scan(&q.UnpaidInvoices, &q.OverdueInvoices, &q.OverdueAmount); err != nil {
+		return nil, shared.Internal("Gagal menghitung faktur belum lunas.", err)
+	}
 
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM batch WHERE quality_status = 'ditahan'
-	`).Scan(&q.HeldBatches)
+	`).Scan(&q.HeldBatches); err != nil {
+		return nil, shared.Internal("Gagal menghitung batch tertahan.", err)
+	}
 
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM sales_return
 		WHERE status = 'draft' AND branch_id = ANY($1) AND ($2 = '' OR branch_id = $2)
-	`, actor.BranchIDs, branchID).Scan(&q.PendingSalesReturn)
+	`, actor.BranchIDs, branchID).Scan(&q.PendingSalesReturn); err != nil {
+		return nil, shared.Internal("Gagal menghitung retur penjualan draf.", err)
+	}
 
 	return q, nil
 }

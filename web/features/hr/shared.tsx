@@ -73,7 +73,9 @@ export function Table<T extends Row>({ list, title, columns, icon = Inbox, hint 
   if (list.problem) return <div className="form-message" role="alert"><p>{list.problem}</p></div>;
   if (!list.rows) return <EmptyState icon={CircleAlert} title="Memuat…" />;
   if (!list.rows.length) return <EmptyState icon={icon} title={`Belum ada data ${title.toLowerCase()}`} description={hint} />;
-  return <DataTable rows={list.rows} title={title} columns={columns} />;
+  return <DataTable listTools rows={list.rows} title={title} columns={columns.map((column) => column.key === "status" ? {
+    ...column, exportText: (row) => labels[String((row as Record<string, unknown>).status)]?.[0],
+  } : column)} />;
 }
 
 /** State bersama layar SDM: formulir aktif, pesan, dan penanda muat ulang. */

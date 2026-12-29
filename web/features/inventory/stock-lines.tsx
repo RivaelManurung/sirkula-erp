@@ -17,14 +17,14 @@ const byId = (rows: AnyRow[] | undefined) => new Map((rows ?? []).map((row) => [
 
 const lineColumns: [string, string, boolean?][] = [
   ["batchNo", "No. batch"], ["expiryDate", "Kedaluwarsa"], ["serialNo", "No. seri"],
-  ["qty", "Qty", true], ["qtyDelta", "Perubahan qty", true], ["baseQty", "Qty dasar", true],
+  ["qty", "Jumlah", true], ["qtyDelta", "Perubahan jumlah", true], ["baseQty", "Jumlah dasar", true],
   ["receivedBaseQty", "Diterima", true], ["resolvedBaseQty", "Diselesaikan", true],
-  ["systemBaseQty", "Qty sistem", true], ["countedBaseQty", "Qty fisik", true], ["diffBaseQty", "Selisih", true],
+  ["systemBaseQty", "Jumlah sistem", true], ["countedBaseQty", "Jumlah fisik", true], ["diffBaseQty", "Selisih", true],
   ["unitCost", "Biaya satuan", true], ["totalValue", "Nilai", true], ["valueDelta", "Selisih nilai", true],
 ];
 
 /** Baris dokumen stok pada rincian, dengan nama barang, gudang, dan satuan. */
-export function StockDocLines({ lines, hideCountBaseline }: { lines: unknown; hideCountBaseline?: boolean }) {
+export function StockDocLines({ lines, hideCountBaseline, stockCount }: { lines: unknown; hideCountBaseline?: boolean; stockCount?: boolean }) {
   const canCost = has(useSession(), "costing:view");
   const items = byId(useAll("/items"));
   const uoms = byId(useAll("/uoms"));
@@ -34,6 +34,7 @@ export function StockDocLines({ lines, hideCountBaseline }: { lines: unknown; hi
   const columns = lineColumns.filter(([key]) => {
     if (!canCost && ["unitCost", "totalValue", "valueDelta"].includes(key)) return false;
     if (hideCountBaseline && ["systemBaseQty", "diffBaseQty"].includes(key)) return false;
+    if (stockCount && ["systemBaseQty", "countedBaseQty", "diffBaseQty"].includes(key)) return true;
     return rows.some((row) => text(row, key));
   });
   const hasWarehouse = rows.some((row) => row.warehouseId);
@@ -42,8 +43,8 @@ export function StockDocLines({ lines, hideCountBaseline }: { lines: unknown; hi
       {columns.map(([key, label, numeric]) => <th key={key} className={numeric ? "numeric" : undefined}>{label}</th>)}</tr></thead>
     <tbody>{rows.map((row) => <tr key={row.id}>
       <td>{itemLabel(items.get(text(row, "itemId")))}</td>
-      {hasWarehouse && <td>{text(warehouses.get(text(row, "warehouseId")), "code") || "—"}</td>}
-      <td>{text(uoms.get(text(row, "uomId")), "code") || "—"}</td>
+      {hasWarehouse && <td>{text(warehouses.get(text(row, "warehouseId")), "name") || "—"}</td>}
+      <td>{text(uoms.get(text(row, "uomId")), "name") || "—"}</td>
       {columns.map(([key, , numeric]) => <td key={key} className={numeric ? "numeric" : undefined}>
         {text(row, key) ? numeric ? formatDecimal(text(row, key)) : key === "expiryDate" ? showDate(text(row, key)) : text(row, key) : "—"}
       </td>)}
@@ -51,7 +52,7 @@ export function StockDocLines({ lines, hideCountBaseline }: { lines: unknown; hi
   </table></div>;
 }
 
-/** Isian penerimaan transfer (INV-05). Nilainya dikirim lewat input tersembunyi `name`. */
+/** Isian penerimaan transfer. Nilainya dikirim lewat input tersembunyi `name`. */
 export function ReceiveLines({ name, lines, items }: { name: string; lines: TransferLine[]; items: AnyRow[] }) {
   const [values, setValues] = useState(() => initialReceipt(lines));
   const itemById = byId(items);
@@ -72,7 +73,7 @@ export function ReceiveLines({ name, lines, items }: { name: string; lines: Tran
             <td>{allocation ? [allocation.batchNo, allocation.serialNo].filter(Boolean).join(" · ") || "Batch" : "—"}</td>
             <td className="numeric">{formatDecimal(allocation?.baseQty ?? line.baseQty)}</td>
             <td className="numeric">{formatDecimal(remainingBaseQty(line))}</td>
-            <td className="numeric">{input(key, `Qty diterima ${label}`)}</td>
+            <td className="numeric">{input(key, `Jumlah diterima ${label}`)}</td>
           </tr>;
         });
       })}</tbody>
@@ -82,7 +83,7 @@ export function ReceiveLines({ name, lines, items }: { name: string; lines: Tran
 
 const newBatch = "__baru__";
 
-/** Isian baris stok opname (INV-06). Nilainya dikirim sebagai JSON `{ warehouseId, lines }`. */
+/** Isian baris stok opname. Nilainya dikirim sebagai JSON `{ warehouseId, lines }`. */
 export function CountEntry({ name, warehouses, items, fixedWarehouseId, initial }: {
   name: string; warehouses: AnyRow[]; items: AnyRow[]; fixedWarehouseId?: string; initial?: CountLine[];
 }) {
@@ -138,13 +139,13 @@ export function CountEntry({ name, warehouses, items, fixedWarehouseId, initial 
       <span>Gudang *</span>
       <Select required value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setLines([countLine({}, String(next))]); setNext(next + 1); }}>
         <option value="">Pilih gudang</option>
-        {warehouses.map((row) => <option key={row.id} value={row.id}>{text(row, "code")} — {text(row, "name")}</option>)}
+        {warehouses.map((row) => <option key={row.id} value={row.id}>{text(row, "name")}</option>)}
       </Select>
     </label>}
     {error && <p className="form-message" role="alert">{error}</p>}
-    <p className="muted">Qty fisik dalam satuan dasar. Kosongkan bila belum dihitung; isi 0 bila barang tidak ada.</p>
+    <p className="muted">Jumlah fisik dalam satuan dasar. Kosongkan bila belum dihitung; isi 0 bila barang tidak ada.</p>
     <div className="table-region"><table aria-label="Baris hitung">
-      <thead><tr><th>Barang</th><th>Batch / seri</th><th className="numeric">Qty fisik</th><th className="numeric">Biaya satuan (bila lebih)</th><th /></tr></thead>
+      <thead><tr><th>Barang</th><th>Batch / seri</th><th className="numeric">Jumlah fisik</th><th className="numeric">Biaya satuan (bila lebih)</th><th /></tr></thead>
       <tbody>{lines.map((line, index) => {
         const item = itemById.get(line.itemId);
         const lots = (batches ?? []).filter((row) => row.itemId === line.itemId);
@@ -172,7 +173,7 @@ export function CountEntry({ name, warehouses, items, fixedWarehouseId, initial 
             {!!item?.hasSerial && <input aria-label={`Nomor seri baris ${index + 1}`} placeholder="Nomor seri" value={line.serialNo} onChange={(event) => patch(line.key, { serialNo: event.target.value })} />}
             {!item?.hasBatch && !item?.hasSerial && "—"}
           </td>
-          <td className="numeric"><input inputMode="decimal" aria-label={`Qty fisik baris ${index + 1}`} value={line.countedText} onChange={(event) => patch(line.key, { countedText: event.target.value })} /></td>
+          <td className="numeric"><input inputMode="decimal" aria-label={`Jumlah fisik baris ${index + 1}`} value={line.countedText} onChange={(event) => patch(line.key, { countedText: event.target.value })} /></td>
           <td className="numeric"><input inputMode="decimal" aria-label={`Biaya satuan baris ${index + 1}`} value={line.costText} onChange={(event) => patch(line.key, { costText: event.target.value })} /></td>
           <td><button type="button" className="button icon-button" aria-label={`Hapus baris ${index + 1}`} onClick={() => setLines((current) => current.filter((other) => other.key !== line.key))}><Trash2 /></button></td>
         </tr>;

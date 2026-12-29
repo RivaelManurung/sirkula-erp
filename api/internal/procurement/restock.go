@@ -31,6 +31,8 @@ type RestockSuggestion struct {
 	IncomingQty   string `json:"incomingQty"`
 	MinStockQty   string `json:"minStockQty"`
 	MaxStockQty   string `json:"maxStockQty"`
+	ReorderQty    string `json:"reorderQty"`
+	Scope         string `json:"scope"`
 	LeadTimeDays  int    `json:"leadTimeDays"`
 	ProjectedQty  string `json:"projectedQty"`
 	SuggestedQty  string `json:"suggestedQty"`
@@ -54,7 +56,9 @@ type GeneratePRInput struct {
 	Lines      []GeneratePRLineInput `json:"lines"`
 }
 
-// GetRestockSuggestions computes restock suggestions for stock items where min_stock_qty > 0 or projectedQty < minStockQty (INV-09).
+// GetRestockSuggestions computes restock suggestions for stock items where min_stock_qty > 0 (INV-09).
+// Only active regular warehouses are included (transit and quarantine are excluded).
+// When warehouseID is empty, balances are aggregated globally per item across accessible regular warehouses.
 func (s *Service) GetRestockSuggestions(ctx context.Context, actor *auth.Actor, branchID, warehouseID string) ([]RestockSuggestion, error) {
 	branchID = strings.TrimSpace(branchID)
 	permissions := []string{"inventory:view", "purchase_orders:view"}
@@ -62,51 +66,116 @@ func (s *Service) GetRestockSuggestions(ctx context.Context, actor *auth.Actor, 
 		return nil, err
 	}
 	warehouseID = strings.TrimSpace(warehouseID)
+	scope := "global"
+	if warehouseID != "" {
+		scope = "warehouse"
+	}
 
-	where := `WHERE w.branch_id = ANY($1) AND i.item_type = 'stock' AND i.active = true AND i.is_template = false AND i.is_bundle = false`
+	whWhere := `w.branch_id = ANY($1) AND w.active = true AND w.type = 'regular'`
 	args := []any{actor.AllowedBranchIDsForAny(permissions...)}
 	idx := 2
 	if branchID != "" {
-		where += fmt.Sprintf(" AND w.branch_id = $%d", idx)
+		whWhere += fmt.Sprintf(" AND w.branch_id = $%d", idx)
 		args = append(args, branchID)
 		idx++
 	}
 	if warehouseID != "" {
-		where += fmt.Sprintf(" AND w.id = $%d", idx)
+		whWhere += fmt.Sprintf(" AND w.id = $%d", idx)
 		args = append(args, warehouseID)
 		idx++
 	}
 
-	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
-		WITH incoming AS (
-			SELECT pol.item_id,
-			       COALESCE(pol.warehouse_id, po.warehouse_id) AS warehouse_id,
-			       SUM(GREATEST(pol.qty - pol.qty_received, 0) * pol.conversion_factor) AS incoming_qty
-			FROM purchase_order_line pol
-			JOIN purchase_order po ON po.id = pol.po_id
-			WHERE po.status IN ('approved', 'posted')
-			  AND po.short_closed = false
-			  AND pol.qty > pol.qty_received
-			GROUP BY pol.item_id, COALESCE(pol.warehouse_id, po.warehouse_id)
-		)
-		SELECT i.id, i.sku, i.name, i.base_uom_id, u.code,
-		       w.branch_id, b.code, w.id, w.name,
-		       COALESCE(sb.qty, 0)::text,
-		       COALESCE(sb.reserved_qty, 0)::text,
-		       COALESCE(inc.incoming_qty, 0)::text,
-		       COALESCE(i.min_stock_qty, 0)::text,
-		       COALESCE(i.max_stock_qty, 0)::text,
-		       COALESCE(i.lead_time_days, 0)
-		FROM item i
-		JOIN uom u ON u.id = i.base_uom_id
-		CROSS JOIN warehouse w
-		JOIN branch b ON b.id = w.branch_id
-		LEFT JOIN stock_balance sb ON sb.item_id = i.id AND sb.warehouse_id = w.id
-		LEFT JOIN incoming inc ON inc.item_id = i.id AND inc.warehouse_id = w.id
-		%s
-		  AND (COALESCE(i.min_stock_qty, 0) > 0 OR COALESCE(sb.qty, 0) - COALESCE(sb.reserved_qty, 0) + COALESCE(inc.incoming_qty, 0) < COALESCE(i.min_stock_qty, 0))
-		ORDER BY b.code ASC, w.name ASC, i.sku ASC
-	`, where), args...)
+	var query string
+	if warehouseID != "" {
+		// A-04: item.min_stock_qty is a global threshold across all regular warehouses.
+		// Do not apply the global minimum to a single warehouse; when filtered by warehouse,
+		// only surface items with a negative projected balance in that warehouse.
+		query = fmt.Sprintf(`
+			WITH incoming AS (
+				SELECT pol.item_id,
+				       COALESCE(pol.warehouse_id, po.warehouse_id) AS warehouse_id,
+				       SUM(GREATEST(pol.qty - pol.qty_received, 0) * pol.conversion_factor) AS incoming_qty
+				FROM purchase_order_line pol
+				JOIN purchase_order po ON po.id = pol.po_id
+				WHERE po.status IN ('approved', 'posted')
+				  AND po.short_closed = false
+				  AND pol.qty > pol.qty_received
+				GROUP BY pol.item_id, COALESCE(pol.warehouse_id, po.warehouse_id)
+			)
+			SELECT i.id, i.sku, i.name, i.base_uom_id, u.code,
+			       w.branch_id, b.code, w.id, w.name,
+			       COALESCE(sb.qty, 0)::text,
+			       COALESCE(sb.reserved_qty, 0)::text,
+			       COALESCE(inc.incoming_qty, 0)::text,
+			       '0'::text,
+			       '0'::text,
+			       COALESCE(i.reorder_qty, 0)::text,
+			       COALESCE(i.lead_time_days, 0)
+			FROM item i
+			JOIN uom u ON u.id = i.base_uom_id
+			CROSS JOIN warehouse w
+			JOIN branch b ON b.id = w.branch_id
+			LEFT JOIN stock_balance sb ON sb.item_id = i.id AND sb.warehouse_id = w.id
+			LEFT JOIN incoming inc ON inc.item_id = i.id AND inc.warehouse_id = w.id
+			WHERE %s
+			  AND i.item_type = 'stock' AND i.active = true AND i.is_template = false AND i.is_bundle = false
+			  AND (COALESCE(sb.qty, 0) - COALESCE(sb.reserved_qty, 0) + COALESCE(inc.incoming_qty, 0)) < 0
+			ORDER BY b.code ASC, w.name ASC, i.sku ASC
+		`, whWhere)
+	} else {
+		query = fmt.Sprintf(`
+			WITH reg_wh AS (
+				SELECT w.id, w.branch_id, b.code AS branch_code, w.name AS warehouse_name
+				FROM warehouse w
+				JOIN branch b ON b.id = w.branch_id
+				WHERE %s
+			),
+			primary_wh AS (
+				SELECT id, branch_id, branch_code, warehouse_name
+				FROM reg_wh
+				ORDER BY branch_code ASC, warehouse_name ASC, id ASC
+				LIMIT 1
+			),
+			bal AS (
+				SELECT sb.item_id,
+				       COALESCE(SUM(sb.qty), 0) AS on_hand_qty,
+				       COALESCE(SUM(sb.reserved_qty), 0) AS reserved_qty
+				FROM stock_balance sb
+				JOIN reg_wh w ON w.id = sb.warehouse_id
+				GROUP BY sb.item_id
+			),
+			incoming AS (
+				SELECT pol.item_id,
+				       SUM(GREATEST(pol.qty - pol.qty_received, 0) * pol.conversion_factor) AS incoming_qty
+				FROM purchase_order_line pol
+				JOIN purchase_order po ON po.id = pol.po_id
+				JOIN reg_wh w ON w.id = COALESCE(pol.warehouse_id, po.warehouse_id)
+				WHERE po.status IN ('approved', 'posted')
+				  AND po.short_closed = false
+				  AND pol.qty > pol.qty_received
+				GROUP BY pol.item_id
+			)
+			SELECT i.id, i.sku, i.name, i.base_uom_id, u.code,
+			       pw.branch_id, pw.branch_code, pw.id, pw.warehouse_name,
+			       COALESCE(bal.on_hand_qty, 0)::text,
+			       COALESCE(bal.reserved_qty, 0)::text,
+			       COALESCE(inc.incoming_qty, 0)::text,
+			       COALESCE(i.min_stock_qty, 0)::text,
+			       COALESCE(i.max_stock_qty, 0)::text,
+			       COALESCE(i.reorder_qty, 0)::text,
+			       COALESCE(i.lead_time_days, 0)
+			FROM item i
+			JOIN uom u ON u.id = i.base_uom_id
+			JOIN primary_wh pw ON true
+			LEFT JOIN bal ON bal.item_id = i.id
+			LEFT JOIN incoming inc ON inc.item_id = i.id
+			WHERE i.item_type = 'stock' AND i.active = true AND i.is_template = false AND i.is_bundle = false
+			  AND (COALESCE(i.min_stock_qty, 0) > 0 OR COALESCE(bal.on_hand_qty, 0) - COALESCE(bal.reserved_qty, 0) + COALESCE(inc.incoming_qty, 0) < COALESCE(i.min_stock_qty, 0))
+			ORDER BY i.sku ASC
+		`, whWhere)
+	}
+
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, shared.Internal("Gagal menghitung saran restock.", err)
 	}
@@ -118,14 +187,14 @@ func (s *Service) GetRestockSuggestions(ctx context.Context, actor *auth.Actor, 
 			itemID, sku, itemName, uomID, uomCode string
 			bID, bCode, wID, wName                string
 			onHandStr, reservedStr, incomingStr   string
-			minStr, maxStr                        string
+			minStr, maxStr, reorderStr            string
 			leadTimeDays                          int
 		)
 		if err := rows.Scan(
 			&itemID, &sku, &itemName, &uomID, &uomCode,
 			&bID, &bCode, &wID, &wName,
 			&onHandStr, &reservedStr, &incomingStr,
-			&minStr, &maxStr, &leadTimeDays,
+			&minStr, &maxStr, &reorderStr, &leadTimeDays,
 		); err != nil {
 			return nil, shared.Internal("Gagal memindai saran restock.", err)
 		}
@@ -135,6 +204,7 @@ func (s *Service) GetRestockSuggestions(ctx context.Context, actor *auth.Actor, 
 		incoming, _ := decimal.NewFromString(incomingStr)
 		minQty, _ := decimal.NewFromString(minStr)
 		maxQty, _ := decimal.NewFromString(maxStr)
+		reorderQty, _ := decimal.NewFromString(reorderStr)
 
 		projected := onHand.Sub(reserved).Add(incoming)
 		if !minQty.IsPositive() && !projected.LessThan(minQty) {
@@ -143,11 +213,18 @@ func (s *Service) GetRestockSuggestions(ctx context.Context, actor *auth.Actor, 
 
 		suggested := decimal.Zero
 		if projected.LessThan(minQty) {
-			target := minQty
+			shortage := minQty.Sub(projected)
 			if maxQty.GreaterThan(minQty) {
-				target = maxQty
+				suggested = maxQty.Sub(projected)
+			} else if reorderQty.IsPositive() {
+				// Use configured reorder_qty as minimum order quantity / batch when max is unset.
+				suggested = shortage
+				if suggested.LessThan(reorderQty) {
+					suggested = reorderQty
+				}
+			} else {
+				suggested = shortage
 			}
-			suggested = target.Sub(projected)
 		}
 
 		out = append(out, RestockSuggestion{
@@ -165,6 +242,8 @@ func (s *Service) GetRestockSuggestions(ctx context.Context, actor *auth.Actor, 
 			IncomingQty:   shared.FormatQty(incoming),
 			MinStockQty:   shared.FormatQty(minQty),
 			MaxStockQty:   shared.FormatQty(maxQty),
+			ReorderQty:    shared.FormatQty(reorderQty),
+			Scope:         scope,
 			LeadTimeDays:  leadTimeDays,
 			ProjectedQty:  shared.FormatQty(projected),
 			SuggestedQty:  shared.FormatQty(suggested),

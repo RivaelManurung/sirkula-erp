@@ -24,7 +24,7 @@ const sourceLabels: Record<string, string> = {
   repack: "Rakit/pecah",
 };
 
-/** Hasil jejak batch/seri (INV-24) tanpa menampilkan ID database. */
+/** Hasil jejak batch/seri tanpa menampilkan ID database. */
 export function BatchTraceResult({ result }: { result: Row }) {
   const head = (result.batch ?? result.serial) as Row | undefined;
   const serial = result.serial as Row | undefined;
@@ -52,20 +52,20 @@ export function BatchTraceResult({ result }: { result: Row }) {
       {summary.map(([label, value]) => [<dt key={label}>{label}</dt>, <dd key={`${label}-value`}>{value}</dd>])}
     </dl>
     {table("Pelanggan terdampak", result.affectedCustomers, [
-      column("customerName", "Pelanggan"), column("docNumber", "Surat jalan"), column("docDate", "Tanggal"), qty("qty", "Qty"),
+      column("customerName", "Pelanggan"), column("docNumber", "Surat jalan"), column("docDate", "Tanggal"), qty("qty", "Jumlah"),
     ])}
     {table("Surat jalan", result.deliveryNotes, [
-      column("docNumber", "Nomor"), column("customerName", "Pelanggan"), column("docDate", "Tanggal"), qty("qty", "Qty"),
+      column("docNumber", "Nomor"), column("customerName", "Pelanggan"), column("docDate", "Tanggal"), qty("qty", "Jumlah"),
     ])}
     {table("Retur penjualan", result.salesReturns, [
-      column("docNumber", "Nomor"), column("customerName", "Pelanggan"), column("docDate", "Tanggal"), qty("qty", "Qty"),
+      column("docNumber", "Nomor"), column("customerName", "Pelanggan"), column("docDate", "Tanggal"), qty("qty", "Jumlah"),
     ])}
-    {table("Saldo per gudang", result.balances, [column("warehouseName", "Gudang"), qty("qty", "Qty")])}
+    {table("Saldo per gudang", result.balances, [column("warehouseName", "Gudang"), qty("qty", "Jumlah")])}
     {table("Riwayat pergerakan", result.movements, [
       column("postingDate", "Tanggal"),
       { key: "sourceType", label: "Sumber", render: (row) => sourceLabels[String(row.sourceType ?? "").toLowerCase()] ?? "Lainnya" },
       column("warehouseName", "Gudang"),
-      qty("qtyDelta", "Qty"),
+      qty("qtyDelta", "Jumlah"),
     ])}
   </>;
 }

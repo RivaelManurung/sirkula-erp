@@ -156,7 +156,7 @@ func commitPurchaseOrdersTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, r
 
 			qty, err := decimal.NewFromString(strings.TrimSpace(r["qty"]))
 			if err != nil || !qty.IsPositive() {
-				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty harus lebih dari 0.", entry.rowNo))
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: jumlah harus lebih dari 0.", entry.rowNo))
 			}
 			var isIntOnly bool
 			if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {

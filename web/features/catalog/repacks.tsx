@@ -98,12 +98,12 @@ export function RepacksScreen({ path }: { path: string }) {
         title="Buat Rakit/Pecah (Repack)"
         submitLabel="Simpan Draf"
         fields={[
-          { name: "warehouseId", label: "Gudang (menentukan cabang)", kind: "select", required: true, value: warehouses[0]?.id ?? "", options: warehouses.map((w) => ({ value: w.id, label: [w.name, branches.find((b) => b.id === w.branchId)?.name].filter(Boolean).join(" — ") })) },
+          { name: "warehouseId", label: "Gudang (menentukan cabang)", kind: "select", required: true, options: warehouses.map((w) => ({ value: w.id, label: [w.name, branches.find((b) => b.id === w.branchId)?.name].filter(Boolean).join(" — ") })) },
           { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: today() },
-          { name: "inItemId", label: "Barang bahan (keluar)", kind: "select", required: true, value: items[0]?.id ?? "", options: itemOptions(items) },
-          { name: "inQty", label: "Qty bahan", kind: "decimal", required: true, value: "1.00" },
-          { name: "outItemId", label: "Barang hasil (masuk)", kind: "select", required: true, value: items[1]?.id ?? items[0]?.id ?? "", options: itemOptions(items) },
-          { name: "outQty", label: "Qty hasil", kind: "decimal", required: true, value: "1.00" },
+          { name: "inItemId", label: "Barang bahan (keluar)", kind: "select", required: true, options: itemOptions(items) },
+          { name: "inQty", label: "Jumlah bahan", kind: "decimal", required: true, value: "1.00" },
+          { name: "outItemId", label: "Barang hasil (masuk)", kind: "select", required: true, options: itemOptions(items) },
+          { name: "outQty", label: "Jumlah hasil", kind: "decimal", required: true, value: "1.00" },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}
         onClose={() => setShowCreate(false)}

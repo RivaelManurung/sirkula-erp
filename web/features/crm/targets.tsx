@@ -43,7 +43,7 @@ export function SalesTargetsScreen({ path }: { path: string }) {
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat target…" />
       : rows.length === 0 ? <EmptyState icon={TargetIcon} title="Belum ada target" />
-      : <DataTable rows={rows} title="Target dan komisi" columns={[
+      : <DataTable listTools rows={rows} title="Target dan komisi" columns={[
         { key: "userName", label: "Sales", render: (r) => r.userName },
         { key: "branchName", label: "Cabang", render: (r) => r.branchName },
         { key: "periodStart", label: "Mulai", render: (r) => showDate(r.periodStart) },

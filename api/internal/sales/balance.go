@@ -87,7 +87,7 @@ func checkDeliveryInvoiceTx(ctx context.Context, tx pgx.Tx, branchID, customerID
 		asked[r.dnLineID] = asked[r.dnLineID].Add(r.baseQty)
 		rem := mustDec(base).Sub(mustDec(invoiced))
 		if asked[r.dnLineID].GreaterThan(rem) {
-			return shared.Conflict(fmt.Sprintf("Qty ditagih (%s) melebihi qty terkirim yang belum difaktur (%s).", qtyStr(asked[r.dnLineID]), qtyStr(rem)))
+			return shared.Conflict(fmt.Sprintf("Jumlah ditagih (%s) melebihi jumlah terkirim yang belum difaktur (%s).", qtyStr(asked[r.dnLineID]), qtyStr(rem)))
 		}
 	}
 	return nil

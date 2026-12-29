@@ -906,7 +906,7 @@ func (s *Service) PostDeliveryNote(ctx context.Context, actor *auth.Actor, id st
 		return nil, err
 	}
 	if cs.Frozen {
-		msg := "Pelanggan sedang dibekukan; surat jalan tidak dapat diposting (SAL-29)."
+		msg := "Pelanggan sedang dibekukan; surat jalan tidak dapat diposting."
 		if cs.FrozenReason != nil && *cs.FrozenReason != "" {
 			msg += " Alasan: " + *cs.FrozenReason
 		}
@@ -926,7 +926,7 @@ func (s *Service) PostDeliveryNote(ctx context.Context, actor *auth.Actor, id st
 			return nil, shared.Conflict("Pesanan penjualan rujukan belum berstatus posted.")
 		}
 		if isHeld {
-			msg := "Pesanan penjualan sedang ditahan; surat jalan tidak dapat diposting (SAL-29)."
+			msg := "Pesanan penjualan sedang ditahan; surat jalan tidak dapat diposting."
 			if holdReason != nil && *holdReason != "" {
 				msg += " Alasan: " + *holdReason
 			}
@@ -937,12 +937,15 @@ func (s *Service) PostDeliveryNote(ctx context.Context, actor *auth.Actor, id st
 	// Verify warehouse types are 'regular' (BR-17) and collect sorted (item_id, warehouse_id) keys for locking (AC-08)
 	keySet := map[resKey]bool{}
 	for _, ln := range dn.Lines {
+		if !mustDec(ln.Qty).IsPositive() || !mustDec(ln.BaseQty).IsPositive() {
+			return nil, shared.BadRequest("Jumlah pada setiap baris surat jalan harus lebih dari 0.")
+		}
 		var whType string
 		if err := tx.QueryRow(ctx, `SELECT type FROM warehouse WHERE id = $1`, ln.WarehouseID).Scan(&whType); err != nil {
 			return nil, shared.BadRequest("Gudang tidak ditemukan.")
 		}
 		if whType != "regular" {
-			return nil, shared.Conflict("Surat jalan hanya dapat mengeluarkan barang dari gudang biasa (regular) (BR-17).")
+			return nil, shared.Conflict("Surat jalan hanya dapat mengeluarkan barang dari gudang biasa (regular).")
 		}
 		keySet[resKey{ItemID: ln.ItemID, WarehouseID: ln.WarehouseID}] = true
 	}
@@ -1037,16 +1040,16 @@ func (s *Service) PostDeliveryNote(ctx context.Context, actor *auth.Actor, id st
 					return nil, shared.NotFound("Batch tidak ditemukan.")
 				}
 				if qStatus != "tersedia" {
-					return nil, shared.Conflict(fmt.Sprintf("Batch berstatus mutu '%s' tidak dapat dikirim (AC-45).", qStatus))
+					return nil, shared.Conflict(fmt.Sprintf("Batch berstatus mutu '%s' tidak dapat dikirim.", qStatus))
 				}
 				if expStr != nil && *expStr != "" {
 					expTime, err := time.Parse("2006-01-02", *expStr)
 					if err == nil {
 						if expTime.Before(postingDateTime) {
-							return nil, shared.Conflict(fmt.Sprintf("Batch sudah kedaluwarsa (%s) dan tidak dapat dikirim (BR-19, AC-44).", *expStr))
+							return nil, shared.Conflict(fmt.Sprintf("Batch sudah kedaluwarsa (%s) dan tidak dapat dikirim.", *expStr))
 						}
 						if minDays > 0 && expTime.Before(minExpiry) {
-							return nil, shared.Conflict(fmt.Sprintf("Sisa umur simpan batch (%s) kurang dari minimum %d hari (INV-26).", *expStr, minDays))
+							return nil, shared.Conflict(fmt.Sprintf("Sisa umur simpan batch (%s) kurang dari minimum %d hari.", *expStr, minDays))
 						}
 					}
 				}
@@ -1131,7 +1134,7 @@ func (s *Service) PostDeliveryNote(ctx context.Context, actor *auth.Actor, id st
 		if unreservedNeed.IsPositive() {
 			freeQty := st.Qty.Sub(st.Reserved)
 			if freeQty.LessThan(unreservedNeed) {
-				return nil, shared.Conflict(fmt.Sprintf("Stok tidak mencukupi (tersedia bebas %s, dibutuhkan %s) (BR-18).", qtyStr(freeQty), qtyStr(unreservedNeed)))
+				return nil, shared.Conflict(fmt.Sprintf("Stok tidak mencukupi (tersedia bebas %s, dibutuhkan %s).", qtyStr(freeQty), qtyStr(unreservedNeed)))
 			}
 		}
 
@@ -1286,18 +1289,24 @@ func (s *Service) CancelDeliveryNote(ctx context.Context, actor *auth.Actor, id 
 	var revJEID *string
 	if dn.Status == "posted" {
 		var invCount, retCount int
-		_ = tx.QueryRow(ctx, `SELECT count(*) FROM sales_invoice WHERE delivery_note_id = $1 AND status = 'posted'`, id).Scan(&invCount)
-		_ = tx.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM sales_invoice WHERE delivery_note_id = $1 AND status = 'posted'`, id).Scan(&invCount); err != nil {
+			return nil, shared.Internal("Gagal memeriksa faktur terkait surat jalan.", err)
+		}
+		if err := tx.QueryRow(ctx, `
 			SELECT count(*) FROM sales_invoice_line sil
 			JOIN sales_invoice si ON si.id = sil.sales_invoice_id
 			JOIN delivery_note_line dnl ON dnl.id = sil.delivery_note_line_id
 			WHERE dnl.delivery_note_id = $1 AND si.status = 'posted'
-		`, id).Scan(&retCount)
+		`, id).Scan(&retCount); err != nil {
+			return nil, shared.Internal("Gagal memeriksa baris faktur terkait surat jalan.", err)
+		}
 		if invCount > 0 || retCount > 0 {
 			return nil, shared.Conflict("Surat jalan tidak dapat dibatalkan karena sudah dirujuk oleh faktur penjualan terposting.")
 		}
 		var sretCount int
-		_ = tx.QueryRow(ctx, `SELECT count(*) FROM sales_return WHERE delivery_note_id = $1 AND status = 'posted'`, id).Scan(&sretCount)
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM sales_return WHERE delivery_note_id = $1 AND status = 'posted'`, id).Scan(&sretCount); err != nil {
+			return nil, shared.Internal("Gagal memeriksa retur terkait surat jalan.", err)
+		}
 		if sretCount > 0 {
 			return nil, shared.Conflict("Surat jalan tidak dapat dibatalkan karena sudah memiliki retur penjualan terposting.")
 		}

@@ -95,7 +95,7 @@ func (s *Service) GetPeriodChecklist(ctx context.Context, actor *auth.Actor, per
 
 	// 1. Draft/pending documents in period (C-11: sertakan hingga 20 dokumen tertunda)
 	var pendingDocs int
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT (
 			SELECT count(*) FROM expense_claim WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
 		) + (
@@ -107,16 +107,18 @@ func (s *Service) GetPeriodChecklist(ctx context.Context, actor *auth.Actor, per
 		) + (
 			SELECT count(*) FROM pos_sale WHERE posting_date BETWEEN $1::date AND $2::date AND status = 'draft'
 		)
-	`, startDate, endDate).Scan(&pendingDocs)
+	`, startDate, endDate).Scan(&pendingDocs); err != nil {
+		return nil, shared.Internal("Gagal menghitung dokumen yang belum diposting.", err)
+	}
 	var pendingList []PendingDocSummary
 	if pendingDocs > 0 {
-		if pdRows, qerr := s.pool.Query(ctx, `
+		pdRows, qerr := s.pool.Query(ctx, `
 			SELECT doc_type, doc_number, doc_date, status FROM (
 				SELECT 'expense_claim' AS doc_type, COALESCE(number, id) AS doc_number, posting_date::text AS doc_date, status FROM expense_claim WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
 				UNION ALL
 				SELECT 'vendor_bill', COALESCE(number, id), posting_date::text, status FROM vendor_bill WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
 				UNION ALL
-				SELECT 'sales_invoice', COALESCE(number, id), posting_date::text, status FROM sales_invoice WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
+				SELECT 'sales_invoice', COALESCE(doc_number, id), posting_date::text, status FROM sales_invoice WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
 				UNION ALL
 				SELECT 'payment', COALESCE(number, id), posting_date::text, status FROM payment WHERE posting_date BETWEEN $1::date AND $2::date AND status IN ('draft', 'pending_approval')
 				UNION ALL
@@ -124,31 +126,39 @@ func (s *Service) GetPeriodChecklist(ctx context.Context, actor *auth.Actor, per
 			) t
 			ORDER BY doc_date, doc_type, doc_number
 			LIMIT 20
-		`, startDate, endDate); qerr == nil {
-			defer pdRows.Close()
-			for pdRows.Next() {
-				var pd PendingDocSummary
-				if err := pdRows.Scan(&pd.DocType, &pd.DocNumber, &pd.DocDate, &pd.Status); err == nil {
-					pendingList = append(pendingList, pd)
-				}
+		`, startDate, endDate)
+		if qerr != nil {
+			return nil, shared.Internal("Gagal membaca daftar dokumen yang belum diposting.", qerr)
+		}
+		defer pdRows.Close()
+		for pdRows.Next() {
+			var pd PendingDocSummary
+			if err := pdRows.Scan(&pd.DocType, &pd.DocNumber, &pd.DocDate, &pd.Status); err != nil {
+				return nil, shared.Internal("Gagal memindai dokumen yang belum diposting.", err)
 			}
+			pendingList = append(pendingList, pd)
+		}
+		if err := pdRows.Err(); err != nil {
+			return nil, shared.Internal("Gagal membaca daftar dokumen yang belum diposting.", err)
 		}
 	}
 	items = append(items, ChecklistItem{
 		Code:         "NO_PENDING_DOCS",
-		Label:        "Tidak ada dokumen draft/menunggu di periode",
+		Label:        "Tidak ada dokumen draf/menunggu di periode",
 		Passed:       pendingDocs == 0,
-		Details:      fmt.Sprintf("%d dokumen belum diposting/dibatalkan", pendingDocs),
+		Details:      fmt.Sprintf("%d dokumen belum diposting atau dibatalkan", pendingDocs),
 		PendingCount: pendingDocs,
 		PendingDocs:  pendingList,
 	})
 
 	// 2. Bank statements finalized
 	var openStatements int
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM bank_statement
 		WHERE period_end BETWEEN $1::date AND $2::date AND status <> 'finalized'
-	`, startDate, endDate).Scan(&openStatements)
+	`, startDate, endDate).Scan(&openStatements); err != nil {
+		return nil, shared.Internal("Gagal memeriksa status rekening koran.", err)
+	}
 	items = append(items, ChecklistItem{
 		Code:    "BANK_RECONCILED",
 		Label:   "Semua rekening koran periode telah difinalisasi",
@@ -156,45 +166,51 @@ func (s *Service) GetPeriodChecklist(ctx context.Context, actor *auth.Actor, per
 		Details: fmt.Sprintf("%d rekening koran belum final", openStatements),
 	})
 
-	// 3. Stock ledger value as of endDate = GL stock + stock_transit accounts (INV-T06, C-11)
+	// 3. Stock ledger value as of endDate = GL stock + stock_transit accounts
 	var stockValStr, glStockStr string
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE(sum(value_delta), 0)::text
 		FROM stock_ledger
 		WHERE posting_date <= $1::date
-	`, endDate).Scan(&stockValStr)
-	_ = s.pool.QueryRow(ctx, `
+	`, endDate).Scan(&stockValStr); err != nil {
+		return nil, shared.Internal("Gagal menghitung nilai buku stok.", err)
+	}
+	if err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE(sum(jl.debit - jl.credit), 0)::text
 		FROM journal_line jl
 		JOIN journal_entry je ON je.id = jl.entry_id
 		JOIN account a ON a.id = jl.account_id
 		WHERE a.account_type IN ('stock', 'stock_transit') AND je.posting_date <= $1::date
-	`, endDate).Scan(&glStockStr)
+	`, endDate).Scan(&glStockStr); err != nil {
+		return nil, shared.Internal("Gagal menghitung saldo persediaan di buku besar.", err)
+	}
 	stockVal, _ := decimal.NewFromString(stockValStr)
 	glStock, _ := decimal.NewFromString(glStockStr)
 	stockDiff := stockVal.Sub(glStock)
 	items = append(items, ChecklistItem{
 		Code:    "STOCK_EQ_GL",
-		Label:   "Saldo persediaan = Buku Besar (INV-T06)",
+		Label:   "Saldo persediaan = Buku Besar",
 		Passed:  stockDiff.IsZero(),
 		Details: fmt.Sprintf("Stok: %s, GL: %s, Selisih: %s", shared.FormatMoney(stockVal), shared.FormatMoney(glStock), shared.FormatMoney(stockDiff)),
 	})
 
 	// 4. Opening clearing balance = 0
 	var clearingStr string
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE(sum(jl.debit - jl.credit), 0)::text
 		FROM journal_line jl
 		JOIN journal_entry je ON je.id = jl.entry_id
 		JOIN account a ON a.id = jl.account_id
 		WHERE a.account_type = 'opening_clearing' AND je.posting_date <= $1::date
-	`, endDate).Scan(&clearingStr)
+	`, endDate).Scan(&clearingStr); err != nil {
+		return nil, shared.Internal("Gagal menghitung saldo akun penampung saldo awal.", err)
+	}
 	clearingBal, _ := decimal.NewFromString(clearingStr)
 	items = append(items, ChecklistItem{
 		Code:    "OPENING_CLEARING_ZERO",
 		Label:   "Saldo akun penampung saldo awal nol",
 		Passed:  clearingBal.IsZero(),
-		Details: fmt.Sprintf("Saldo opening_clearing: %s", shared.FormatMoney(clearingBal)),
+		Details: fmt.Sprintf("Saldo akun penampung saldo awal: %s", shared.FormatMoney(clearingBal)),
 	})
 
 	allPassed := true
@@ -281,11 +297,13 @@ func (s *Service) GetYearChecklist(ctx context.Context, actor *auth.Actor, fisca
 	items := []ChecklistItem{}
 
 	var unlockedPeriods int
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM accounting_period
 		WHERE (fiscal_year_id = $1 OR (start_date >= $2::date AND end_date <= $3::date))
 		  AND status <> 'locked'
-	`, fiscalYearID, startDate, endDate).Scan(&unlockedPeriods)
+	`, fiscalYearID, startDate, endDate).Scan(&unlockedPeriods); err != nil {
+		return nil, shared.Internal("Gagal memeriksa status periode tahun buku.", err)
+	}
 	items = append(items, ChecklistItem{
 		Code:    "ALL_PERIODS_LOCKED",
 		Label:   "Seluruh periode dalam tahun buku sudah terkunci",
@@ -294,10 +312,12 @@ func (s *Service) GetYearChecklist(ctx context.Context, actor *auth.Actor, fisca
 	})
 
 	var prevOpen int
-	_ = s.pool.QueryRow(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM fiscal_year
 		WHERE end_date < $1::date AND status <> 'closed'
-	`, startDate).Scan(&prevOpen)
+	`, startDate).Scan(&prevOpen); err != nil {
+		return nil, shared.Internal("Gagal memeriksa status tahun buku sebelumnya.", err)
+	}
 	items = append(items, ChecklistItem{
 		Code:    "PREVIOUS_YEAR_CLOSED",
 		Label:   "Tahun buku sebelumnya sudah ditutup",
@@ -707,11 +727,13 @@ func (s *Service) ReopenFiscalYear(ctx context.Context, actor *auth.Actor, fisca
 				return err
 			}
 			var revID string
-			_ = tx.QueryRow(ctx, `
+			if err := tx.QueryRow(ctx, `
 				SELECT id FROM journal_entry
 				WHERE source_type = 'fiscal_year_closing' AND source_id = $1 AND purpose = 'reverse'
 				LIMIT 1
-			`, c.id).Scan(&revID)
+			`, c.id).Scan(&revID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return shared.Internal("Gagal membaca jurnal pembalik tutup tahun.", err)
+			}
 			if revID != "" {
 				revIDPtr = &revID
 			}

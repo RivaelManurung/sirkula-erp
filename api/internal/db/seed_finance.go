@@ -73,6 +73,16 @@ func SeedFinance(ctx context.Context, connStr string) error {
 		}
 	}
 
+	// Ensure dedicated reimbursement payable account exists (C-01).
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO account (id, parent_id, code, name, root_type, account_type, is_group, currency, cash_flow_category, active, frozen)
+		SELECT 'acc-2-1440', p.id, '2-1440', 'Utang Reimbursement Karyawan', 'liability', 'other', false, 'IDR', 'operating', true, false
+		FROM account p WHERE p.code = '2-1000'
+		ON CONFLICT (code) DO NOTHING
+	`); err != nil {
+		return fmt.Errorf("seed account 2-1440: %w", err)
+	}
+
 	// Ensure F4 account mappings if the target accounts exist.
 	type mappingSeed struct {
 		scopeType  string
@@ -81,9 +91,9 @@ func SeedFinance(ctx context.Context, connStr string) error {
 		codes      []string
 	}
 	mappings := []mappingSeed{
-		{"transaction", "closing", "retained_earnings", []string{"3200", "3100", "3000"}},
-		{"transaction", "petty_cash", "cash_variance", []string{"6900", "6100", "6000"}},
-		{"transaction", "petty_cash", "reimbursement_payable", []string{"2190", "2110", "2100"}},
+		{"transaction", "closing", "retained_earnings", []string{"3-2000", "3-1000", "3200", "3100", "3000"}},
+		{"transaction", "petty_cash", "cash_variance", []string{"5-9000", "5-2900", "6900", "6100", "6000"}},
+		{"transaction", "petty_cash", "reimbursement_payable", []string{"2-1440", "2-1100", "2190", "2110", "2100"}},
 	}
 	for _, m := range mappings {
 		var accID string

@@ -260,16 +260,18 @@ export function buildRevisePOLinesPayload(
   });
 }
 
-export type TaxRateLike = { ratePercent: string; effectiveFrom: string; effectiveTo?: string | null };
+export type TaxRateLike = { ratePercent: string; effectiveFrom: string; effectiveTo?: string | null; dppNumerator?: number; dppDenominator?: number };
 
 /** Pilih tarif pajak yang berlaku pada tanggal dokumen (bertanggal efektif, tanpa hardcode). */
 export function effectiveTaxRate(rates: TaxRateLike[] | undefined, docDate: string): string {
-  if (!rates?.length) return "0";
+  return effectiveTaxRule(rates, docDate)?.ratePercent ?? "0";
+}
+
+export function effectiveTaxRule(rates: TaxRateLike[] | undefined, docDate: string): TaxRateLike | undefined {
   const date = (docDate || "").slice(0, 10);
-  const matching = rates
-    .filter((r) => (!date || r.effectiveFrom <= date) && (!date || !r.effectiveTo || r.effectiveTo >= date))
-    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
-  return matching[0]?.ratePercent ?? "0";
+  return rates
+    ?.filter((r) => (!date || r.effectiveFrom <= date) && (!date || !r.effectiveTo || r.effectiveTo >= date))
+    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
 }
 
 const TERBILANG_SATUAN: Record<string, string> = {

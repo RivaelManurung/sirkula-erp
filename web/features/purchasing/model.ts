@@ -5,7 +5,7 @@ import { today } from "@/lib/business-date";
 import { apiAll, has, isSalesRole, type SessionUser } from "@/lib/api";
 import type { Field } from "@/components/document-form";
 import type { Option } from "@/components/filter-bar";
-import { formatBillOptionLabel, keptFields, parseJson, paymentLines, paymentRows, receiptAllocations } from "@/lib/purchasing";
+import { formatBillOptionLabel, type TaxRateLike, keptFields, parseJson, paymentLines, paymentRows, receiptAllocations } from "@/lib/purchasing";
 
 export type Dict = Record<string, string>;
 export type Row = Record<string, unknown>;
@@ -23,7 +23,7 @@ export type Opts = {
   warehouses: (Option & { branchId?: string })[];
   banks: (Option & { branchId: string; accountId: string })[];
   uoms: (Option & { isIntegerOnly?: boolean })[];
-  taxCodes: (Option & { priceInclusive?: boolean; rates?: { ratePercent: string; effectiveFrom: string; effectiveTo?: string | null }[] })[];
+  taxCodes: (Option & { priceInclusive?: boolean; treatment?: string; rates?: TaxRateLike[] })[];
   terms: Option[];
   termsTemplates: Option[];
   withholding: Option[];
@@ -33,7 +33,7 @@ export type Opts = {
   pos: (Option & { branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string; onHold?: boolean })[];
   receipts: (Option & { vendorId?: string; branchId?: string })[];
   bills: Option[];
-  billInfo: Record<string, { vendorId: string; outstandingAmount: string }>;
+  billInfo: Record<string, { branchId?: string; vendorId: string; outstandingAmount: string }>;
   branchName: Record<string, string>;
   vendorName: Record<string, string>;
   warehouseName: Record<string, string>;
@@ -108,7 +108,7 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     list<{ id: string; name: string; branchId?: string; active?: boolean; type?: string }>("/warehouses?active=true").catch(() => []),
     scoped<{ id: string; name: string; branchId: string; active?: boolean; accountId: string }>("/bank-accounts", allow("invoices_payments:view", "accounting:view")),
     list<{ id: string; name: string; isIntegerOnly?: boolean }>("/uoms").catch(() => []),
-    list<{ id: string; code: string; name: string; priceInclusive?: boolean; rates?: { ratePercent: string; effectiveFrom: string; effectiveTo?: string | null }[] }>("/tax-codes").catch(() => []),
+    list<{ id: string; code: string; name: string; priceInclusive?: boolean; treatment?: string; rates?: TaxRateLike[] }>("/tax-codes").catch(() => []),
     list<{ id: string; name: string }>("/payment-terms").catch(() => []),
     scoped<{ id: string; code: string; name: string; active?: boolean }>("/terms-templates", allow("documents:view")),
     scoped<{ id: string; code: string; name: string }>("/withholding-types", allow("tax:view", "accounting:view", "invoices_payments:view")),
@@ -117,7 +117,7 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     list<{ id: string; number?: string }>("/purchase-requests?status=posted").catch(() => []),
     scoped<{ id: string; number?: string; vendorName?: string; branchId?: string; vendorId?: string; receiveStatus?: string; billStatus?: string; onHold?: boolean }>("/purchase-orders?status=posted", allowPurchaseOrders),
     list<{ id: string; number?: string; vendorName?: string; vendorId?: string; branchId?: string }>("/goods-receipts?status=posted").catch(() => []),
-    scoped<{ id: string; number?: string; vendorBillNo?: string; vendorName?: string; vendorId: string; outstandingAmount: string }>("/vendor-bills?status=posted", !isSalesRole(user) && allow("invoices_payments:view")),
+    scoped<{ id: string; number?: string; vendorBillNo?: string; vendorName?: string; branchId?: string; vendorId: string; outstandingAmount: string }>("/vendor-bills?status=posted", !isSalesRole(user) && allow("invoices_payments:view")),
   ]);
   const branches = branchRes;
   const vendorRows = parties.filter((p) => p.isSupplier !== false);
@@ -128,17 +128,17 @@ export async function loadOpts(user: SessionUser): Promise<Opts> {
     warehouses: warehouses.filter((w) => w.active !== false && w.type !== "transit").map((w) => ({ value: w.id, label: w.name, branchId: w.branchId })),
     banks: banks.filter((b) => b.active !== false).map((b) => ({ value: b.id, label: b.name, branchId: b.branchId, accountId: b.accountId })),
     uoms: uoms.map((u) => ({ value: u.id, label: u.name, isIntegerOnly: u.isIntegerOnly })),
-    taxCodes: taxCodes.map((t) => ({ value: t.id, label: taxChoiceLabel(t.code, t.name), priceInclusive: t.priceInclusive, rates: t.rates })),
+    taxCodes: taxCodes.map((t) => ({ value: t.id, label: taxChoiceLabel(t.code, t.name), priceInclusive: t.priceInclusive, treatment: t.treatment, rates: t.rates })),
     terms: terms.map((t) => ({ value: t.id, label: t.name })),
     termsTemplates: termsTemplates.filter((t) => t.active !== false).map((t) => ({ value: t.id, label: taxChoiceLabel(t.code, t.name) })),
     withholding: withholding.map((w) => ({ value: w.id, label: `${w.code} - ${w.name}` })),
     accounts: accounts.filter((a) => !a.frozen).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}`, accountType: a.accountType })),
     items: itemOpts,
-    prs: prs.map((p) => ({ value: p.id, label: p.number ?? "Belum bernomor" })),
-    pos: pos.map((p) => ({ value: p.id, branchId: p.branchId, vendorId: p.vendorId, receiveStatus: p.receiveStatus, billStatus: p.billStatus, onHold: p.onHold, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
-    receipts: receipts.map((p) => ({ value: p.id, vendorId: p.vendorId, branchId: p.branchId, label: `${p.number ?? "Belum bernomor"}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    prs: prs.map((p) => ({ value: p.id, label: p.number ?? "Draf" })),
+    pos: pos.map((p) => ({ value: p.id, branchId: p.branchId, vendorId: p.vendorId, receiveStatus: p.receiveStatus, billStatus: p.billStatus, onHold: p.onHold, label: `${p.number ?? "Draf"}${p.vendorName ? " - " + p.vendorName : ""}` })),
+    receipts: receipts.map((p) => ({ value: p.id, vendorId: p.vendorId, branchId: p.branchId, label: `${p.number ?? "Draf"}${p.vendorName ? " - " + p.vendorName : ""}` })),
     bills: bills.map((p) => ({ value: p.id, label: formatBillOptionLabel(p) })),
-    billInfo: Object.fromEntries(bills.map((b) => [b.id, { vendorId: b.vendorId, outstandingAmount: b.outstandingAmount }])),
+    billInfo: Object.fromEntries(bills.map((b) => [b.id, { branchId: b.branchId, vendorId: b.vendorId, outstandingAmount: b.outstandingAmount }])),
     branchName: Object.fromEntries(branches.map((b) => [b.id, b.name])),
     vendorName: Object.fromEntries(vendorRows.map((v) => [v.id, v.name])),
     warehouseName: Object.fromEntries(warehouses.map((w) => [w.id, w.name])),

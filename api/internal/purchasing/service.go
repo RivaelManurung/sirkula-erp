@@ -194,11 +194,20 @@ type lineAmounts struct {
 }
 
 func computeLineAmounts(qty, unitPrice, discountPercent decimal.Decimal, snap *taxSnapshot) (lineAmounts, error) {
-	if qty.IsNegative() || unitPrice.IsNegative() || discountPercent.IsNegative() || discountPercent.GreaterThan(decimal.NewFromInt(100)) {
-		return lineAmounts{}, shared.BadRequest("Qty, harga, dan diskon tidak boleh negatif (diskon maksimal 100%).")
+	if !qty.IsPositive() {
+		return lineAmounts{}, shared.BadRequest("Jumlah harus lebih dari 0.")
+	}
+	if unitPrice.IsNegative() {
+		return lineAmounts{}, shared.BadRequest("Harga satuan tidak boleh negatif.")
+	}
+	if discountPercent.IsNegative() || discountPercent.GreaterThan(decimal.NewFromInt(100)) {
+		return lineAmounts{}, shared.BadRequest("Persen diskon harus antara 0 dan 100.")
 	}
 	subtotal := shared.RoundMoney(qty.Mul(unitPrice))
 	discount := shared.RoundMoney(subtotal.Mul(discountPercent).Div(decimal.NewFromInt(100)))
+	if discount.GreaterThan(subtotal) {
+		return lineAmounts{}, shared.BadRequest("Nominal diskon melebihi nilai baris.")
+	}
 	netRaw := subtotal.Sub(discount)
 	if snap == nil {
 		snap = &taxSnapshot{Treatment: "non_object", DPPNum: 1, DPPDen: 1}

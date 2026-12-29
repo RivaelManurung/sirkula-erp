@@ -350,7 +350,7 @@ func computePaymentCalcTx(ctx context.Context, tx pgx.Tx, vendorID, kind string,
 				return nil, shared.Conflict("Tagihan belum diposting atau sudah dibatalkan; tidak dapat dialokasikan.")
 			}
 			if hold {
-				return nil, shared.Conflict("Tagihan sedang ditahan pembayarannya (FIN-25); lepas tahan terlebih dahulu.")
+				return nil, shared.Conflict("Tagihan sedang ditahan pembayarannya; lepas tahan terlebih dahulu.")
 			}
 			outstanding, err := billOutstandingTx(ctx, tx, bid)
 			if err != nil {
@@ -478,10 +478,18 @@ func (s *Service) CreatePayment(ctx context.Context, actor *auth.Actor, in Payme
 	if err := savePaymentChildrenTx(ctx, tx, id, in.BranchID, calc, false); err != nil {
 		return nil, err
 	}
+	if err := writeDocAuditTx(ctx, tx, actor, "payment_create", "payment", id, in.BranchID, nil, map[string]any{
+		"vendorId": in.VendorID,
+		"kind":     in.Kind,
+		"amount":   shared.FormatMoney(amount),
+		"status":   "draft",
+		"docDate":  in.DocDate,
+	}, "Buat draft pembayaran pemasok", meta); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit pembayaran.", err)
 	}
-	_ = meta
 	return s.GetPayment(ctx, actor, id)
 }
 
@@ -545,10 +553,24 @@ func (s *Service) UpdatePayment(ctx context.Context, actor *auth.Actor, id strin
 	if err := savePaymentChildrenTx(ctx, tx, id, in.BranchID, calc, true); err != nil {
 		return nil, err
 	}
+	if err := writeDocAuditTx(ctx, tx, actor, "payment_update", "payment", id, in.BranchID, map[string]any{
+		"amount":        prev.Amount,
+		"bankAccountId": prev.BankAccountID,
+		"docDate":       prev.DocDate,
+		"postingDate":   prev.PostingDate,
+		"notes":         prev.Notes,
+	}, map[string]any{
+		"amount":        shared.FormatMoney(amount),
+		"bankAccountId": in.BankAccountID,
+		"docDate":       in.DocDate,
+		"postingDate":   in.PostingDate,
+		"notes":         in.Notes,
+	}, "Ubah draft pembayaran pemasok", meta); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, shared.Internal("Gagal commit pembayaran.", err)
 	}
-	_ = meta
 	return s.GetPayment(ctx, actor, id)
 }
 
@@ -814,7 +836,7 @@ func (s *Service) AllocatePayment(ctx context.Context, actor *auth.Actor, paymen
 			return nil, shared.Conflict("Tagihan tidak dapat dialokasikan (belum diposting/pemasok berbeda).")
 		}
 		if hold {
-			return nil, shared.Conflict("Tagihan sedang ditahan pembayarannya (FIN-25).")
+			return nil, shared.Conflict("Tagihan sedang ditahan pembayarannya.")
 		}
 		outstanding, err := billOutstandingTx(ctx, tx, bid)
 		if err != nil {

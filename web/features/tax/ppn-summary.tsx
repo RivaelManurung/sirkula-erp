@@ -121,7 +121,7 @@ export function PPNSummaryScreen({ path }: { path: string }) {
         {locked && canCancel && <button type="button" className="button" onClick={() => setReopenOpen(true)}>Buka kembali</button>}
       </span>
     </PageHeader>
-    <div className="form-fields" style={{ maxWidth: 480, marginBottom: 16 }}>
+    <div className="report-filters inline-filters">
       <label className="form-field"><span>Masa pajak</span><MonthInput value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
       <label className="form-field"><span>Status pencocokan masukan</span>
         <Select value={matchFilter} onChange={(e) => setMatchFilter(e.target.value)}>

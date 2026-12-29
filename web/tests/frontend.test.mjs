@@ -27,6 +27,7 @@ import {
   amountChangePercent,
   calculateDocumentTotals,
   calculateLineAmounts,
+  clampNonNegative,
   compareDecimal,
   formatDecimal,
   formatUnitPrice,
@@ -38,6 +39,8 @@ import {
   percentOfDecimal,
   subDecimal,
   sumDecimals,
+  validateDiscountAmount,
+  validateDiscountPercent,
 } from "../lib/decimal.ts";
 
 test("perubahan nominal Beranda memakai persentase dua desimal dan melewati pembanding nol", () => {
@@ -885,4 +888,59 @@ test("formatBillOptionLabel menampilkan nomor internal, nomor tagihan pemasok, p
     }),
     "INV-ONLY-1 - CV Karya",
   );
+});
+
+test("Excel menyimpan angka persis, tanggal asli, dan teks yang di-escape", async () => {
+  const { workbook } = await import("../lib/xlsx.ts");
+  const bytes = workbook([{ label: "Tanggal" }, { label: "Qty", numeric: true }, { label: "Nama" }],
+    [["2026-01-05", "120.000000", "A & <B>"], ["2026-01-06", "1234567890123456.78", "=1+1"]]);
+  const text = new TextDecoder().decode(bytes);
+  assert.equal(text.slice(0, 2), "PK");
+  assert.match(text, /<v>46027<\/v>/);
+  assert.match(text, /<v>120\.000000<\/v>/);
+  assert.match(text, /A &amp; &lt;B&gt;/);
+  assert.match(text, /t="inlineStr"><is><t xml:space="preserve">1234567890123456\.78/);
+  assert.doesNotMatch(text, /<f>/);
+});
+
+test("estimasi PPN mengikuti faktor DPP efektif dan mempertahankan total harga", () => {
+  const line = calculateLineAmounts({ qty: "100", price: "4100" });
+  const rate = { taxRate: "12.0000", dppNumerator: 11, dppDenominator: 12 };
+  assert.deepEqual(calculateDocumentTotals([{ ...line, ...rate }]), {
+    subtotal: "410000.00", discount: "0.00", dpp: "375833.33", tax: "45100.00", total: "455100.00",
+  });
+  const inclusive = calculateLineAmounts({ qty: "1", price: "455100.00" });
+  assert.deepEqual(calculateDocumentTotals([{ ...inclusive, ...rate, taxInclusive: true }]), {
+    subtotal: "455100.00", discount: "0.00", dpp: "375833.33", tax: "45100.00", total: "455100.00",
+  });
+});
+
+test("validasi diskon 0-100%, nominal tidak melebihi baris, dan total tidak negatif tanpa float", () => {
+  assert.equal(validateDiscountPercent(""), null);
+  assert.equal(validateDiscountPercent("0"), null);
+  assert.equal(validateDiscountPercent("100"), null);
+  assert.equal(validateDiscountPercent("12.5"), null);
+  assert.match(validateDiscountPercent("-1") ?? "", /negatif/i);
+  assert.match(validateDiscountPercent("100.01") ?? "", /100%/);
+  assert.match(validateDiscountPercent("500") ?? "", /100%/);
+
+  assert.equal(validateDiscountAmount("", "100000.00"), null);
+  assert.equal(validateDiscountAmount("0", "100000.00"), null);
+  assert.equal(validateDiscountAmount("100000.00", "100000.00"), null);
+  assert.match(validateDiscountAmount("-100.00", "100000.00") ?? "", /negatif/i);
+  assert.match(validateDiscountAmount("100000.01", "100000.00") ?? "", /melebihi/i);
+
+  assert.equal(clampNonNegative("-50.00"), "0.00");
+  assert.equal(clampNonNegative("0.00"), "0.00");
+  assert.equal(clampNonNegative("123.45"), "123.45");
+
+  assert.deepEqual(calculateLineAmounts({ qty: "10", price: "10000.00", discountPercent: "500" }), {
+    gross: "100000.00", discount: "100000.00", net: "0.00",
+  });
+  assert.deepEqual(calculateLineAmounts({ qty: "10", price: "10000.00", discountPercent: "-20" }), {
+    gross: "100000.00", discount: "0.00", net: "100000.00",
+  });
+  assert.deepEqual(calculateDocumentTotals([{ gross: "100000.00", discount: "500000.00", net: "-400000.00", taxRate: "11" }]), {
+    subtotal: "100000.00", discount: "100000.00", dpp: "0.00", tax: "0.00", total: "0.00",
+  });
 });

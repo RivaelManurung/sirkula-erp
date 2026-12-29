@@ -9,13 +9,13 @@ export const rfqStatusLabels: Record<string, { label: string; tone?: "good" | "b
 
 export const landedCostStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
   draft: { label: "Draf" },
-  posted: { label: "Terposting", tone: "good" },
+  posted: { label: "Diposting", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
 
 export const landedAllocationLabels: Record<string, string> = {
   value: "Berdasarkan nilai",
-  qty: "Berdasarkan qty",
+  qty: "Berdasarkan jumlah",
   weight: "Berdasarkan berat",
   volume: "Berdasarkan volume",
 };
@@ -28,7 +28,7 @@ export const promoTypeLabels: Record<string, string> = {
 
 export const repackStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
   draft: { label: "Draf" },
-  posted: { label: "Terposting", tone: "good" },
+  posted: { label: "Diposting", tone: "good" },
   cancelled: { label: "Dibatalkan", tone: "bad" },
 };
 
@@ -53,7 +53,7 @@ export const posSessionStatusLabels: Record<string, { label: string; tone?: "goo
 
 export const posSaleStatusLabels: Record<string, { label: string; tone?: "good" | "bad" | "warn" }> = {
   draft: { label: "Draf" },
-  posted: { label: "Lunas / Terposting", tone: "good" },
+  posted: { label: "Lunas / Diposting", tone: "good" },
   returned: { label: "Retur", tone: "warn" },
   voided: { label: "Void", tone: "bad" },
 };
@@ -226,7 +226,7 @@ export function parseVendorPriceListCsv(csvText: string): {
     }
     const mq = toScaled(minQty || "1", 6);
     if (mq === null || mq <= ZERO) {
-      errors.push(`Baris ${idx + 1}: min qty tidak valid (${minQty}).`);
+      errors.push(`Baris ${idx + 1}: min jumlah tidak valid (${minQty}).`);
       return;
     }
     const lead = Number.isFinite(parseInt(leadTimeRaw, 10)) ? Math.max(0, parseInt(leadTimeRaw, 10)) : 0;

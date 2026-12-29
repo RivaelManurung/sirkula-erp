@@ -352,7 +352,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 				return nil, shared.Internal("Gagal memindai baris barang.", err)
 			}
 			rows = append(rows, pickRow(map[string]string{
-				"sku": sku, "name": name, "item_type": itemType, "base_uom_code": uomCode,
+				"sku": sku, "name": name, "item_type": exportItemTypeLabel(itemType), "base_uom_code": uomCode,
 				"category_code": catCode, "has_batch": boolStr(hasBatch), "has_serial": boolStr(hasSerial),
 				"has_expiry": boolStr(hasExpiry), "brand": brand, "barcode": barcode, "active": boolStr(active),
 			}))
@@ -392,7 +392,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 		}
 		rowsDB, err := s.pool.Query(ctx, `
 			SELECT p.code, p.name, p.is_customer, p.is_supplier, COALESCE(p.npwp, ''), COALESCE(p.nik, ''),
-			       p.credit_limit::text, COALESCE(b.code, ''), p.active
+			       p.credit_limit::text, COALESCE(b.name, b.code, ''), p.active
 			FROM party p
 			LEFT JOIN branch b ON b.id = p.branch_id
 			`+where+`
@@ -459,9 +459,9 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 				return nil, shared.Internal("Gagal memindai baris akun.", err)
 			}
 			rows = append(rows, pickRow(map[string]string{
-				"code": code, "name": name, "root_type": rootType, "account_type": accType,
+				"code": code, "name": name, "root_type": exportRootTypeLabel(rootType), "account_type": exportAccountTypeLabel(accType),
 				"is_group": boolStr(isGroup), "parent_code": parentCode, "currency": currency,
-				"cash_flow_category": cf, "active": boolStr(active),
+				"cash_flow_category": exportCashFlowLabel(cf), "active": boolStr(active),
 			}))
 		}
 		return rows, nil
@@ -493,7 +493,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 			}
 		}
 		rowsDB, err := s.pool.Query(ctx, `
-			SELECT w.code, w.name, b.code, w.type, w.active
+			SELECT w.code, w.name, b.name, w.type, w.active
 			FROM warehouse w
 			JOIN branch b ON b.id = w.branch_id
 			`+where+`
@@ -512,7 +512,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 				return nil, shared.Internal("Gagal memindai baris gudang.", err)
 			}
 			rows = append(rows, pickRow(map[string]string{
-				"code": code, "name": name, "branch_code": bCode, "type": whType, "active": boolStr(active),
+				"code": code, "name": name, "branch_code": bCode, "type": exportWarehouseTypeLabel(whType), "active": boolStr(active),
 			}))
 		}
 		return rows, nil
@@ -539,7 +539,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 			}
 		}
 		rowsDB, err := s.pool.Query(ctx, `
-			SELECT i.sku, i.name, w.code, b.code, sb.qty::text, sb.reserved_qty::text, sb.value::text
+			SELECT i.sku, i.name, w.name, b.name, sb.qty::text, sb.reserved_qty::text, sb.value::text
 			FROM stock_balance sb
 			JOIN item i ON i.id = sb.item_id
 			JOIN warehouse w ON w.id = sb.warehouse_id
@@ -592,7 +592,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 			}
 		}
 		rowsDB, err := s.pool.Query(ctx, `
-			SELECT fa.code, fa.name, ac.code, b.code, fa.location, fa.custodian_name,
+			SELECT fa.code, fa.name, ac.name, b.name, fa.location, fa.custodian_name,
 			       fa.acquisition_date, fa.acquisition_cost::text, fa.residual_value::text,
 			       fa.useful_life_months::text, fa.method, fa.fiscal_group,
 			       fa.accum_depreciation_commercial::text, fa.status
@@ -616,9 +616,10 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 			}
 			rows = append(rows, pickRow(map[string]string{
 				"code": code, "name": name, "category_code": catCode, "branch_code": bCode,
-				"location": loc, "custodian_name": cust, "acquisition_date": acqDate.Format("2006-01-02"),
+				"location": loc, "custodian_name": cust, "acquisition_date": formatExportDate(acqDate),
 				"acquisition_cost": cost, "residual_value": res, "useful_life_months": life,
-				"method": method, "fiscal_group": fg, "accum_depreciation_commercial": accum, "status": status,
+				"method": exportAssetMethodLabel(method), "fiscal_group": exportFiscalGroupLabel(fg),
+				"accum_depreciation_commercial": accum, "status": exportAssetStatusLabel(status),
 			}))
 		}
 		return rows, nil
@@ -651,7 +652,7 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 		}
 		// Sengaja TIDAK memilih nik_enc, npwp_enc, bank_account_enc, bank_holder_enc, religion_enc, nik_hash.
 		rowsDB, err := s.pool.Query(ctx, `
-			SELECT e.employee_number, e.full_name, b.code, COALESCE(d.code, ''), e.position_name,
+			SELECT e.employee_number, e.full_name, b.name, COALESCE(d.name, d.code, ''), e.position_name,
 			       e.join_date, e.end_date, e.ptkp_status, e.work_days_per_week::text, e.bank_name, e.active
 			FROM hr_employee e
 			JOIN branch b ON b.id = e.branch_id
@@ -675,12 +676,12 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 			}
 			endStr := ""
 			if endDate != nil {
-				endStr = endDate.Format("2006-01-02")
+				endStr = formatExportDate(*endDate)
 			}
 			rows = append(rows, pickRow(map[string]string{
 				"employee_number": empNo, "full_name": fullName, "branch_code": bCode,
 				"department_code": deptCode, "position_name": posName,
-				"join_date": joinDate.Format("2006-01-02"), "end_date": endStr,
+				"join_date": formatExportDate(joinDate), "end_date": endStr,
 				"ptkp_status": ptkp, "work_days_per_week": workDays, "bank_name": bankName, "active": boolStr(active),
 			}))
 		}
@@ -693,7 +694,136 @@ func (s *Service) queryExportRows(ctx context.Context, actor *auth.Actor, entity
 
 func boolStr(v bool) string {
 	if v {
-		return "true"
+		return "Ya"
 	}
-	return "false"
+	return "Tidak"
+}
+
+func formatExportDate(t time.Time) string {
+	return t.Format("02-01-2006")
+}
+
+func exportItemTypeLabel(v string) string {
+	switch v {
+	case "stock":
+		return "Stok"
+	case "non_stock":
+		return "Non-stok"
+	case "service":
+		return "Jasa"
+	default:
+		return v
+	}
+}
+
+func exportRootTypeLabel(v string) string {
+	switch v {
+	case "asset":
+		return "Aset"
+	case "liability":
+		return "Liabilitas"
+	case "equity":
+		return "Ekuitas"
+	case "income":
+		return "Pendapatan"
+	case "expense":
+		return "Beban"
+	default:
+		return v
+	}
+}
+
+func exportAccountTypeLabel(v string) string {
+	labels := map[string]string{
+		"cash":             "Kas",
+		"bank":             "Bank",
+		"receivable":       "Piutang",
+		"payable":          "Utang",
+		"stock":            "Persediaan",
+		"stock_transit":    "Persediaan Dalam Perjalanan",
+		"grni":             "GRNI",
+		"tax":              "Pajak",
+		"fixed_asset":      "Aset Tetap",
+		"accum_dep":        "Akumulasi Penyusutan",
+		"cogs":             "HPP",
+		"income":           "Pendapatan",
+		"expense":          "Beban",
+		"equity":           "Ekuitas",
+		"opening_clearing": "Penampung Saldo Awal",
+		"general":          "Umum",
+	}
+	if lbl, ok := labels[v]; ok {
+		return lbl
+	}
+	return v
+}
+
+func exportCashFlowLabel(v string) string {
+	switch v {
+	case "operating":
+		return "Operasi"
+	case "investing":
+		return "Investasi"
+	case "financing":
+		return "Pendanaan"
+	default:
+		return v
+	}
+}
+
+func exportWarehouseTypeLabel(v string) string {
+	switch v {
+	case "regular":
+		return "Reguler"
+	case "transit":
+		return "Transit"
+	case "quarantine":
+		return "Karantina"
+	default:
+		return v
+	}
+}
+
+func exportAssetMethodLabel(v string) string {
+	switch v {
+	case "straight_line":
+		return "Garis lurus"
+	case "declining_balance":
+		return "Saldo menurun"
+	case "non_depreciable":
+		return "Tidak disusutkan"
+	default:
+		return v
+	}
+}
+
+func exportFiscalGroupLabel(v string) string {
+	labels := map[string]string{
+		"group_1":           "Kelompok 1",
+		"group_2":           "Kelompok 2",
+		"group_3":           "Kelompok 3",
+		"group_4":           "Kelompok 4",
+		"building_perm":     "Bangunan Permanen",
+		"building_non_perm": "Bangunan Tidak Permanen",
+		"non_depreciable":   "Tidak disusutkan",
+	}
+	if lbl, ok := labels[v]; ok {
+		return lbl
+	}
+	return v
+}
+
+func exportAssetStatusLabel(v string) string {
+	switch v {
+	case "draft":
+		return "Draf"
+	case "active":
+		return "Aktif"
+	case "fully_depreciated":
+		return "Tersusut penuh"
+	case "disposed":
+		return "Dilepas"
+	default:
+		return v
+	}
 }

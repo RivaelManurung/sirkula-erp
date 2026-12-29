@@ -124,7 +124,7 @@ func ComputeMovingAverageIn(
 		return decimal.Zero, decimal.Zero, decimal.Zero, shared.BadRequest("Harga pokok masuk tidak boleh negatif.")
 	}
 	if unitCost.IsZero() && !isBonusSample {
-		return decimal.Zero, decimal.Zero, decimal.Zero, shared.BadRequest("Harga pokok masuk tidak boleh nol kecuali ditandai bonus/sampel (BR-21).")
+		return decimal.Zero, decimal.Zero, decimal.Zero, shared.BadRequest("Harga pokok masuk tidak boleh nol kecuali ditandai bonus/sampel.")
 	}
 	if isBonusSample && unitCost.IsZero() {
 		valueDelta = decimal.Zero
@@ -147,7 +147,7 @@ func ComputeMovingAverageOut(
 	}
 	if balQty.LessThan(outQty) {
 		return decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, shared.Conflict(
-			fmt.Sprintf("Stok tidak mencukupi: tersedia %s, diminta %s (BR-01).", balQty.StringFixed(6), outQty.StringFixed(6)),
+			fmt.Sprintf("Stok tidak mencukupi: tersedia %s, diminta %s.", balQty.StringFixed(6), outQty.StringFixed(6)),
 		)
 	}
 	newQty = balQty.Sub(outQty)
@@ -174,7 +174,7 @@ func ValidateAllocationSum(baseQty decimal.Decimal, allocs []StockAllocation) er
 		return shared.BadRequest("Kuantitas dasar harus lebih dari 0.")
 	}
 	if len(allocs) == 0 {
-		return shared.BadRequest("Alokasi batch/serial wajib diisi untuk barang terlacak (INV-19).")
+		return shared.BadRequest("Alokasi batch/serial wajib diisi untuk barang terlacak.")
 	}
 	sum := decimal.Zero
 	for _, a := range allocs {
@@ -185,7 +185,7 @@ func ValidateAllocationSum(baseQty decimal.Decimal, allocs []StockAllocation) er
 	}
 	if !sum.Equal(baseQty) {
 		return shared.BadRequest(
-			fmt.Sprintf("Total alokasi (%s) tidak sama dengan kuantitas baris (%s) (INV-19).", sum.StringFixed(6), baseQty.StringFixed(6)),
+			fmt.Sprintf("Total alokasi (%s) tidak sama dengan kuantitas baris (%s).", sum.StringFixed(6), baseQty.StringFixed(6)),
 		)
 	}
 	return nil
@@ -234,7 +234,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 				return nil, shared.Internal("Gagal membaca gudang.", err)
 			}
 			if quarantine {
-				return nil, shared.Conflict("Barang di gudang karantina tidak dapat dijual atau dipakai (INV-27).")
+				return nil, shared.Conflict("Barang di gudang karantina tidak dapat dijual atau dipakai.")
 			}
 		}
 	}
@@ -246,17 +246,17 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 	}
 	if hasSerial {
 		if !absQty.Equal(absQty.Truncate(0)) {
-			return nil, shared.BadRequest("Kuantitas barang berserial harus berupa bilangan bulat (INV-11).")
+			return nil, shared.BadRequest("Kuantitas barang berserial harus berupa bilangan bulat.")
 		}
 		if int64(len(in.Allocations)) != absQty.IntPart() {
 			return nil, shared.BadRequest(
-				fmt.Sprintf("Jumlah nomor seri (%d) harus sama dengan kuantitas dasar (%s) (INV-11).", len(in.Allocations), absQty.StringFixed(0)),
+				fmt.Sprintf("Jumlah nomor seri (%d) harus sama dengan kuantitas dasar (%s).", len(in.Allocations), absQty.StringFixed(0)),
 			)
 		}
 		seenSerial := make(map[string]bool, len(in.Allocations))
 		for _, a := range in.Allocations {
 			if !a.BaseQty.Equal(decimal.NewFromInt(1)) {
-				return nil, shared.BadRequest("Setiap baris alokasi serial harus memiliki kuantitas 1 (INV-11).")
+				return nil, shared.BadRequest("Setiap baris alokasi serial harus memiliki kuantitas 1.")
 			}
 			sn := ""
 			if a.SerialNo != nil {
@@ -267,7 +267,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 				sid = strings.TrimSpace(*a.SerialID)
 			}
 			if sn == "" && sid == "" {
-				return nil, shared.BadRequest("Nomor seri wajib diisi pada setiap alokasi (INV-11).")
+				return nil, shared.BadRequest("Nomor seri wajib diisi pada setiap alokasi.")
 			}
 			key := sid
 			if sn != "" {
@@ -319,7 +319,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 				return nil, shared.BadRequest("Nilai masuk tidak boleh negatif.")
 			}
 			if vd.IsZero() && !in.IsBonusSample {
-				return nil, shared.BadRequest("Nilai masuk tidak boleh nol kecuali bonus/sampel (BR-21).")
+				return nil, shared.BadRequest("Nilai masuk tidak boleh nol kecuali bonus/sampel.")
 			}
 			valueDelta = vd
 			newQty = balQty.Add(absQty)
@@ -336,7 +336,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 		if in.ValueDelta != nil {
 			if balQty.LessThan(absQty) {
 				return nil, shared.Conflict(
-					fmt.Sprintf("Stok tidak mencukupi: tersedia %s, diminta %s (BR-01).", balQty.StringFixed(6), absQty.StringFixed(6)),
+					fmt.Sprintf("Stok tidak mencukupi: tersedia %s, diminta %s.", balQty.StringFixed(6), absQty.StringFixed(6)),
 				)
 			}
 			vd := shared.RoundMoney(*in.ValueDelta)
@@ -407,10 +407,10 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 
 			if !isIncoming {
 				if !in.AllowHoldQuality && qualityStatus != "tersedia" {
-					return nil, shared.Conflict("Batch berstatus " + qualityStatus + " dan tidak dapat dikeluarkan (INV-20).")
+					return nil, shared.Conflict("Batch berstatus " + qualityStatus + " dan tidak dapat dikeluarkan.")
 				}
 				if in.BlockExpired && expiryStr != nil && *expiryStr < in.PostingDate {
-					return nil, shared.Conflict("Batch sudah kedaluwarsa (" + *expiryStr + ") dan diblokir untuk pengeluaran (BR-19).")
+					return nil, shared.Conflict("Batch sudah kedaluwarsa (" + *expiryStr + ") dan diblokir untuk pengeluaran.")
 				}
 			}
 
@@ -434,7 +434,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 			newBQ := bq.Add(batchDeltaByID[bid])
 			if newBQ.IsNegative() {
 				return nil, shared.Conflict(
-					fmt.Sprintf("Stok batch tidak mencukupi: tersedia %s, perubahan %s (BR-15).", bq.StringFixed(6), batchDeltaByID[bid].StringFixed(6)),
+					fmt.Sprintf("Stok batch tidak mencukupi: tersedia %s, perubahan %s.", bq.StringFixed(6), batchDeltaByID[bid].StringFixed(6)),
 				)
 			}
 			if _, err := tx.Exec(ctx, `
@@ -486,7 +486,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 						a.SerialID = &existingID
 						continue
 					}
-					return nil, shared.Conflict("Nomor seri sudah ada: " + sn + " (INV-11).")
+					return nil, shared.Conflict("Nomor seri sudah ada: " + sn + ".")
 				}
 				if !errors.Is(err, pgx.ErrNoRows) {
 					return nil, shared.Internal("Gagal memeriksa nomor seri.", err)
@@ -502,7 +502,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 					VALUES ($1, $2, $3, $4, $5, $6, 'tersedia', $7::numeric, $8, $9::date)
 				`, sid, in.ItemID, sn, a.BatchID, in.WarehouseID, statusIn, unitCost.StringFixed(6), in.SupplierID, inheritedExpiry); err != nil {
 					if isUniqueViolation(err) {
-						return nil, shared.Conflict("Nomor seri sudah ada: " + sn + " (INV-11).")
+						return nil, shared.Conflict("Nomor seri sudah ada: " + sn + ".")
 					}
 					return nil, shared.Internal("Gagal membuat nomor seri.", err)
 				}
@@ -557,7 +557,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 					return nil, shared.Conflict("Nomor seri " + curSerialNo + " berstatus " + curStatus + " dan tidak dapat dikeluarkan.")
 				}
 				if !in.AllowHoldQuality && curQuality != "tersedia" {
-					return nil, shared.Conflict("Nomor seri " + curSerialNo + " berstatus mutu " + curQuality + " (INV-20).")
+					return nil, shared.Conflict("Nomor seri " + curSerialNo + " berstatus mutu " + curQuality + ".")
 				}
 				var nextWH *string
 				if statusOut == "dalam_perjalanan" {
@@ -581,7 +581,7 @@ func ApplyStockMovementTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, in 
 		WHERE item_id = $1 AND warehouse_id = $2
 	`, in.ItemID, in.WarehouseID, shared.FormatQty(newQty), shared.FormatMoney(newVal), in.PostingAt); err != nil {
 		if isCheckViolation(err) {
-			return nil, shared.Conflict("Perubahan stok melanggar batas saldo minimum (BR-01).")
+			return nil, shared.Conflict("Perubahan stok melanggar batas saldo minimum.")
 		}
 		return nil, shared.Internal("Gagal memperbarui saldo stok.", err)
 	}
@@ -786,6 +786,10 @@ func ResolveVarianceAccountTx(ctx context.Context, tx pgx.Tx) (string, error) {
 	if err == nil && mappedID != "" {
 		return mappedID, nil
 	}
+	var fallbackID string
+	if err := tx.QueryRow(ctx, `SELECT id FROM account WHERE code = '5-2900' AND is_group = false AND active = true LIMIT 1`).Scan(&fallbackID); err == nil && fallbackID != "" {
+		return fallbackID, nil
+	}
 	if id, err := ResolveAccountByTypeTx(ctx, tx, "rounding"); err == nil {
 		return id, nil
 	}
@@ -902,6 +906,8 @@ type StockCardFilter struct {
 	FromDate    string
 	ToDate      string
 	IncludeCost bool
+	Limit       int
+	Offset      int
 }
 
 type StockCardRow struct {
@@ -939,80 +945,113 @@ const stockDocNumbersSQL = `
 	UNION ALL SELECT id, doc_number FROM stock_disposal UNION ALL SELECT id, number FROM repack_order
 	UNION ALL SELECT id, number FROM pos_sale UNION ALL SELECT id, doc_number FROM delivery_note
 	UNION ALL SELECT id, doc_number FROM sales_invoice UNION ALL SELECT id, doc_number FROM sales_return
+	UNION ALL SELECT id, doc_no FROM mfg_material_issue UNION ALL SELECT id, doc_no FROM mfg_production_output
 `
 
 func (s *Service) GetStockCard(ctx context.Context, actor *auth.Actor, f StockCardFilter) ([]StockCardRow, error) {
 	if err := auth.Authorize(actor, "inventory:view", f.BranchID); err != nil {
 		return nil, err
 	}
-	where := `WHERE sl.branch_id = ANY($1)`
+	innerWhere := `WHERE sl.branch_id = ANY($1)`
 	args := []any{actor.AllowedBranchIDs("inventory:view")}
 	idx := 2
 	if f.BranchID != "" {
-		where += fmt.Sprintf(" AND sl.branch_id = $%d", idx)
+		innerWhere += fmt.Sprintf(" AND sl.branch_id = $%d", idx)
 		args = append(args, f.BranchID)
 		idx++
 	}
 	if f.ItemID != "" {
-		where += fmt.Sprintf(" AND sl.item_id = $%d", idx)
+		innerWhere += fmt.Sprintf(" AND sl.item_id = $%d", idx)
 		args = append(args, f.ItemID)
 		idx++
 	}
 	if f.WarehouseID != "" {
-		where += fmt.Sprintf(" AND sl.warehouse_id = $%d", idx)
+		innerWhere += fmt.Sprintf(" AND sl.warehouse_id = $%d", idx)
 		args = append(args, f.WarehouseID)
 		idx++
 	}
-	if f.FromDate != "" {
-		where += fmt.Sprintf(" AND sl.posting_date >= $%d::date", idx)
-		args = append(args, f.FromDate)
-		idx++
-	}
 	if f.ToDate != "" {
-		where += fmt.Sprintf(" AND sl.posting_date <= $%d::date", idx)
+		innerWhere += fmt.Sprintf(" AND sl.posting_date <= $%d::date", idx)
 		args = append(args, f.ToDate)
 		idx++
 	}
 
+	outerWhere := ""
+	if f.FromDate != "" {
+		outerWhere = fmt.Sprintf("WHERE c.posting_date >= $%d::date", idx)
+		args = append(args, f.FromDate)
+		idx++
+	}
+
+	pagination := ""
+	if f.Limit > 0 {
+		pagination += fmt.Sprintf(" LIMIT $%d", idx)
+		args = append(args, f.Limit)
+		idx++
+	}
+	if f.Offset > 0 {
+		pagination += fmt.Sprintf(" OFFSET $%d", idx)
+		args = append(args, f.Offset)
+		idx++
+	}
+
+	// Hitung running_qty per (item_id, warehouse_id) di dalam CTE sebelum filter fromDate dan paging,
+	// agar saldo awal sebelum fromDate dan saldo berjalan antar halaman tetap akurat.
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
+		WITH card AS (
+			SELECT
+				sl.id, sl.item_id, sl.warehouse_id, sl.branch_id,
+				sl.posting_at, sl.posting_date, sl.seq,
+				sl.source_type, sl.source_id, sl.source_line_id,
+				sl.qty_delta, sl.unit_cost, sl.value_delta,
+				sl.batch_id, sl.serial_id, sl.created_by,
+				sum(sl.qty_delta) OVER (
+					PARTITION BY sl.item_id, sl.warehouse_id
+					ORDER BY sl.posting_date ASC, sl.posting_at ASC, sl.seq ASC
+					ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+				) AS running_qty
+			FROM stock_ledger sl
+			%s
+		)
 		SELECT
-			sl.id, sl.item_id, sl.warehouse_id, sl.branch_id,
-			sl.posting_at, sl.posting_date::text, sl.seq,
-			sl.source_type, sl.source_id, sl.source_line_id,
-			sl.qty_delta::text, sl.unit_cost::text, sl.value_delta::text,
-			sl.batch_id, b.batch_no, sl.serial_id, sr.serial_no, sl.created_by,
+			c.id, c.item_id, c.warehouse_id, c.branch_id,
+			c.posting_at, c.posting_date::text, c.seq,
+			c.source_type, c.source_id, c.source_line_id,
+			c.qty_delta::text, c.running_qty::text, c.unit_cost::text, c.value_delta::text,
+			c.batch_id, b.batch_no, c.serial_id, sr.serial_no, c.created_by,
 			COALESCE(d.number, ''), i.sku, w.code
-		FROM stock_ledger sl
-		JOIN item i ON i.id = sl.item_id
-		JOIN warehouse w ON w.id = sl.warehouse_id
-		LEFT JOIN (`+stockDocNumbersSQL+`) d ON d.id = sl.source_id
-		LEFT JOIN batch b ON b.id = sl.batch_id
-		LEFT JOIN serial sr ON sr.id = sl.serial_id
+		FROM card c
+		JOIN item i ON i.id = c.item_id
+		JOIN warehouse w ON w.id = c.warehouse_id
+		LEFT JOIN (`+stockDocNumbersSQL+`) d ON d.id = c.source_id
+		LEFT JOIN batch b ON b.id = c.batch_id
+		LEFT JOIN serial sr ON sr.id = c.serial_id
 		%s
-		ORDER BY sl.posting_at ASC, sl.seq ASC
-	`, where), args...)
+		ORDER BY c.posting_date ASC, c.posting_at ASC, c.seq ASC%s
+	`, innerWhere, outerWhere, pagination), args...)
 	if err != nil {
 		return nil, shared.Internal("Gagal membaca kartu stok.", err)
 	}
 	defer rows.Close()
 
-	running := decimal.Zero
 	out := []StockCardRow{}
 	for rows.Next() {
 		var r StockCardRow
-		var ucStr, vdStr string
+		var runningStr, ucStr, vdStr string
 		if err := rows.Scan(
 			&r.ID, &r.ItemID, &r.WarehouseID, &r.BranchID,
 			&r.PostingAt, &r.PostingDate, &r.Seq,
 			&r.SourceType, &r.SourceID, &r.SourceLineID,
-			&r.QtyDelta, &ucStr, &vdStr,
+			&r.QtyDelta, &runningStr, &ucStr, &vdStr,
 			&r.BatchID, &r.BatchNo, &r.SerialID, &r.SerialNo, &r.CreatedBy,
 			&r.DocNumber, &r.ItemSKU, &r.WarehouseCode,
 		); err != nil {
 			return nil, shared.Internal("Gagal memindai kartu stok.", err)
 		}
-		qd, _ := decimal.NewFromString(r.QtyDelta)
-		running = running.Add(qd)
+		running, err := decimal.NewFromString(runningStr)
+		if err != nil {
+			return nil, shared.Internal("Gagal memindai saldo kartu stok.", err)
+		}
 		r.RunningQty = shared.FormatQty(running)
 		if f.IncludeCost {
 			uc := ucStr
@@ -1021,6 +1060,9 @@ func (s *Service) GetStockCard(ctx context.Context, actor *auth.Actor, f StockCa
 			r.ValueDelta = &vd
 		}
 		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, shared.Internal("Gagal membaca kartu stok.", err)
 	}
 	return out, nil
 }
@@ -1202,7 +1244,7 @@ func (s *Service) UpdateBatchQuality(ctx context.Context, actor *auth.Actor, bat
 	qualityStatus = strings.TrimSpace(qualityStatus)
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
-		return nil, shared.BadRequest("Alasan perubahan status mutu wajib diisi (INV-20).")
+		return nil, shared.BadRequest("Alasan perubahan status mutu wajib diisi.")
 	}
 	if qualityStatus != "tersedia" && qualityStatus != "ditahan" && qualityStatus != "ditolak" {
 		return nil, shared.BadRequest("Status mutu tidak valid. Pilih: tersedia, ditahan, atau ditolak.")
@@ -1360,7 +1402,7 @@ func (s *Service) UpdateSerialQuality(ctx context.Context, actor *auth.Actor, se
 	qualityStatus = strings.TrimSpace(qualityStatus)
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
-		return nil, shared.BadRequest("Alasan perubahan status mutu wajib diisi (INV-20).")
+		return nil, shared.BadRequest("Alasan perubahan status mutu wajib diisi.")
 	}
 	if qualityStatus != "tersedia" && qualityStatus != "ditahan" && qualityStatus != "ditolak" {
 		return nil, shared.BadRequest("Status mutu tidak valid. Pilih: tersedia, ditahan, atau ditolak.")

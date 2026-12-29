@@ -8,6 +8,27 @@ import { useDisplayPreferences } from "@/components/display-preferences";
 import { api, has } from "@/lib/api";
 import { accents, companyLogo, dashboardCards, densities, type CompanyPreferences, type UserPreferences } from "@/lib/display-preferences";
 
+const presets: Record<string, string> = { indigo: "#6940da", blue: "#1d57a5", teal: "#126b6d", emerald: "#18734a", slate: "#4c5972", amber: "#8b5309" };
+
+function AccentForm({ company, busy, onSave }: { company: CompanyPreferences; busy: boolean; onSave: (value: string) => void }) {
+  const [value, setValue] = useState(company.accentColor);
+  const hex = presets[value] ?? value;
+  const valid = /^#[0-9a-f]{6}$/i.test(hex);
+  return <form className="report-filters accent-form" onSubmit={(event) => { event.preventDefault(); if (valid) onSave(value); }}>
+    <div className="form-field"><span>Warna aksen</span>
+      <div className="inline-actions">
+        {company.allowedAccentColors.map((name) => <button key={name} type="button" className="swatch" style={{ background: presets[name] }}
+          aria-label={accents[name as keyof typeof accents] ?? name} title={accents[name as keyof typeof accents] ?? name}
+          aria-pressed={value === name} disabled={busy} onClick={() => setValue(name)} />)}
+        <input type="color" className="swatch" aria-label="Pilih warna lain" title="Pilih warna lain" disabled={busy}
+          value={valid ? hex : "#000000"} onChange={(event) => setValue(event.target.value)} />
+        <input className="hex-input" aria-label="Kode warna" value={hex} maxLength={7} disabled={busy} onChange={(event) => setValue(event.target.value.trim())} />
+      </div>
+    </div>
+    <button className="button primary" disabled={busy || !valid}>Simpan warna</button>
+  </form>;
+}
+
 export function AppearanceScreen() {
   const user = useSession();
   const { company, personal, companyError, personalError, setCompany, setPersonal } = useDisplayPreferences();
@@ -66,18 +87,8 @@ export function AppearanceScreen() {
         {companyError && <p role="alert">{companyError}</p>}
         {!company && !companyError && <p role="status">Memuat tampilan perusahaan…</p>}
         {company && <>
-          <form className="report-filters" onSubmit={(event) => {
-            event.preventDefault();
-            const accentColor = new FormData(event.currentTarget).get("accentColor");
-            void saveCompany("/preferences/company", { method: "PUT", body: JSON.stringify({ accentColor }) });
-          }}>
-            <label className="form-field"><span>Warna aksen</span>
-              <Select name="accentColor" defaultValue={company.accentColor} disabled={companyBusy}>
-                {company.allowedAccentColors.map((accent) => <option key={accent} value={accent}>{accents[accent]}</option>)}
-              </Select>
-            </label>
-            <button className="button primary" disabled={companyBusy}>Simpan warna</button>
-          </form>
+          <AccentForm key={company.accentColor} company={company} busy={companyBusy}
+            onSave={(accentColor) => void saveCompany("/preferences/company", { method: "PUT", body: JSON.stringify({ accentColor }) })} />
           <form className="report-filters" onSubmit={async (event) => {
             event.preventDefault();
             if (!selectedLogo || selectedLogo.size === 0 || selectedLogo.size > 1048576 || !["image/png", "image/jpeg"].includes(selectedLogo.type)) {

@@ -38,7 +38,7 @@ export function DeferredSchedulesScreen({ path }: { path: string }) {
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat jadwal…" />
       : rows.length === 0 ? <EmptyState icon={CalendarRange} title="Belum ada jadwal" description="Pendapatan atau beban yang diakui bertahap sesuai periode layanan." />
-        : <DataTable rows={rows} title="Pendapatan dan beban ditangguhkan" columns={[
+        : <DataTable listTools rows={rows} title="Pendapatan dan beban ditangguhkan" columns={[
           { key: "name", label: "Nama", render: (r) => text(r.name) },
           { key: "kind", label: "Jenis", render: (r) => deferredKindLabels[String(r.kind)] ?? text(r.kind) },
           { key: "branchName", label: "Cabang", render: (r) => text(r.branchName) },

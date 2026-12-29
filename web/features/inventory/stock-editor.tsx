@@ -21,7 +21,7 @@ type Line = {
 };
 const blank = (): Line => ({ itemId: "", warehouseId: "", uomId: "", amount: "", cost: "", bonus: false, reason: "", allocations: [] });
 const string = (value: unknown) => String(value ?? "");
-const titles = { opening: "saldo awal stok", adjustment: "penyesuaian qty stok", value: "penyesuaian nilai stok", transfer: "transfer stok" };
+const titles = { opening: "saldo awal stok", adjustment: "penyesuaian jumlah stok", value: "penyesuaian nilai stok", transfer: "transfer stok" };
 
 export async function stockEditor(kind: Kind, path: string, user: SessionUser, row?: Row): Promise<Edit> {
   const [doc, items, warehouses, uoms] = await Promise.all([
@@ -48,6 +48,8 @@ export async function stockEditor(kind: Kind, path: string, user: SessionUser, r
   return {
     title: `${doc ? "Ubah draf" : "Buat draf"} ${titles[kind]}`,
     path: doc ? idPath(path, doc) : path,
+    page: !!doc,
+    dialogSize: "wide",
     method: doc ? "PUT" : "POST", versioned: !!doc, extra: doc ? { version: doc.version } : undefined,
     fields: [
       field("postingDate", "Tanggal posting", { kind: "date", required: true, value: string(doc?.postingDate) || today() }),
@@ -69,14 +71,14 @@ export async function stockEditor(kind: Kind, path: string, user: SessionUser, r
         const magnitude = kind === "value" ? "" : parseQtyInput(line.amount.trim().replace(/^-/, ""), label);
         const amount = kind === "value" ? parseSignedIdrAmount(line.amount) : signed ? `-${magnitude}` : magnitude;
         if (amount === null || compareDecimal(amount, "0") === 0 || (signed && (kind === "opening" || kind === "transfer"))) {
-          throw new Error(`${label}: isi ${kind === "value" ? "selisih nilai" : "qty"} yang valid.`);
+          throw new Error(`${label}: isi ${kind === "value" ? "selisih nilai" : "jumlah"} yang valid.`);
         }
         if (kind === "value") return { itemId: line.itemId, warehouseId: line.warehouseId, valueDelta: amount };
         const factor = line.uomId === item.baseUomId ? "1" : entry.conversions[item.id]?.find((conversion) => conversion.uomId === line.uomId)?.conversionFactor;
         if (!factor) throw new Error(`${label}: pilih satuan yang berlaku untuk barang.`);
         if ((uoms.data.find((uom) => uom.id === line.uomId)?.isIntegerOnly && !/^\d+(\.0+)?$/.test(magnitude)) ||
             (uoms.data.find((uom) => uom.id === item.baseUomId)?.isIntegerOnly && !/^\d+(\.0+)?$/.test(mulDecimal(magnitude, factor, 6)))) {
-          throw new Error(`${label}: satuan bulat tidak menerima qty pecahan.`);
+          throw new Error(`${label}: satuan bulat tidak menerima jumlah pecahan.`);
         }
         if ((item.hasBatch || item.hasSerial) && !line.allocations.length) throw new Error(`${label}: tambahkan alokasi batch atau seri.`);
         const allocations = line.allocations.map((allocation) => {
@@ -85,8 +87,8 @@ export async function stockEditor(kind: Kind, path: string, user: SessionUser, r
           if (kind === "adjustment" && signed && allocation.expiryDate && allocation.expiryDate < String(values.postingDate)) {
             throw new Error(`${label}: pilih retur ke pemasok atau pemusnahan untuk mengeluarkan batch kedaluwarsa.`);
           }
-          const baseQty = item.hasSerial ? "1" : parseQtyInput(allocation.baseQty || "", `${label}, qty batch`);
-          if (compareDecimal(baseQty, "0") <= 0) throw new Error(`${label}: qty batch harus lebih dari nol.`);
+          const baseQty = item.hasSerial ? "1" : parseQtyInput(allocation.baseQty || "", `${label}, jumlah batch`);
+          if (compareDecimal(baseQty, "0") <= 0) throw new Error(`${label}: jumlah batch harus lebih dari nol.`);
           return {
             batchId: allocation.batchId || undefined, batchNo: allocation.batchNo?.trim() || undefined,
             serialId: allocation.serialId || undefined, serialNo: allocation.serialNo?.trim() || undefined,
@@ -94,7 +96,7 @@ export async function stockEditor(kind: Kind, path: string, user: SessionUser, r
           };
         });
         if (allocations.length && compareDecimal(sumDecimals(allocations.map((allocation) => allocation.baseQty), 6), mulDecimal(magnitude, factor, 6)) !== 0) {
-          throw new Error(`${label}: jumlah alokasi harus sama dengan qty dalam satuan dasar.`);
+          throw new Error(`${label}: jumlah alokasi harus sama dengan jumlah dalam satuan dasar.`);
         }
         const original = originalLines.find((entry) => entry.id === line.originalId);
         const originalCost = string(original?.unitCost);
@@ -134,7 +136,7 @@ function StockEntry({ kind, branches, items, warehouses, uoms, doc, initial, ini
     update(event.currentTarget.value);
   };
   const warehouseOptions = (branch: string) => warehouses.filter((warehouse) => warehouse.branchId === branch)
-    .map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{string(warehouse.code)} — {string(warehouse.name)}</option>);
+    .map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{string(warehouse.name)}</option>);
   const branchOptions = branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>);
   return <>
     <input type="hidden" name="entry" value={JSON.stringify({ branchId, sourceWarehouseId, destWarehouseId, lines, conversions })} />
@@ -166,7 +168,7 @@ function StockEntry({ kind, branches, items, warehouses, uoms, doc, initial, ini
       const allocationField = (at: number, update: Partial<Allocation>) => patch(line.key, {
         allocations: line.allocations.map((allocation, position) => position === at ? { ...allocation, ...update } : allocation),
       });
-      return <fieldset key={line.key} className="form-fields">
+      return <fieldset key={line.key} className="form-fields row-card wide">
         <legend>Baris {index + 1}</legend>
         <label className="form-field"><span>Barang *</span><Select required value={line.itemId} onChange={(event) => {
           const itemId = event.target.value;
@@ -180,9 +182,9 @@ function StockEntry({ kind, branches, items, warehouses, uoms, doc, initial, ini
           <option value="">Pilih gudang</option>{warehouseOptions(branchId)}
         </Select></label>}
         {kind !== "value" && <label className="form-field"><span>Satuan *</span><Select required value={line.uomId} onChange={(event) => patch(line.key, { uomId: event.target.value })}>
-          <option value="">Pilih satuan</option>{uoms.filter((uom) => unitIds.includes(uom.id)).map((uom) => <option key={uom.id} value={uom.id}>{string(uom.code)}</option>)}
+          <option value="">Pilih satuan</option>{uoms.filter((uom) => unitIds.includes(uom.id)).map((uom) => <option key={uom.id} value={uom.id}>{string(uom.name) || string(uom.code)}</option>)}
         </Select></label>}
-        <label className="form-field"><span>{kind === "value" ? "Selisih nilai" : kind === "adjustment" ? "Perubahan qty" : "Qty"} *</span>
+        <label className="form-field"><span>{kind === "value" ? "Selisih nilai" : kind === "adjustment" ? "Perubahan jumlah" : "Jumlah"} *</span>
           <input required inputMode="decimal" value={line.amount} onChange={(event) => group(event, (amount) => patch(line.key, { amount }))} />
         </label>
         {(kind === "opening" || kind === "adjustment") && <label className="form-field"><span>Biaya satuan{kind === "opening" ? " *" : ""}</span>
@@ -203,7 +205,7 @@ function StockEntry({ kind, branches, items, warehouses, uoms, doc, initial, ini
                 if (serials.length < 2) return;
                 event.preventDefault();
                 patch(line.key, { allocations: [...line.allocations.slice(0, at), ...serials.map((serialNo) => ({ ...allocation, serialId: undefined, serialNo })), ...line.allocations.slice(at + 1)] });
-              }} /> : <input inputMode="decimal" aria-label={`Qty dasar batch ${at + 1}`} placeholder="Qty dasar" value={allocation.baseQty ?? ""}
+              }} /> : <input inputMode="decimal" aria-label={`Jumlah dasar batch ${at + 1}`} placeholder="Jumlah dasar" value={allocation.baseQty ?? ""}
               onChange={(event) => group(event, (baseQty) => allocationField(at, { baseQty }))} />}
             <button type="button" className="button icon-button" aria-label={`Hapus alokasi ${at + 1}`} onClick={() => patch(line.key, { allocations: line.allocations.filter((_, position) => position !== at) })}><Trash2 /></button>
           </div>)}

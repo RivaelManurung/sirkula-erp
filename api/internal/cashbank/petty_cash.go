@@ -36,6 +36,48 @@ type PettyCashFund struct {
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
+// PettyCashCustodianOption is a lightweight user option for petty cash fund custodian dropdowns (B-20).
+type PettyCashCustodianOption struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// ListPettyCashCustodianOptions returns active users in the caller's allowed branches
+// without requiring admin user-management permission (B-20).
+func (s *Service) ListPettyCashCustodianOptions(ctx context.Context, actor *auth.Actor, branchID string) ([]PettyCashCustodianOption, error) {
+	perms := []string{"invoices_payments:view", "invoices_payments:create", "invoices_payments:update"}
+	branchID = strings.TrimSpace(branchID)
+	if err := auth.AuthorizeAny(actor, perms, branchID); err != nil {
+		return nil, err
+	}
+	allowed := actor.AllowedBranchIDsForAny(perms...)
+	if branchID != "" {
+		allowed = []string{branchID}
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT u.id, u.name, u.email
+		FROM app_user u
+		JOIN user_branch ub ON ub.user_id = u.id
+		WHERE u.active = true
+		  AND ub.branch_id = ANY($1)
+		ORDER BY u.name ASC, u.email ASC
+	`, allowed)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca daftar pemegang dana.", err)
+	}
+	defer rows.Close()
+	out := []PettyCashCustodianOption{}
+	for rows.Next() {
+		var o PettyCashCustodianOption
+		if err := rows.Scan(&o.ID, &o.Name, &o.Email); err != nil {
+			return nil, shared.Internal("Gagal memindai daftar pemegang dana.", err)
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 // PettyCashFundInput creates or updates a petty cash fund.
 type PettyCashFundInput struct {
 	Code          string `json:"code"`
@@ -1046,15 +1088,12 @@ func (s *Service) PostExpenseClaim(ctx context.Context, actor *auth.Actor, id st
 			creditAccID, err = bankGL(*bankAccountID)
 		} else {
 			creditAccID, err = resolveMappingAccountTx(ctx, tx, "petty_cash", "reimbursement_payable")
-			if err == nil && creditAccID == "" {
-				creditAccID, err = lookupAccountByTypeTx(ctx, tx, "expense")
-			}
 		}
 		if err != nil {
 			return nil, err
 		}
 		if creditAccID == "" {
-			return nil, shared.BadRequest("Pilih dana kas kecil atau rekening bank pembayaran.")
+			return nil, shared.BadRequest("Pilih dana kas kecil atau rekening bank pembayaran, atau konfigurasikan pemetaan akun utang reimbursement.")
 		}
 		jeLines = append(jeLines, accounting.JournalLineInput{
 			AccountID: creditAccID,
@@ -1208,9 +1247,9 @@ func (s *Service) PostExpenseClaim(ctx context.Context, actor *auth.Actor, id st
 	return res, nil
 }
 
-// CancelExpenseClaim cancels a draft, pending, or posted expense claim (reversing its journal if posted).
+// CancelExpenseClaim cancels a draft, pending, approved, or posted expense claim (reversing its journal if posted).
 func (s *Service) CancelExpenseClaim(ctx context.Context, actor *auth.Actor, id string, version int, reason string, meta system.AuditMeta) (*ExpenseClaim, error) {
-	if err := auth.Authorize(actor, "invoices_payments:cancel", ""); err != nil {
+	if err := auth.AuthorizeAny(actor, []string{"invoices_payments:cancel", "invoices_payments:create"}, ""); err != nil {
 		return nil, err
 	}
 	reason = strings.TrimSpace(reason)
@@ -1244,6 +1283,11 @@ func (s *Service) CancelExpenseClaim(ctx context.Context, actor *auth.Actor, id 
 	if err := requireBranchAccess(actor, branchID); err != nil {
 		return nil, err
 	}
+	if status == "posted" {
+		if err := auth.Authorize(actor, "invoices_payments:cancel", branchID); err != nil {
+			return nil, err
+		}
+	}
 	if status == "cancelled" {
 		return nil, shared.Conflict("Klaim biaya sudah dibatalkan.")
 	}
@@ -1276,6 +1320,57 @@ func (s *Service) CancelExpenseClaim(ctx context.Context, actor *auth.Actor, id 
 		return nil, shared.Internal("Gagal commit pembatalan klaim biaya.", err)
 	}
 	return s.GetExpenseClaim(ctx, actor, id)
+}
+
+// DeleteExpenseClaim permanently deletes a draft expense claim without touching the ledger (C-15).
+func (s *Service) DeleteExpenseClaim(ctx context.Context, actor *auth.Actor, id string, meta system.AuditMeta) error {
+	if err := auth.AuthorizeAny(actor, []string{"invoices_payments:create", "invoices_payments:cancel"}, ""); err != nil {
+		return err
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return shared.Internal("Gagal memulai transaksi.", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var (
+		status, branchID string
+		jeID             *string
+		grandTotal       string
+	)
+	err = tx.QueryRow(ctx, `
+		SELECT status, branch_id, journal_entry_id, grand_total::text
+		FROM expense_claim
+		WHERE id = $1
+		FOR UPDATE
+	`, id).Scan(&status, &branchID, &jeID, &grandTotal)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return shared.NotFound("Klaim biaya tidak ditemukan.")
+	}
+	if err != nil {
+		return shared.Internal("Gagal mengunci klaim biaya.", err)
+	}
+	if err := requireBranchAccess(actor, branchID); err != nil {
+		return err
+	}
+	if status != "draft" || (jeID != nil && *jeID != "") {
+		return shared.Conflict("Hanya klaim biaya draf yang dapat dihapus.")
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM expense_claim_line WHERE claim_id = $1`, id); err != nil {
+		return shared.Internal("Gagal menghapus baris klaim biaya.", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM expense_claim WHERE id = $1`, id); err != nil {
+		return shared.Internal("Gagal menghapus klaim biaya.", err)
+	}
+	if err := system.WriteAuditTx(ctx, tx, actor, "expense_claim_delete", "expense_claim", &id, &branchID, map[string]any{"status": status, "grandTotal": grandTotal}, nil, "Hapus draf klaim biaya", meta); err != nil {
+		return shared.Internal("Gagal mencatat audit.", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return shared.Internal("Gagal commit penghapusan klaim biaya.", err)
+	}
+	return nil
 }
 
 // reverseJournalEntryTx posts an exact debit/credit reversal of an existing journal entry.
@@ -1324,7 +1419,9 @@ func reverseJournalEntryTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, or
 		return shared.BadRequest("Jurnal asal tidak memiliki baris untuk dibalik.")
 	}
 	var isClosing bool
-	_ = tx.QueryRow(ctx, `SELECT COALESCE(is_closing, false) FROM journal_entry WHERE id = $1`, origEntryID).Scan(&isClosing)
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(is_closing, false) FROM journal_entry WHERE id = $1`, origEntryID).Scan(&isClosing); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return shared.Internal("Gagal memeriksa status jurnal penutup.", err)
+	}
 	_, _, err = accounting.PostJournalTx(ctx, tx, actor, accounting.PostJournalInput{
 		DocType:       "JE",
 		DefaultPrefix: "JE",

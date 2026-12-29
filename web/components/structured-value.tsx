@@ -14,6 +14,9 @@ const labels: Record<string, string> = {
   number: "Nomor dokumen", period: "Periode", phone: "Telepon", postingDate: "Tanggal posting",
   prefix: "Awalan", reason: "Alasan", roleIds: "Peran", status: "Status",
   totalAmount: "Total", taxRegime: "Rezim PPh", verified: "Terverifikasi", version: "Versi",
+  ratePercent: "Tarif (%)", effectiveDate: "Berlaku sejak", dutyAmount: "Bea meterai",
+  decimals: "Jumlah desimal", decimalSeparator: "Pemisah desimal", thousandsSeparator: "Pemisah ribuan",
+  receiptWidth: "Lebar struk", edcMdrPercent: "MDR EDC (%)", nonDepreciable: "Tidak disusutkan",
 };
 const status: Record<string, string> = {
   draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui",

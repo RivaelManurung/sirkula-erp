@@ -64,7 +64,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
     <PageHeader title={screen.title}>
       {canCreate && (
         <button type="button" className="button primary" onClick={() => setShowCreate(true)}>
-          <Plus size={15} /> Buat Landed Cost
+          <Plus size={15} /> Tambah biaya perolehan
         </button>
       )}
     </PageHeader>
@@ -73,7 +73,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
     {notice && <p className="notice" role="status">{notice}</p>}
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat landed cost…" />
-      : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada landed cost" description="Sebar biaya ongkir atau bea ke nilai barang penerimaan tanpa mengubah qty." />
+      : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada landed cost" description="Sebar biaya ongkir atau bea ke nilai barang penerimaan tanpa mengubah jumlah." />
         : <DataTable
             rows={rows}
             title="Daftar landed cost"
@@ -102,7 +102,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
 
     {showCreate && (
       <DocumentForm
-        title="Buat Landed Cost"
+        title="Tambah biaya perolehan"
         submitLabel="Simpan Draf"
         fields={[
           { name: "branchId", label: "Cabang", kind: "select", required: true, value: branches[0]?.id ?? "", options: branches.map((b) => ({ value: b.id, label: b.name ?? b.code ?? "" })) },
@@ -115,9 +115,9 @@ export function LandedCostsScreen({ path }: { path: string }) {
             value: "value",
             options: Object.entries(landedAllocationLabels).map(([value, label]) => ({ value, label })),
           },
-          { name: "receiptId", label: "Penerimaan barang", kind: "select", required: true, value: receipts[0]?.id ?? "", options: receipts.map((gr) => ({ value: gr.id, label: String(gr.number || "Draf") })) },
+          { name: "receiptId", label: "Penerimaan barang", kind: "select", required: true, options: receipts.map((gr) => ({ value: gr.id, label: String(gr.number || "Draf") })) },
           { name: "chargeDescription", label: "Keterangan biaya", required: true, value: "Ongkir / Bea masuk" },
-          { name: "expenseAccountId", label: "Akun biaya landed", kind: "select", required: true, value: accounts[0]?.id ?? "", options: accounts.map((a) => ({ value: a.id, label: a.code ? `${a.code} — ${a.name}` : String(a.name ?? "") })) },
+          { name: "expenseAccountId", label: "Akun biaya landed", kind: "select", required: true, options: accounts.map((a) => ({ value: a.id, label: a.code ? `${a.code} — ${a.name}` : String(a.name ?? "") })) },
           { name: "chargeAmount", label: "Nominal biaya", kind: "decimal", required: true, value: "0.00" },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}
@@ -143,7 +143,7 @@ export function LandedCostsScreen({ path }: { path: string }) {
 
     {cancelTarget && (
       <DocumentForm
-        title={`Batalkan Landed Cost: ${String(cancelTarget.number ?? "")}`}
+        title={`Batalkan biaya perolehan: ${String(cancelTarget.number ?? "")}`}
         submitLabel="Batalkan"
         fields={[{ name: "reason", label: "Alasan pembatalan", kind: "textarea", required: true, value: "" }]}
         onClose={() => setCancelTarget(null)}

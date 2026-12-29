@@ -103,7 +103,7 @@ export function ItemPage({ id }: { id: string }) {
     ] },
     { key: "pembelian", label: "Pembelian", fields: [
       select("purchaseUomId", "Satuan beli default", uomOptions),
-      days("leadTimeDays", "Lead time (hari)"),
+      days("leadTimeDays", "Waktu tunggu (hari)"),
     ] },
     { key: "penjualan", label: "Penjualan", fields: [
       select("salesUomId", "Satuan jual default", uomOptions),

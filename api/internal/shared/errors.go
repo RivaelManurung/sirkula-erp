@@ -3,6 +3,7 @@ package shared
 import (
 	"errors"
 	"net/http"
+	"regexp"
 )
 
 const (
@@ -75,4 +76,12 @@ func AsAppError(err error) *AppError {
 		return appErr
 	}
 	return nil
+}
+
+var specCode = regexp.MustCompile(`\s*\((?:[A-Z]{1,4}-[A-Z]?\d+)(?:\s*[,/]\s*[A-Z]{1,4}-[A-Z]?\d+)*\)`)
+
+// PublicMessage membuang kode aturan internal, mis. "(INV-T01)", dari pesan untuk pengguna.
+// Kode itu tetap ada di galat internal supaya log dan test dapat menunjuk aturannya.
+func PublicMessage(message string) string {
+	return specCode.ReplaceAllString(message, "")
 }

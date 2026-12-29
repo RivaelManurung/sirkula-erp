@@ -73,13 +73,13 @@ export function BundlesScreen({ path }: { path: string }) {
     {expanded && (
       <section style={{ marginTop: 20, borderTop: "1px solid var(--border)", paddingTop: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-          <h2 style={{ margin: 0, fontSize: 15 }}>Komponen paket (qty 1): {String(expanded.bundle.name ?? "")}</h2>
+          <h2 style={{ margin: 0, fontSize: 15 }}>Komponen paket (untuk 1 paket): {String(expanded.bundle.name ?? "")}</h2>
           <button type="button" className="button" onClick={() => setExpanded(null)}>Tutup</button>
         </div>
         <DataTable rows={expanded.components} title="Komponen paket" columns={[
           { key: "componentSku", label: "SKU", render: (r) => String(r.componentSku ?? "—") },
           { key: "componentItemName", label: "Nama komponen", render: (r) => String(r.componentItemName ?? "—") },
-          { key: "scaledQty", label: "Qty", numeric: true, render: (r) => formatDecimal(String(r.scaledQty ?? "0")) },
+          { key: "scaledQty", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.scaledQty ?? "0")) },
           { key: "uomCode", label: "Satuan", render: (r) => String(r.uomCode ?? "—") },
         ]} />
       </section>
@@ -90,10 +90,10 @@ export function BundlesScreen({ path }: { path: string }) {
         title="Buat Paket Jual"
         submitLabel="Simpan Paket"
         fields={[
-          { name: "itemId", label: "Barang induk paket", kind: "select", required: true, value: items[0]?.id ?? "", options: itemOptions(items) },
+          { name: "itemId", label: "Barang induk paket", kind: "select", required: true, options: itemOptions(items) },
           { name: "name", label: "Nama paket", required: true, value: "" },
-          { name: "componentItemId", label: "Komponen awal", kind: "select", required: true, value: items[1]?.id ?? items[0]?.id ?? "", options: itemOptions(items) },
-          { name: "componentQty", label: "Qty komponen", kind: "decimal", required: true, value: "1.00" },
+          { name: "componentItemId", label: "Komponen awal", kind: "select", required: true, options: itemOptions(items) },
+          { name: "componentQty", label: "Jumlah komponen", kind: "decimal", required: true, value: "1.00" },
         ]}
         onClose={() => setShowCreate(false)}
         onSave={async (v) => {

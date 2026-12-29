@@ -3,11 +3,13 @@ package accounting
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
 	"sirkula/api/internal/auth"
@@ -254,7 +256,9 @@ func (s *Service) GetGeneralLedger(ctx context.Context, actor *auth.Actor, f Gen
 	if f.AccountID != "" && !seenAcc[f.AccountID] && fromDate != "" {
 		if ob, ok := openingByAcc[f.AccountID]; ok && !ob.IsZero() {
 			var accCode, accName string
-			_ = s.pool.QueryRow(ctx, `SELECT code, name FROM account WHERE id = $1`, f.AccountID).Scan(&accCode, &accName)
+			if err := s.pool.QueryRow(ctx, `SELECT code, name FROM account WHERE id = $1`, f.AccountID).Scan(&accCode, &accName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, shared.Internal("Gagal membaca informasi akun.", err)
+			}
 			reportRows = append(reportRows, map[string]any{
 				"postingDate": fromDate,
 				"number":      "",

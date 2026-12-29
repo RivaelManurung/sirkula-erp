@@ -7,11 +7,14 @@ const paths: Record<string, string> = {
   credit_note: "/sales/credit-notes", purchase_request: "/purchasing/requests", purchase_order: "/purchasing/orders",
   goods_receipt: "/purchasing/receipts", vendor_bill: "/purchasing/bills", payment: "/purchasing/payments",
   purchase_return: "/purchasing/returns", debit_note: "/purchasing/debit-notes",
+  expense_claim: "/finance/expense-claims",
+  stock_disposal: "/sales/disposals", transfer_request: "/purchasing/transfer-requests",
+  cash_transfer: "/finance/cash-transfers", cash_transaction: "/finance/cash-transactions",
   stock_transfer: "/inventory/transfers", journal_entry: "/finance/journals",
   stock_adjustment: "/inventory/adjustments", stock_count: "/inventory/stock-counts", stock_opening: "/inventory/opening-stock",
 };
 
-const linkedLists = new Set(["party", "account", "warehouse", "fixed_asset", "employee", "hr_employee", "stock_transfer", "journal_entry", "stock_adjustment", "stock_count", "stock_opening"]);
+const linkedLists = new Set(["expense_claim", "party", "account", "warehouse", "fixed_asset", "employee", "hr_employee", "stock_transfer", "journal_entry", "stock_adjustment", "stock_count", "stock_opening"]);
 
 export function documentHref(entity: string, id: string) {
   if (entity === "journal_entry" && id) return `/finance/journals?entry=${encodeURIComponent(id)}`;
@@ -27,7 +30,7 @@ const entities: Record<string, string> = {
   "fixed-assets": "fixed_asset", "sales-orders": "sales_order", quotations: "quotation", "delivery-notes": "delivery_note",
   "sales-invoices": "sales_invoice", "sales-returns": "sales_return", "customer-receipts": "customer_receipt",
   "credit-notes": "credit_note", "purchase-requests": "purchase_request", "purchase-orders": "purchase_order",
-  "goods-receipts": "goods_receipt", "vendor-bills": "vendor_bill", payments: "payment",
+  "transfer-requests": "transfer_request", "goods-receipts": "goods_receipt", "vendor-bills": "vendor_bill", payments: "payment",
   "purchase-returns": "purchase_return", "debit-notes": "debit_note", "stock-transfers": "stock_transfer",
   "stock-adjustments": "stock_adjustment", "stock-counts": "stock_count", "stock-openings": "stock_opening",
   "stock-value-adjustments": "stock_value_adjustment", "stock-disposals": "stock_disposal",

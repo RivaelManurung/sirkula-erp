@@ -152,7 +152,7 @@ export function MobileWarehouseScreen({ path }: { path: string }) {
                   </Select>
                 </label>
               )}
-              <label className="form-field"><span>Qty</span>
+              <label className="form-field"><span>Jumlah</span>
                 <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" />
               </label>
               <label className="form-field"><span>Catatan</span>

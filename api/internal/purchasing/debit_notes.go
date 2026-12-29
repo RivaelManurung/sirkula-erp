@@ -409,6 +409,14 @@ func (s *Service) PostDebitNote(ctx context.Context, actor *auth.Actor, id strin
 	if d.Status != "draft" && d.Status != "approved" {
 		return nil, shared.Conflict("Nota koreksi tidak dapat diposting pada status saat ini.")
 	}
+	for _, ln := range d.Lines {
+		if !mustDec(ln.Qty).IsPositive() {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": jumlah harus lebih dari 0.")
+		}
+		if mustDec(ln.UnitPrice).IsNegative() {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": harga satuan tidak boleh negatif.")
+		}
+	}
 	if err := requireApprovalTx(ctx, tx, "debit_note", d.BranchID, d.Status, mustDec(d.GrandTotal)); err != nil {
 		return nil, err
 	}

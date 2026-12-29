@@ -230,7 +230,7 @@ func (s *Service) CreateJobCard(ctx context.Context, actor *auth.Actor, in JobCa
 
 	// D-13: minimal satu nilai > 0 dan jam <= 24 per kartu kerja.
 	if !hours.IsPositive() && !compQty.IsPositive() && !scrapQty.IsPositive() && !pendQty.IsPositive() {
-		return nil, shared.BadRequest("Isi minimal satu nilai lebih dari 0 (jam, qty selesai, scrap, atau tertunda).")
+		return nil, shared.BadRequest("Isi minimal satu nilai lebih dari 0 (jam, jumlah selesai, scrap, atau tertunda).")
 	}
 	if hours.GreaterThan(decimal.NewFromInt(24)) {
 		return nil, shared.BadRequest("Jam kerja per kartu kerja tidak boleh melebihi 24 jam.")
@@ -289,7 +289,7 @@ func (s *Service) CreateJobCard(ctx context.Context, actor *auth.Actor, in JobCa
 	// D-09: qty tertunda bukan konsumsi permanen; batasi selesai + scrap kumulatif saja.
 	newTotal := prevComp.Add(prevScrap).Add(compQty).Add(scrapQty)
 	if newTotal.GreaterThan(opQty) {
-		return nil, shared.BadRequest("Total qty selesai + scrap tidak boleh melebihi qty operasi.")
+		return nil, shared.BadRequest("Total jumlah selesai + scrap tidak boleh melebihi jumlah operasi.")
 	}
 
 	laborRate, _ := decimal.NewFromString(lrStr)

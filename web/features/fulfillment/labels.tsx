@@ -18,7 +18,17 @@ export function BarcodeLabelsScreen({ path }: { path: string }) {
   const [itemId, setItemId] = useState("");
   const [copies, setCopies] = useState("4");
   const [warehouseId, setWarehouseId] = useState("");
-  const [rack, setRack] = useState("A-01");
+  const [rack, setRack] = useState("");
+  const [bins, setBins] = useState<Option[]>([]);
+  useEffect(() => {
+    if (!warehouseId) return;
+    const controller = new AbortController();
+    setBins([]);
+    setRack("");
+    api<{ data: Option[] }>(`/warehouse-bins?warehouseId=${encodeURIComponent(warehouseId)}`, { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setBins(data ?? []); }).catch(() => undefined);
+    return () => controller.abort();
+  }, [warehouseId]);
 
   useEffect(() => {
     loadAll<Option>("/items").then((list) => {
@@ -66,12 +76,15 @@ export function BarcodeLabelsScreen({ path }: { path: string }) {
             </Select>
           </label>
           <label className="form-field"><span>Kode rak</span>
-            <input value={rack} onChange={(e) => setRack(e.target.value)} placeholder="Contoh: A-01" />
+            <Select value={rack} onChange={(e) => setRack(e.target.value)} aria-label="Kode rak">
+              <option value="">{bins.length ? "Pilih rak" : "Belum ada rak"}</option>
+              {bins.map((bin) => <option key={bin.id} value={bin.code}>{bin.code}</option>)}
+            </Select>
           </label>
         </div>
-        <a className="button primary" href={locationHref} target="_blank" rel="noreferrer">
-          <Printer size={15} /> Cetak Label Rak
-        </a>
+        {rack ? <a className="button primary" href={locationHref} target="_blank" rel="noreferrer">
+          <Printer size={15} /> Cetak label rak
+        </a> : <button className="button primary" type="button" disabled><Printer size={15} /> Cetak label rak</button>}
       </section>
     </div>
   </>;

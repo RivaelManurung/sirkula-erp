@@ -91,7 +91,6 @@ func SeedMaster(ctx context.Context, connStr string) error {
 		{"map-inv-stock", "transaction", "inventory", "stock_account", "stock"},
 		{"map-inv-transit", "transaction", "inventory", "stock_transit", "stock_transit"},
 		{"map-inv-opening", "transaction", "inventory", "opening_clearing", "opening_clearing"},
-		{"map-inv-variance", "transaction", "inventory", "variance_account", "expense"},
 		{"map-fin-opening", "transaction", "finance", "opening_clearing", "opening_clearing"},
 		{"map-fin-ar", "transaction", "sales", "receivable_account", "receivable"},
 		{"map-fin-ap", "transaction", "purchasing", "payable_account", "payable"},
@@ -110,15 +109,34 @@ func SeedMaster(ctx context.Context, connStr string) error {
 		}
 	}
 
+	// C-06: inventory variance account must point to 5-2900 (Selisih Penyesuaian Persediaan),
+	// never the first expense account (5-1100 Selisih Produksi).
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO account_mapping (id, scope_type, scope_key, mapping_key, account_id, updated_by)
+		SELECT 'map-inv-variance', 'transaction', 'inventory', 'variance_account', id, 'seed'
+		FROM account WHERE code = '5-2900' AND is_group = false AND active = true
+		ON CONFLICT (scope_type, scope_key, mapping_key) DO UPDATE
+		SET account_id = EXCLUDED.account_id
+		WHERE account_mapping.updated_by = 'seed'
+		  AND EXISTS (SELECT 1 FROM account a WHERE a.id = account_mapping.account_id AND a.code = '5-1100')
+	`); err != nil {
+		return fmt.Errorf("seed account_mapping inventory.variance_account: %w", err)
+	}
+
 	// Production mappings (MFG-05) point at their own accounts, never at inventory.
+	// B-22: 5-1110 is reserved by migration 0010 for Selisih Harga Pembelian, so labor_applied_account uses 5-1140.
 	for key, code := range map[string]string{
-		"wip_account": "1-1520", "variance_account": "5-1100", "labor_applied_account": "5-1110",
+		"wip_account": "1-1520", "variance_account": "5-1100", "labor_applied_account": "5-1140",
 		"overhead_applied_account": "5-1120", "subcontract_expense_account": "5-1130",
 	} {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO account_mapping (id, scope_type, scope_key, mapping_key, account_id, updated_by)
 			SELECT $1, 'transaction', 'production', $2, id, 'seed' FROM account WHERE code = $3 AND is_group = false
-			ON CONFLICT (scope_type, scope_key, mapping_key) DO NOTHING
+			ON CONFLICT (scope_type, scope_key, mapping_key) DO UPDATE
+			SET account_id = EXCLUDED.account_id
+			WHERE $2 = 'labor_applied_account'
+			  AND account_mapping.updated_by = 'seed'
+			  AND EXISTS (SELECT 1 FROM account a WHERE a.id = account_mapping.account_id AND a.code = '5-1110')
 		`, "map-prod-"+key, key, code); err != nil {
 			return fmt.Errorf("seed account_mapping %s: %w", key, err)
 		}

@@ -19,36 +19,47 @@ type ChainNode struct {
 
 // DocumentChain returns documents linked to a purchasing document (DOC-03).
 func (s *Service) DocumentChain(ctx context.Context, actor *auth.Actor, docType, id string) ([]ChainNode, error) {
-	if err := auth.Authorize(actor, "invoices_payments:view", ""); err != nil {
-		return nil, err
-	}
-	var branchID string
+	var allowedPerms []string
 	var table string
 	switch docType {
 	case "purchase_request":
 		table = "purchase_request"
+		allowedPerms = []string{"invoices_payments:view", "purchase_orders:view", "inventory:view"}
 	case "purchase_order":
 		table = "purchase_order"
+		allowedPerms = []string{"invoices_payments:view", "purchase_orders:view", "inventory:view"}
 	case "goods_receipt":
 		table = "goods_receipt"
+		allowedPerms = []string{"invoices_payments:view", "inventory:view", "purchase_orders:view"}
 	case "vendor_bill":
 		table = "vendor_bill"
+		allowedPerms = []string{"invoices_payments:view"}
 	case "payment":
 		table = "payment"
+		allowedPerms = []string{"invoices_payments:view"}
 	case "purchase_return":
 		table = "purchase_return"
+		allowedPerms = []string{"invoices_payments:view", "inventory:view", "purchase_orders:view"}
 	default:
 		return nil, shared.BadRequest("Jenis dokumen tidak dikenal.")
 	}
+	if err := auth.AuthorizeAny(actor, allowedPerms, ""); err != nil {
+		return nil, err
+	}
+	var branchID string
 	if err := s.pool.QueryRow(ctx, `SELECT branch_id FROM `+table+` WHERE id = $1`, id).Scan(&branchID); err != nil {
 		return nil, shared.NotFound("Dokumen tidak ditemukan.")
 	}
-	if err := auth.Authorize(actor, "invoices_payments:view", branchID); err != nil {
+	if err := auth.AuthorizeAny(actor, allowedPerms, branchID); err != nil {
 		return nil, err
 	}
+	canFinance := actor.HasBranchFor("invoices_payments:view", branchID)
 	nodes := []ChainNode{}
 	seen := map[string]bool{}
 	add := func(typ, docID, number, status, date, relation string) {
+		if !canFinance && (typ == "vendor_bill" || typ == "payment" || typ == "debit_note") {
+			return
+		}
 		key := typ + ":" + docID
 		if docID == "" || seen[key] || (typ == docType && docID == id) {
 			return

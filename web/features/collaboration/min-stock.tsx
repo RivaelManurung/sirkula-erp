@@ -48,7 +48,7 @@ export function MinStockScreen({ path }: { path: string }) {
 
   return <>
     <PageHeader title={screen.title} />
-    <div className="form-fields" style={{ maxWidth: 540, marginBottom: 16, alignItems: "end" }}>
+    <div className="report-filters inline-filters">
       <label className="form-field"><span>Cabang</span>
         <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">Semua cabang</option>
@@ -86,7 +86,7 @@ export function MinStockScreen({ path }: { path: string }) {
         submitLabel="Simpan"
         fields={[
           { name: "minStockQty", label: "Stok minimum", kind: "decimal", required: true, value: String(editTarget.minStockQty ?? "0.00") },
-          { name: "reorderQty", label: "Qty pesan ulang", kind: "decimal", value: String(editTarget.reorderQty ?? "0.00") },
+          { name: "reorderQty", label: "Jumlah pesan ulang", kind: "decimal", value: String(editTarget.reorderQty ?? "0.00") },
         ]}
         onClose={() => setEditTarget(null)}
         onSave={async (v) => {

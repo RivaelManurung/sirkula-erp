@@ -65,7 +65,7 @@ export const inventoryScreens: Screen[] = [
   { path: "/inventory/substitutes", title: "Barang Pengganti", description: "Relasi alternatif barang satu atau dua arah.", feature: "MD-18", icon: ArrowLeftRight, permissions: ["items:view"] },
   { path: "/inventory/partner-codes", title: "Kode Barang Pihak Lain", description: "Kode barang versi pelanggan dan pemasok untuk cetak dokumen.", feature: "MD-19", icon: Tag, permissions: ["items:view", "contacts:view"] },
   { path: "/inventory/repacks", title: "Rakit & Pecah (Repack)", description: "Ubah bahan menjadi paket tanpa work order.", feature: "MFG-07", icon: SlidersHorizontal, permissions: ["inventory:view"] },
-  { path: "/inventory/atp", title: "Cek ATP", description: "Tanggal janji kirim dari stok dan rencana penerimaan PO.", feature: "SAL-16", icon: CalendarRange, permissions: ["inventory:view", "sales_orders:view"] },
+  { path: "/inventory/atp", title: "Cek ketersediaan kirim", description: "Tanggal janji kirim dari stok dan rencana penerimaan PO.", feature: "SAL-16", icon: CalendarRange, permissions: ["inventory:view", "sales_orders:view"] },
   { path: "/inventory/pick-lists", title: "Picking & Packing", description: "Daftar ambil, kemasan koli, dan cetak label kemasan.", feature: "SAL-17", icon: ClipboardCheck, permissions: ["inventory:view", "delivery_notes:view"] },
   { path: "/inventory/shipments", title: "Pengiriman & Ekspedisi", description: "Sopir, kendaraan, resi, pelacakan, dan bukti terima.", feature: "SAL-18", icon: Package, permissions: ["delivery_notes:view"] },
   { path: "/inventory/mobile", title: "Gudang Mobile", description: "Scan cepat barcode/batch/seri untuk terima, ambil, transfer, dan opname.", feature: "INV-13", icon: Boxes, permissions: ["inventory:view"] },
@@ -76,7 +76,7 @@ export const inventoryScreens: Screen[] = [
 export const salesScreens: Screen[] = [
   { path: "/sales/quotations", title: "Penawaran", description: "Penawaran harga pelanggan, revisi, dan konversi ke pesanan.", feature: "SAL-01", icon: FileStack, permissions: ["sales_orders:view"] },
   { path: "/sales/orders", title: "Pesanan Penjualan", description: "Pesanan penjualan, reservasi stok, limit kredit, dan proforma.", feature: "SAL-02, 05, 10, 22", icon: ShoppingBag, permissions: ["sales_orders:view"] },
-  { path: "/sales/deliveries", title: "Surat Jalan", description: "Pengiriman parsial dengan FEFO, pilih seri, dan sisa umur minimum.", feature: "SAL-06, INV-26", icon: Package, permissions: ["delivery_notes:view"] },
+  { path: "/sales/deliveries", title: "Surat Jalan", description: "Pengiriman parsial dengan prioritas kedaluwarsa terdekat, pilihan seri, dan sisa umur minimum.", feature: "SAL-06, INV-26", icon: Package, permissions: ["delivery_notes:view"] },
   { path: "/sales/invoices", title: "Faktur Penjualan", description: "Faktur dari surat jalan atau pesanan, serta jual langsung.", feature: "SAL-07, 24", icon: ReceiptText, permissions: ["invoices_payments:view"] },
   { path: "/sales/receipts", title: "Pembayaran Pelanggan", description: "Terima pembayaran, uang muka pelanggan, PPh, dan alokasi.", feature: "SAL-08, FIN-06, TAX-04", icon: Wallet, permissions: ["invoices_payments:view"] },
   { path: "/sales/returns", title: "Retur Penjualan", description: "Retur barang dari surat jalan atau faktur ke gudang karantina.", feature: "SAL-09", icon: ArrowLeftRight, permissions: ["delivery_notes:view"] },
@@ -96,7 +96,7 @@ export const salesScreens: Screen[] = [
   { path: "/sales/collections", title: "Penagihan Piutang", description: "Faktur lewat jatuh tempo, pengingat bertahap, dan janji bayar.", feature: "SAL-19", icon: ReceiptText, permissions: ["invoices_payments:view", "financial_reports:view"] },
   { path: "/pos/sessions", title: "Sesi Kasir (POS)", description: "Buka/tutup sesi kasir, kas masuk/keluar, dan selisih hitung fisik.", feature: "POS-01, 07", icon: Wallet, permissions: ["pos:view"] },
   { path: "/pos/terminal", title: "Kasir (POS)", description: "Layar jual cepat, pembayaran campuran, struk termal, retur, dan void.", feature: "POS-02–06", icon: ShoppingBag, permissions: ["pos:view"] },
-  { path: "/sales/drop-ships", title: "Drop-Ship", description: "Pemasok kirim langsung ke pelanggan tanpa mutasi stok.", feature: "SAL-15", icon: Truck, permissions: ["sales_orders:view", "purchase_orders:view"] },
+  { path: "/sales/drop-ships", title: "Pengiriman langsung", description: "Pemasok kirim langsung ke pelanggan tanpa mutasi stok.", feature: "SAL-15", icon: Truck, permissions: ["sales_orders:view", "purchase_orders:view"] },
   { path: "/sales/marketplace-settlements", title: "Settlement Marketplace", description: "Cocokkan dana cair, potongan, dan faktur marketplace.", feature: "SAL-20", icon: Store, permissions: ["invoices_payments:view", "sales_orders:view"] },
 ];
 
@@ -116,7 +116,7 @@ export const purchasingScreens: Screen[] = [
   { path: "/purchasing/reports", title: "Laporan Pembelian", description: "Laporan pembelian, diterima belum ditagih, dan dipesan belum diterima.", feature: "RPT-03, 11", icon: FileSpreadsheet, permissions: ["financial_reports:view"] },
   { path: "/purchasing/rfqs", title: "RFQ & Perbandingan", description: "Permintaan penawaran multi-pemasok dan perbandingan harga/lead time.", feature: "PUR-09", icon: Scale, permissions: ["purchase_orders:view"] },
   { path: "/purchasing/vendor-price-lists", title: "Daftar Harga Pemasok", description: "Harga pemasok bertanggal berlaku, lead time, dan impor CSV.", feature: "PUR-10", icon: Tag, permissions: ["purchase_orders:view", "contacts:view"] },
-  { path: "/purchasing/landed-costs", title: "Landed Cost", description: "Sebar ongkir dan bea ke nilai barang penerimaan.", feature: "PUR-12", icon: ReceiptText, permissions: ["inventory:view", "invoices_payments:view"] },
+  { path: "/purchasing/landed-costs", title: "Biaya Perolehan Tambahan", description: "Sebar ongkir dan bea ke nilai barang penerimaan.", feature: "PUR-12", icon: ReceiptText, permissions: ["inventory:view", "invoices_payments:view"] },
   { path: "/purchasing/approval-delegations", title: "Delegasi Persetujuan", description: "Tunjuk pengganti penyetuju untuk rentang tanggal tertentu.", feature: "APR-05", icon: UserCheck },
   { path: "/purchasing/bulk-approvals", title: "Persetujuan Massal", description: "Setujui atau tolak beberapa dokumen berjenis sama.", feature: "APR-06", icon: ShieldCheck },
   { path: "/purchasing/overdue-approvals", title: "Persetujuan Terlambat", description: "Pengingat dan eskalasi persetujuan yang lama menunggu.", feature: "APR-07", icon: Clock, permissions: ["admin_settings:view", "admin_settings:create", "purchase_orders:view"] },
@@ -138,7 +138,7 @@ export const financeScreens: Screen[] = [
   { path: "/finance/journals", title: "Jurnal Umum", description: "Jurnal manual multi-baris dan reversal.", feature: "FIN-02, 14", icon: BookOpen, permissions: ["accounting:view"] },
   { path: "/finance/journal-templates", title: "Template Jurnal", description: "Template akun tanpa nominal untuk membuat draft jurnal.", feature: "FIN-23", icon: FileStack, permissions: ["accounting:view"] },
   { path: "/finance/opening-balances", title: "Saldo Awal Keuangan", description: "Saldo awal piutang, utang, dan uang muka per dokumen.", feature: "FIN-04", icon: Wallet, permissions: ["accounting:view"] },
-  { path: "/finance/open-items", title: "Open Item", description: "Buku pembantu piutang, utang, dan uang muka.", feature: "FIN-22", icon: ReceiptText, permissions: ["accounting:view", "invoices_payments:view"] },
+  { path: "/finance/open-items", title: "Buku Pembantu", description: "Buku pembantu piutang, utang, dan uang muka.", feature: "FIN-22", icon: ReceiptText, permissions: ["accounting:view", "invoices_payments:view"] },
   { path: "/finance/accounts", title: "Bagan Akun", description: "Hierarki bagan akun (COA).", feature: "MD-08", icon: Landmark, permissions: ["accounting:view"] },
   periods,
   { path: "/finance/fiscal-years", title: "Tahun Buku", description: "Kelola rentang tahun buku.", feature: "MD-13", icon: CalendarRange, permissions: ["accounting:view", "admin_settings:view"] },
@@ -157,7 +157,7 @@ export const financeScreens: Screen[] = [
   { path: "/finance/balance-sheet", title: "Neraca", description: "Laporan posisi keuangan per periode dan cabang.", feature: "FIN-11", icon: Scale, permissions: ["financial_reports:view", "accounting:view"] },
   { path: "/finance/income-statement", title: "Laba Rugi", description: "Laporan laba rugi per periode dan cabang.", feature: "FIN-11", icon: FileSpreadsheet, permissions: ["financial_reports:view", "accounting:view"] },
   { path: "/finance/cash-flow", title: "Arus Kas", description: "Laporan arus kas berdasarkan kategori akun.", feature: "FIN-12", icon: ArrowLeftRight, permissions: ["financial_reports:view", "accounting:view"] },
-  { path: "/finance/closing", title: "Tutup Periode & Tahun", description: "Checklist tutup periode, kunci, dan jurnal penutup tahun.", feature: "FIN-13", icon: ShieldCheck, permissions: ["accounting:view"] },
+  { path: "/finance/closing", title: "Tutup Periode & Tahun", description: "Daftar periksa tutup periode, kunci, dan jurnal penutup tahun.", feature: "FIN-13", icon: ShieldCheck, permissions: ["accounting:view"] },
   { path: "/accounting/fixed-assets", title: "Aset Tetap", description: "Register aset, kapitalisasi, penyusutan, transfer, dan pelepasan.", feature: "AST-01–06", icon: Landmark, permissions: ["accounting:view"] },
   { path: "/accounting/asset-categories", title: "Kategori Aset", description: "Akun, umur manfaat, metode, dan kelompok fiskal aset.", feature: "AST-01", icon: FolderTree, permissions: ["accounting:view"] },
   { path: "/finance/recurring-journals", title: "Jurnal Berulang", description: "Template jurnal berulang dan akrual.", feature: "FIN-15", icon: CalendarRange, permissions: ["accounting:view"] },
@@ -194,22 +194,22 @@ export const settings: Screen[] = [
   { path: "/settings/application", title: "Pengaturan Sistem", description: "Zona waktu, format, sesi, aturan sandi, dan batas unggahan.", feature: "ADM-24", icon: Settings2, permissions: ["admin_settings:view"] },
   { path: "/settings/audit", title: "Audit", description: "Telusuri aktivitas dan perubahan data.", feature: "ADM-04", icon: ClipboardList, permissions: ["audit_log:view"] },
   { path: "/settings/system", title: "Sistem", description: "Pantau layanan, pekerjaan latar belakang, dan cadangan.", feature: "ADM-09–10, 13", icon: ShieldCheck, permissions: ["admin_settings:view", "audit_log:view"] },
-  { path: "/settings/staging", title: "Staging & Kesiapan", description: "Status staging, cadangan, checklist uji, dan panduan bersih data uji.", feature: "ADM-27", icon: ShieldCheck, permissions: ["admin_settings:view"] },
+  { path: "/settings/staging", title: "Lingkungan Uji & Kesiapan", description: "Status lingkungan uji, cadangan, daftar periksa uji, dan panduan bersih data uji.", feature: "ADM-27", icon: ShieldCheck, permissions: ["admin_settings:view"] },
   { path: "/settings/email", title: "Email & Notifikasi", description: "Konfigurasi SMTP opsional, kotak keluar, dan kirim dokumen via email.", feature: "ADM-15, DOC-07", icon: Settings2, permissions: ["admin_settings:view", "documents:view"] },
   { path: "/settings/print-templates", title: "Template Cetak", description: "Atur kop, kolom, dan catatan cetakan dokumen.", feature: "DOC-05", icon: FileText, permissions: ["admin_settings:view", "documents:view"] },
   { path: "/settings/document-archive", title: "Arsip Dokumen", description: "Cari dan ekspor dokumen terposting atau dibatalkan.", feature: "DOC-06", icon: Archive, permissions: ["audit_log:view", "audit_log:export", "documents:view"] },
-  { path: "/settings/custom-fields", title: "Custom Field", description: "Tambah isian sendiri di barang, kontak, dan pesanan.", feature: "ADM-16", icon: SlidersHorizontal, permissions: ["admin_settings:view"] },
+  { path: "/settings/custom-fields", title: "Isian Tambahan", description: "Tambah isian sendiri di barang, kontak, dan pesanan.", feature: "ADM-16", icon: SlidersHorizontal, permissions: ["admin_settings:view"] },
   { path: "/settings/api-tokens", title: "Token API", description: "Akses terbatas untuk aplikasi lain.", feature: "ADM-17", icon: KeyRound, permissions: ["admin_settings:view"] },
   { path: "/settings/webhooks", title: "Webhook", description: "Kirim event keluar dan pantau log pengiriman.", feature: "ADM-18", icon: Webhook, permissions: ["admin_settings:view"] },
 ];
 
 export const crmScreens: Screen[] = [
-  { path: "/crm/pipeline", title: "Pipeline", description: "Papan peluang per tahap.", feature: "CRM-02, 05", icon: SquareKanban, permissions: ["sales_orders:view"] },
-  { path: "/crm/leads", title: "Lead", description: "Calon pelanggan, sumber, dan cek duplikat.", feature: "CRM-01, 05", icon: UserPlus, permissions: ["contacts:view"] },
+  { path: "/crm/pipeline", title: "Papan Peluang", description: "Papan peluang per tahap.", feature: "CRM-02, 05", icon: SquareKanban, permissions: ["sales_orders:view"] },
+  { path: "/crm/leads", title: "Calon Pelanggan", description: "Calon pelanggan, sumber, dan cek duplikat.", feature: "CRM-01, 05", icon: UserPlus, permissions: ["contacts:view"] },
   { path: "/crm/activities", title: "Aktivitas", description: "Telepon, kunjungan, tugas, dan pengingat.", feature: "CRM-03", icon: CalendarCheck, permissions: ["sales_orders:view"] },
   { path: "/crm/customers", title: "Riwayat Pelanggan", description: "Dokumen, tagihan, dan komunikasi per pelanggan.", feature: "CRM-04", icon: Contact, permissions: ["contacts:view"] },
   { path: "/crm/targets", title: "Target & Komisi", description: "Target sales dan komisi dari faktur lunas.", feature: "CRM-07", icon: Target, permissions: ["sales_orders:view"] },
-  { path: "/crm/forecast", title: "Forecast", description: "Nilai tertimbang peluang per tahap.", feature: "CRM-08", icon: TrendingUp, permissions: ["sales_orders:view"] },
+  { path: "/crm/forecast", title: "Perkiraan Penjualan", description: "Nilai tertimbang peluang per tahap.", feature: "CRM-08", icon: TrendingUp, permissions: ["sales_orders:view"] },
 ];
 
 const hrAccess = ["hr_payroll:create", "hr_payroll:approve", "hr_payroll:post"];
@@ -259,7 +259,7 @@ export const modules = [
 
 export const screens = modules.flatMap((module) => module.screens);
 
-export const reportTitles = ["Kartu Stok", "Laporan Stok & Nilai", "Open Item", "Buku Besar", "Neraca Saldo", "Neraca", "Laba Rugi", "Arus Kas", "Umur Utang", "Laporan Pembelian", "Umur Piutang", "Rekening Pelanggan", "Laporan Penjualan", "Dikirim Belum Difaktur", "Telusur & Recall Batch", "PPh Final UMKM", "PPh 22 Marketplace", "Rekap PPN Masa", "Proyeksi Kas", "Analisis Pivot", "Arsip Dokumen", "Biaya Produksi & WIP", "Telusur Batch Produksi"];
+export const reportTitles = ["Kartu Stok", "Laporan Stok & Nilai", "Buku Pembantu", "Buku Besar", "Neraca Saldo", "Neraca", "Laba Rugi", "Arus Kas", "Umur Utang", "Laporan Pembelian", "Umur Piutang", "Rekening Pelanggan", "Laporan Penjualan", "Dikirim Belum Difaktur", "Telusur & Recall Batch", "PPh Final UMKM", "PPh 22 Marketplace", "Rekap PPN Masa", "Proyeksi Kas", "Analisis Pivot", "Arsip Dokumen", "Biaya Produksi & WIP", "Telusur Batch Produksi"];
 
 export function relatedReports(user: SessionUser, path: string) {
   const module = modules.find((entry) => entry.screens.some((screen) => screen.path === path));

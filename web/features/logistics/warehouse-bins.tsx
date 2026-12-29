@@ -74,7 +74,7 @@ export function WarehouseBinsScreen({ path }: { path: string }) {
     <PageHeader title={screen.title}>
       <button type="button" className="button" onClick={() => setShowSuggest(true)}><Search size={15} /> Saran lokasi ambil</button>
       {canWrite && <>
-        <button type="button" className="button" onClick={() => setMove({ direction: "putaway", key: makeF6IdempotencyKey("bin-putaway") })}><ArrowDownToLine size={15} /> Putaway</button>
+        <button type="button" className="button" onClick={() => setMove({ direction: "putaway", key: makeF6IdempotencyKey("bin-putaway") })}><ArrowDownToLine size={15} /> Simpan ke rak</button>
         <button type="button" className="button" onClick={() => setMove({ direction: "pick", key: makeF6IdempotencyKey("bin-pick") })}><ArrowUpFromLine size={15} /> Ambil</button>
         <button type="button" className="button primary" onClick={() => setEditing("new")}><Plus size={15} /> Tambah bin</button>
       </>}
@@ -125,7 +125,7 @@ export function WarehouseBinsScreen({ path }: { path: string }) {
     />}
 
     {move && <DocumentForm
-      title={move.direction === "putaway" ? "Putaway barang" : "Ambil dari bin"}
+      title={move.direction === "putaway" ? "Simpan barang ke rak" : "Ambil dari bin"}
       description="Hanya mengubah penempatan di bin; stok gudang tidak berubah."
       fields={[
         { name: "binId", label: "Lokasi bin", kind: "select", required: true, options: binOptions },
@@ -140,7 +140,7 @@ export function WarehouseBinsScreen({ path }: { path: string }) {
           headers: { "Idempotency-Key": move.key },
           body: JSON.stringify({ ...values, qty: qtyValue(values.qty, "Kuantitas") }),
         });
-        done(move.direction === "putaway" ? "Putaway dicatat." : "Pengambilan dicatat.");
+        done(move.direction === "putaway" ? "Penyimpanan ke rak dicatat." : "Pengambilan dicatat.");
       }}
     />}
 
@@ -150,7 +150,7 @@ export function WarehouseBinsScreen({ path }: { path: string }) {
       fields={[
         { name: "warehouseId", label: "Gudang", kind: "select", required: true, options: whOptions },
         { name: "itemId", label: "Barang", kind: "select", required: true, options: itemOptions },
-        { name: "qty", label: "Qty dibutuhkan", required: true, value: "1" },
+        { name: "qty", label: "Jumlah dibutuhkan", required: true, value: "1" },
       ]}
       onClose={() => setShowSuggest(false)}
       onSave={async (values) => {

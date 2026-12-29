@@ -42,7 +42,7 @@ export function remainingQty(line: Row, ...usedKeys: string[]): string {
 }
 
 /**
- * Baris faktur dari surat jalan (SAL-07): tautan baris SJ dan SO dikirim ke API,
+ * Baris faktur dari surat jalan: tautan baris SJ dan SO dikirim ke API,
  * harga/diskon/pajak diambil dari pesanan penjualan bila satuannya sama.
  */
 export function invoiceRowsFromDelivery(delivery: Row, orderLines: Row[]): Record<string, string>[] {

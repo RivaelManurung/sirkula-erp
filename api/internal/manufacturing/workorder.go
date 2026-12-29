@@ -1947,8 +1947,12 @@ func (s *Service) CancelWorkOrder(ctx context.Context, actor *auth.Actor, woID, 
 		return nil, shared.Conflict("Batalkan dulu semua kartu kerja sebelum membatalkan work order.")
 	}
 	var activeIssues, activeOutputs int
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM mfg_material_issue WHERE work_order_id = $1 AND status = 'posted'`, woID).Scan(&activeIssues)
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM mfg_production_output WHERE work_order_id = $1 AND status = 'posted'`, woID).Scan(&activeOutputs)
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mfg_material_issue WHERE work_order_id = $1 AND status = 'posted'`, woID).Scan(&activeIssues); err != nil {
+		return nil, shared.Internal("Gagal memeriksa konsumsi bahan work order.", err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mfg_production_output WHERE work_order_id = $1 AND status = 'posted'`, woID).Scan(&activeOutputs); err != nil {
+		return nil, shared.Internal("Gagal memeriksa hasil produksi work order.", err)
+	}
 	if activeIssues > 0 || activeOutputs > 0 {
 		return nil, shared.Conflict("Batalkan dulu semua konsumsi bahan dan hasil produksi sebelum membatalkan work order.")
 	}

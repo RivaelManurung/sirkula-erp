@@ -1,5 +1,7 @@
 "use client";
 
+import { LineTableRegion } from "@/components/line-table-region";
+import { useItemUnits } from "@/lib/use-item-units";
 import { showDate, today } from "@/lib/business-date";
 import { receiptAllocations } from "./payload";
 import { DetailLayout, useDetailNeighbors } from "@/components/detail-layout";
@@ -16,7 +18,7 @@ import { DocumentForm, type Field } from "@/components/document-form";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/components/session";
 import { DataTable, EmptyState, Status } from "@/components/table";
-import { compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, calculateLineAmounts, mulDecimal, subDecimal } from "@/lib/decimal";
+import { clampNonNegative, compareDecimal, formatDecimal, formatUnitPrice, hasFractionalQuantity, calculateLineAmounts, mulDecimal, subDecimal, validateDiscountAmount, validateDiscountPercent } from "@/lib/decimal";
 import { isSalesRole, api, ApiError, has } from "@/lib/api";
 import {
   isZeroDecimal,
@@ -25,7 +27,7 @@ import {
   salesSlugToChainType,
   salesStatusLabels,
 } from "@/lib/sales";
-import { reason as reasonField } from "@/lib/screen-fields";
+import { reason as reasonField, statusColumn } from "@/lib/screen-fields";
 import {
   loadSalesOpts,
   salesDocConfigs,
@@ -136,14 +138,17 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(!id);
+  const unitsByItem = useItemUnits(editing ? rows.map((row) => row.itemId) : []);
   const [ready, setReady] = useState(false);
   const [activeAction, setActiveAction] = useState<SalesDocAction>();
   const [confirmAdvance, setConfirmAdvance] = useState<"save" | "post">();
+  const [confirmPost, setConfirmPost] = useState(false);
   const [reasonAction, setReasonAction] = useState<"cancel">();
   const [reviseOpen, setReviseOpen] = useState(false);
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [exposure, setExposure] = useState<Row>();
   const [chain, setChain] = useState<Row[]>([]);
+  const [invoiceDeliveries, setInvoiceDeliveries] = useState<{ key: string; rows: Row[]; failures: boolean }>();
   const appliedOrder = useRef("");
   const [orderLines, setOrderLines] = useState<SalesCtx["orderLines"]>([]);
   const [deliveryLines, setDeliveryLines] = useState<SalesCtx["deliveryLines"]>([]);
@@ -159,6 +164,32 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
     () => ({ orderLines, deliveryLines, invoiceLines: [], addresses }),
     [addresses, orderLines, deliveryLines],
   );
+
+  const deliveryScope = `${header.branchId ?? ""}:${header.customerId ?? ""}`;
+  useEffect(() => {
+    if (!editing || cfg.slug !== "sales-invoices" || !opts) return;
+    const controller = new AbortController();
+    const candidates = opts.deliveryRows.filter((note) => (!header.branchId || note.branchId === header.branchId)
+      && (!header.customerId || note.customerId === header.customerId));
+    async function loadCandidates() {
+      const available: Row[] = [];
+      let failures = false;
+      for (let start = 0; start < candidates.length && !controller.signal.aborted; start += 8) {
+        const results = await Promise.allSettled(candidates.slice(start, start + 8).map(async (note) => {
+          const { data } = await api<{ data: Row }>(`/delivery-notes/${encodeURIComponent(String(note.id))}`, { signal: controller.signal });
+          const lines = Array.isArray(data.lines) ? data.lines as Row[] : [];
+          return lines.some((line) => compareDecimal(remainingQty(line, "qtyInvoicedBase", "qtyReturnedBase"), "0") > 0) ? note : undefined;
+        }));
+        for (const result of results) {
+          if (result.status === "rejected") failures = true;
+          else if (result.value) available.push(result.value);
+        }
+      }
+      if (!controller.signal.aborted) setInvoiceDeliveries({ key: deliveryScope, rows: available, failures });
+    }
+    void loadCandidates();
+    return () => controller.abort();
+  }, [cfg.slug, deliveryScope, editing, header.branchId, header.customerId, opts]);
 
   // Daftar /parties tidak memuat alamat; ambil dari detail pelanggan terpilih.
   useEffect(() => {
@@ -244,7 +275,18 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
     if (creating) {
       if (!readyRef.current) {
         readyRef.current = true;
-        setHeader({ ...emptyHeader(cfg, opts, ctx), branchId: user.branches[0]?.id ?? "" });
+        const initial = { ...emptyHeader(cfg, opts, ctx), branchId: user.branches[0]?.id ?? "" };
+        const params = new URLSearchParams(window.location.search);
+        if (cfg.slug === "delivery-notes") {
+          const order = opts.orders.find((entry) => entry.value === params.get("salesOrderId"));
+          if (order) Object.assign(initial, { salesOrderId: order.value, branchId: order.branchId ?? initial.branchId, customerId: order.customerId ?? "" });
+        }
+        if (cfg.slug === "customer-receipts") {
+          const invoice = opts.invoices.find((entry) => entry.value === params.get("invoiceId") && compareDecimal(entry.outstandingAmount ?? "0", "0") > 0);
+          if (invoice) Object.assign(initial, { invoiceId: invoice.value, branchId: invoice.branchId ?? initial.branchId,
+            customerId: invoice.customerId ?? "", amount: invoice.outstandingAmount ?? "" });
+        }
+        setHeader(initial);
         setRows(cfg.columns.length ? [{}] : []);
         setReady(true);
       }
@@ -398,6 +440,12 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           .map((row, index) => {
             const line = cfg.lineToApi!(row, opts, header, ctx);
             if (["quotations", "sales-orders", "delivery-notes", "sales-invoices", "sales-returns", "stock-disposals"].includes(cfg.slug)) {
+              const discPctErr = line.discountPercent !== undefined ? validateDiscountPercent(String(line.discountPercent ?? "")) : null;
+              if (discPctErr) throw new Error(`Baris ${index + 1}: ${discPctErr}`);
+              const lineGross = mulDecimal(String(line.qty ?? "0"), String(line.unitPrice ?? "0"), 2);
+              const discAmtErr = line.discountAmount !== undefined && String(line.discountAmount ?? "").trim() !== ""
+                ? validateDiscountAmount(String(line.discountAmount), lineGross) : null;
+              if (discAmtErr) throw new Error(`Baris ${index + 1}: ${discAmtErr}`);
               const item = opts.itemById[String(line.itemId ?? "")];
               const unit = opts.uoms.find((candidate) => candidate.value === line.uomId);
               const qty = String(line.qty ?? "");
@@ -420,6 +468,10 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             }
             return line;
           });
+      }
+      if (header.docDiscountPercent !== undefined && String(header.docDiscountPercent).trim() !== "") {
+        const docPctErr = validateDiscountPercent(header.docDiscountPercent);
+        if (docPctErr) throw new Error(`Diskon dokumen (%): ${docPctErr}`);
       }
       if (cfg.slug === "sales-invoices" && header.updateStock !== "true") {
         const ids = [header.deliveryNoteId, ...rows.map((r) => r.deliveryNoteId)].filter(Boolean);
@@ -444,7 +496,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         setNotice("Draf tersimpan.");
       }
     } catch (e: unknown) {
-      setProblem(e instanceof ApiError ? e.message : "Gagal menyimpan dokumen.");
+      setProblem(e instanceof Error && e.message ? e.message : "Gagal menyimpan dokumen.");
     } finally {
       setSaving(false);
     }
@@ -507,7 +559,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
 
   async function suggestFefo(idx: number, row: Dict) {
     if (!row.itemId || !row.warehouseId) {
-      setProblem("Pilih barang dan gudang terlebih dahulu untuk saran FEFO.");
+      setProblem("Pilih barang dan gudang terlebih dahulu untuk melihat saran batch.");
       return;
     }
     const params = new URLSearchParams({
@@ -524,12 +576,12 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         setRows((prev) =>
           prev.map((r, i) => (i === idx ? { ...r, batchNo: String(first.batchNo) } : r)),
         );
-        setNotice(`Batch FEFO dipilih: ${String(first.batchNo)}.`);
+        setNotice(`Batch dengan kedaluwarsa terdekat dipilih: ${String(first.batchNo)}.`);
       } else {
-        setNotice("Tidak ada batch tersedia yang memenuhi syarat FEFO / sisa umur.");
+        setNotice("Tidak ada batch tersedia yang memenuhi syarat sisa umur.");
       }
     } catch (e: unknown) {
-      setProblem(e instanceof ApiError ? e.message : "Gagal memuat saran FEFO.");
+      setProblem(e instanceof ApiError ? e.message : "Gagal memuat saran batch.");
     }
   }
 
@@ -547,7 +599,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
   const status = String(doc?.status ?? "draft");
   const version = Number(doc?.version ?? 1);
   const docLines: Row[] = Array.isArray(doc?.lines) ? (doc.lines as Row[]).map(scalarFields) : [];
-  const docNumber = String(doc?.docNumber || (creating ? `${cfg.title} baru` : "Belum bernomor"));
+  const docNumber = String(doc?.docNumber || (creating ? `${cfg.title} baru` : doc?.status === "cancelled" ? cfg.title : `Draf ${cfg.title.toLocaleLowerCase("id")}`));
   const canCreate = has(user, [perms.create]);
   const linkedCreditNote = cfg.slug === "credit-notes" && Boolean(doc?.salesReturnId);
   const canPost = has(user, [perms.post]);
@@ -584,9 +636,9 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           return { ...row, [c.key]: v, ...(c.key === "unitPrice" ? { manualPrice: "true" } : {}), ...(c.key === "discountPercent" && v !== (row.discountPercent ?? "") ? { discountAmount: "" } : {}) };
         }));
         };
-      if (!editing && c.kind === "item") return <td key={c.key}>{String(docLines[idx]?.itemName ?? opts.itemById[val]?.name ?? "—")}</td>;
+      if (!editing && c.kind === "item") return <td className="document-line-item" key={c.key}>{String(docLines[idx]?.itemName ?? opts.itemById[val]?.name ?? "—")}</td>;
       if (!editing && c.kind === "uom") return <td key={c.key}>{opts.uoms.find((option) => option.value === val)?.label ?? "—"}</td>;
-      if (!editing && c.kind === "select") return <td key={c.key}>{c.options?.(opts, header, ctx).find((option) => option.value === val)?.label ?? "—"}</td>;
+      if (!editing && c.kind === "select") return <td key={c.key}>{c.options?.(opts, header, ctx).find((option) => option.value === val)?.label.replace(/\s*\(sisa [^)]*\)|\s*· sisa .*$/i, "") ?? "—"}</td>;
       if (c.kind === "item") {
         return (
           <td key={c.key}>
@@ -617,7 +669,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         return <td key={c.key}>
           <Select aria-label={c.label} value={val} onChange={(e) => update(e.target.value)}>
             <option value="">Satuan</option>
-            {opts.uoms.map((u) => (
+            {opts.uoms.filter((u) => !!r.itemId && (u.value === val
+              || u.value === opts.itemById[r.itemId]?.baseUomId || unitsByItem[r.itemId]?.includes(u.value))).map((u) => (
               <option key={u.value} value={u.value}>
                 {u.label}
               </option>
@@ -639,12 +692,21 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
         </td>;
       }
       if (c.kind === "qty" || c.kind === "price") {
+        const isDiscPct = c.key === "discountPercent";
+        const isDiscAmt = c.key === "discountAmount";
+        const lineGross = isDiscAmt ? clampNonNegative(mulDecimal(r.qty || "0", r.unitPrice || "0", 2), 2) : undefined;
+        const fieldError = isDiscPct ? validateDiscountPercent(val)
+          : isDiscAmt && val.trim() !== "" ? validateDiscountAmount(val, lineGross ?? "0")
+          : null;
         return (
           <td key={c.key} className="numeric">
             {!editing ? (c.kind === "price" ? formatUnitPrice : formatDecimal)(val) || "—" : <DecimalInput
               value={val}
               qty={c.kind === "qty"}
               label={c.label}
+              max={isDiscPct ? "100" : isDiscAmt ? lineGross : undefined}
+              maxMessage={isDiscPct ? "Diskon persen maksimal 100%." : isDiscAmt ? "Diskon tidak boleh melebihi nilai baris." : undefined}
+              error={fieldError}
               onChange={update}
             />}
           </td>
@@ -660,11 +722,23 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
       );
   }
 
+  const lineColumns = editing ? cfg.columns : cfg.columns.filter(({ key }) => key !== "salesOrderLineId" && key !== "deliveryNoteLineId");
+  const customerOptions = opts.customers.filter((entry) => entry.value === header.customerId || !header.branchId || !entry.branchId || entry.branchId === header.branchId);
+  const submitDraft = status === "draft" && canCreate && ["quotations", "sales-orders"].includes(cfg.slug);
+  const sourceId = encodeURIComponent(id ?? "");
+  const nextStep = status !== "posted" || !doc ? undefined
+    : cfg.slug === "sales-orders" && doc.isHeld !== true && !["penuh", "ditutup"].includes(String(doc.deliveryStatus)) && has(user, salesDocPerms["delivery-notes"].create)
+      ? { href: `/sales/deliveries/new?salesOrderId=${sourceId}`, label: "Buat surat jalan" }
+    : cfg.slug === "delivery-notes" && docLines.some((line) => compareDecimal(remainingQty(line, "qtyInvoicedBase", "qtyReturnedBase"), "0") > 0) && has(user, salesDocPerms["sales-invoices"].create)
+      ? { href: `/sales/invoices/new?deliveryNoteId=${sourceId}`, label: "Buat faktur" }
+    : cfg.slug === "sales-invoices" && compareDecimal(String(doc.outstandingAmount ?? "0"), "0") > 0 && has(user, salesDocPerms["customer-receipts"].create)
+      ? { href: `/sales/receipts/new?invoiceId=${sourceId}`, label: "Terima pembayaran" } : undefined;
+
   return (
     <>
       <DetailLayout list={{ label: cfg.title, href: cfg.listPath }} title={docNumber}
-        status={creating || editing ? <span className="badge warn">Belum disimpan</span> : doc && <Status tone={status === "posted" ? "good" : status === "cancelled" ? "bad" : undefined}>{salesStatusLabels[status] ?? status}</Status>}
-        identity={doc && id && entity ? { entity, id, branchId: String(doc.branchId ?? ""), updatedAt: String(doc.updatedAt ?? ""), createdAt: String(doc.createdAt ?? "") } : undefined}
+        status={creating || editing ? <span className="badge warn">Belum disimpan</span> : doc && <Status tone={["posted", "approved"].includes(status) ? "good" : status === "cancelled" ? "bad" : status === "pending_approval" ? "warn" : undefined}>{salesStatusLabels[status] ?? status}</Status>}
+        identity={doc && id && entity ? { entity, id, branchId: String(doc.branchId ?? ""), updatedAt: String(doc.updatedAt ?? ""), createdAt: String(doc.createdAt ?? ""), postedAt: String(doc.postedAt ?? "") } : undefined}
         editing={editing || creating} reload={id ? () => void reload().catch((error: Error) => setProblem(error.message)) : undefined}
         createHref={canCreate ? `${cfg.listPath}/new` : undefined} {...neighbors}
         reports={!editing && doc?.docDate && doc.branchId && has(user, ["financial_reports:view", "sales_orders:view"])
@@ -695,16 +769,8 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               setEditing(true);
             }}>Ubah</button>
           ),
-            !creating && !editing && status === "draft" && canCreate && (
-            <button key="submit"
-              type="button"
-              className="button"
-              disabled={saving}
-              onClick={() => void transition("/submit", { version }, false, "Dokumen diajukan.")}
-            >
-              Ajukan
-            </button>
-          ),
+            !submitDraft && status === "draft" && canCreate && <button key="submit" type="button" className="button" disabled={saving}
+              onClick={() => void transition("/submit", { version }, false, "Dokumen diajukan.")}>Ajukan</button>,
             !creating && !editing && (status === "posted" || (cfg.slug === "sales-orders" && ["draft", "pending_approval", "approved"].includes(status))) && canCancel && (
             <button key="cancel" type="button" className="button" disabled={saving} onClick={() => setReasonAction("cancel")}>
               Batalkan
@@ -723,11 +789,6 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                 setSaving(false);
               }
             }}>Buat nota kredit</button>
-          ),
-            !creating && id && cfg.slug === "delivery-notes" && status === "posted" && has(user, ["invoices_payments:create"]) && (
-            <Link key="create-invoice" className="button" href={`/sales/invoices/new?deliveryNoteId=${encodeURIComponent(id)}`}>
-              Buat faktur dari surat jalan
-            </Link>
           ),
             !creating && cfg.slug === "sales-orders" && status === "posted" && canPost && (
             <Fragment key="order-lines">
@@ -760,7 +821,10 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             <button type="button" className="button primary" disabled={saving} onClick={() => void saveDraft()}>
               {saving ? "Menyimpan…" : "Simpan"}
             </button>
-          ) || (!creating && !editing && !doc?.isHeld && (status === "draft" || status === "approved") && canPost && (
+          ) || (!editing && nextStep && <Link className="button primary" href={nextStep.href}>{nextStep.label}</Link>)
+          || (!editing && submitDraft && <button type="button" className="button primary" disabled={saving}
+            onClick={() => void transition("/submit", { version }, false, "Dokumen diajukan.")}>Ajukan</button>)
+          || (!creating && !editing && !doc?.isHeld && (status === "draft" || status === "approved") && canPost && (
             <button
               type="button"
               className="button primary"
@@ -769,7 +833,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                 const unallocatedReceipt = cfg.slug === "customer-receipts" && doc?.kind !== "advance" &&
                   ((doc?.allocations as Row[] | undefined) ?? []).filter((a) => a.status === "aktif" && Boolean(a.invoiceId)).length === 0;
                 if (unallocatedReceipt) { setConfirmAdvance("post"); return; }
-                void transition("/post", { version }, true, "Dokumen diposting.");
+                setConfirmPost(true);
               }}
             >
               Posting
@@ -783,7 +847,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           </div>
         )}
         {notice && (
-          <p className="notice" role="status">
+          <p className="notice success-notice" role="status">
             {notice}
           </p>
         )}
@@ -800,16 +864,28 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
           </div>
         )}
 
+        {!editing && doc && cfg.slug === "sales-orders" && <dl className="detail-grid">
+          <div><dt>Pengiriman</dt><dd>{statusColumn("deliveryStatus", "", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup" }, ["penuh"], [], ["sebagian"]).render?.({ ...doc, id: id ?? "" })}</dd></div>
+          <div><dt>Penagihan</dt><dd>{statusColumn("invoiceStatus", "", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup" }, ["penuh"], [], ["sebagian"]).render?.({ ...doc, id: id ?? "" })}</dd></div>
+        </dl>}
+        {!editing && doc && cfg.slug === "sales-invoices" && status !== "draft" && <dl className="detail-grid">
+          <div><dt>Pembayaran</dt><dd>{statusColumn("paymentStatus", "", { belum: "Belum", sebagian: "Sebagian", lunas: "Lunas" }, ["lunas"], [], ["sebagian"]).render?.({ ...doc, id: id ?? "" })}</dd></div>
+          <div><dt>Sisa piutang</dt><dd>{doc.outstandingAmount == null ? "—" : formatDecimal(String(doc.outstandingAmount))}</dd></div>
+        </dl>}
+        {editing && cfg.header(opts, ctx).some((field) => field.name === "customerId") && customerOptions.length === 0
+          && <p className="muted">Belum ada pelanggan yang dapat dipilih untuk cabang ini.</p>}
         <DocTabs
           readOnly={!editing}
           fields={cfg.header({
             ...opts,
             warehouses: opts.warehouses.filter((warehouse) => warehouse.branchId === header.branchId),
-            customers: opts.customers.filter((entry) => entry.value === header.customerId || !header.branchId || !entry.branchId || entry.branchId === header.branchId),
+            customers: customerOptions,
             orders: scopedReferences(opts.orders, header, header.salesOrderId),
             deliveries: scopedReferences(opts.deliveries, header, header.deliveryNoteId),
-            invoices: scopedReferences(opts.invoices, header, header.salesInvoiceId),
-          }, ctx)}
+            invoices: scopedReferences(opts.invoices, header, header.salesInvoiceId || header.invoiceId)
+              .filter((invoice) => !editing || cfg.slug !== "customer-receipts" || invoice.value === header.invoiceId || compareDecimal(invoice.outstandingAmount ?? "0", "0") > 0)
+              .map((invoice) => editing ? invoice : { ...invoice, label: invoice.label.replace(/\s*\(sisa [^)]*\)/i, "") }),
+          }, ctx).map((field) => editing ? field : { ...field, label: field.label.replace(/\s*\((opsional|kosong = seluruhnya|default karantina)\)/gi, "") })}
           values={header}
           onChange={editing ? (next) => {
             if (next.branchId !== header.branchId) {
@@ -840,17 +916,15 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
             <label className="form-field">
               <span>Buat faktur dari surat jalan</span>
               <Select value="" aria-label="Buat faktur dari surat jalan" onChange={(e) => { if (e.target.value) void addFromDelivery(e.target.value); }}>
-                <option value="">Pilih surat jalan</option>
-                {opts.deliveryRows
-                  .filter((d) => d.status === "posted"
-                    && (!header.customerId || d.customerId === header.customerId)
-                    && (!header.branchId || d.branchId === header.branchId))
-                  .map((d) => (
+                <option value="">{invoiceDeliveries?.key !== deliveryScope ? "Memeriksa sisa surat jalan…"
+                  : invoiceDeliveries.rows.length ? "Pilih surat jalan" : "Tidak ada surat jalan dengan sisa"}</option>
+                {(invoiceDeliveries?.key === deliveryScope ? invoiceDeliveries.rows : []).map((d) => (
                     <option key={String(d.id)} value={String(d.id)}>
                       {[d.docNumber || "Draf", d.customerName, d.docDate && showDate(String(d.docDate))].filter(Boolean).join(" — ")}
                     </option>
                   ))}
               </Select>
+              {invoiceDeliveries?.key === deliveryScope && invoiceDeliveries.failures && <span className="muted">Sebagian surat jalan gagal dimuat.</span>}
             </label>
           </div>
         )}
@@ -860,29 +934,29 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
               <h2 style={{ fontSize: 14, margin: 0 }}>Baris dokumen</h2>
               {editing && lineActions.toolbar}
             </div>
-            <div className="table-wrap">
-              <table className="data-table">
+            <LineTableRegion label="Baris penjualan">
+              <table aria-label="Baris penjualan" className={`data-table document-line-table${editing ? " edit-lines" : ""}`}>
                 <thead>
                   <tr>
-                    {editing && lineActions.header}<th>#</th>
-                    {cfg.columns.map((c) => (
-                      <th key={c.key} style={{ minWidth: c.width }}>
+                    {editing && lineActions.header}<th className="line-index">#</th>
+                    {lineColumns.map((c) => (
+                      <th key={c.key} className={`line-${c.key === "discountPercent" ? "discount" : c.kind}`}>
                         {c.label}
                       </th>
                     ))}
-                    {cfg.hasLineAllocations && editing && <th>FEFO</th>}
-                    {editing && <th />}
+                    {cfg.hasLineAllocations && editing && <th className="line-suggestion">Batch</th>}
+                    {editing && <th className="line-actions" scope="col"><span className="sr-only">Aksi</span></th>}
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r, idx) => (
                     <tr key={idx}>
                       {editing && lineActions.checkbox(idx)}<td>{idx + 1}</td>
-                      {cfg.columns.map((column) => renderLineCell(column, r, idx, opts))}
+                      {lineColumns.map((column) => renderLineCell(column, r, idx, opts))}
                       {cfg.hasLineAllocations && editing && (
                         <td>
                           <button type="button" className="button" onClick={() => void suggestFefo(idx, r)}>
-                            Saran FEFO
+                            Saran batch
                           </button>
                         </td>
                       )}
@@ -891,7 +965,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                           {lineActions.editButton(idx)}
                           <button
                             type="button"
-                            className="icon-button"
+                            className="button icon-button"
                             aria-label="Hapus baris"
                             onClick={() => { lineActions.clear(); setRows((prev) => prev.filter((_, i) => i !== idx)); }}
                           >
@@ -903,10 +977,10 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </LineTableRegion>
             <LineSummary quantities={cfg.columns.some((column) => column.key === "qty") ? rows.map((row) => row.qty ?? "0") : undefined}
               amounts={editing && cfg.columns.some((column) => column.key === "unitPrice") ? rows.map((row) => row.discountAmount
-                ? subDecimal(calculateLineAmounts({ qty: row.qty ?? "0", price: row.unitPrice ?? "0" }).gross, row.discountAmount)
+                ? clampNonNegative(subDecimal(calculateLineAmounts({ qty: row.qty ?? "0", price: row.unitPrice ?? "0" }).gross, row.discountAmount), 2)
                 : calculateLineAmounts({ qty: row.qty ?? "0", price: row.unitPrice ?? "0", discountPercent: row.discountPercent }).net) : undefined} />
             {editing && lineActions.dialogs((index) => cfg.columns.map((column) => ({
               label: column.label, input: renderLineCell(column, rows[index], index, opts),
@@ -971,6 +1045,26 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
       </div>
       </DetailLayout>
 
+      {confirmPost && (
+        <DocumentForm
+          title={`Posting ${cfg.title.toLocaleLowerCase("id")}?`}
+          description={cfg.slug === "sales-orders"
+            ? "Pesanan akan diposting dan mereservasi stok barang. Lanjutkan?"
+            : cfg.slug === "delivery-notes"
+              ? "Surat jalan akan memotong stok gudang dan mencatat jurnal HPP. Lanjutkan?"
+              : cfg.slug === "sales-invoices"
+                ? "Faktur akan mencatat piutang, penjualan, dan pajak ke buku besar. Lanjutkan?"
+                : "Dokumen akan diposting ke buku besar dan tidak dapat diubah langsung. Lanjutkan?"}
+          submitLabel="Posting"
+          fields={[]}
+          onClose={() => setConfirmPost(false)}
+          onSave={async () => {
+            setConfirmPost(false);
+            await transition("/post", { version }, true, "Dokumen diposting.");
+          }}
+        />
+      )}
+
       {confirmAdvance && (
         <DocumentForm
           title={confirmAdvance === "post" ? "Posting tanpa alokasi faktur?" : "Simpan tanpa alokasi faktur?"}
@@ -1024,7 +1118,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
       {reviseOpen && doc && (
         <DocumentForm
           title="Revisi baris pesanan penjualan"
-          description="Qty tidak boleh di bawah terkirim atau tertagih. Persetujuan dan reservasi akan disesuaikan."
+          description="Jumlah tidak boleh di bawah terkirim atau tertagih. Persetujuan dan reservasi akan disesuaikan."
           submitLabel="Simpan revisi"
           fields={[
             {
@@ -1038,7 +1132,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                 label: `${i + 1}. ${String(l.itemName ?? "Barang")} (${formatDecimal(String(l.qty ?? "0"))})`,
               })),
             },
-            { name: "qty", label: "Qty baru", kind: "decimal", required: true, value: String(docLines[0]?.qty ?? "") },
+            { name: "qty", label: "Jumlah baru", kind: "decimal", required: true, value: String(docLines[0]?.qty ?? "") },
             { name: "unitPrice", label: "Harga baru", kind: "decimal", required: true, value: String(docLines[0]?.unitPrice ?? "") },
             reasonField(true),
           ]}
@@ -1084,7 +1178,7 @@ function SalesWorkspace({ cfg, id }: { cfg: SalesDocConfig; id?: string }) {
                 label: `${i + 1}. ${String(l.itemName ?? "Barang")} (reservasi ${formatDecimal(String(l.reservedQty ?? "0"))})`,
               })),
             },
-            { name: "qty", label: "Qty dilepas", kind: "decimal", required: true },
+            { name: "qty", label: "Jumlah dilepas", kind: "decimal", required: true },
             reasonField(true),
           ]}
           onClose={() => setReleaseOpen(false)}
@@ -1235,7 +1329,7 @@ function CreditNoteAllocationsPanel({ doc, opts, onDone }: { doc: Row; opts: Sal
         Alokasikan ke faktur
       </button>
       <button type="button" className="button" onClick={() => setRefundOpen(true)}>
-        Refund nota kredit
+        Kembalikan dana nota kredit
       </button>
       {allocateOpen && (
         <DocumentForm
@@ -1261,8 +1355,8 @@ function CreditNoteAllocationsPanel({ doc, opts, onDone }: { doc: Row; opts: Sal
       )}
       {refundOpen && (
         <DocumentForm
-          title="Refund nota kredit"
-          submitLabel="Refund"
+          title="Kembalikan dana nota kredit"
+          submitLabel="Kembalikan dana"
           fields={[
             { name: "bankAccountId", label: "Rekening kas/bank", kind: "select", required: true, options: opts.banks },
             { name: "postingDate", label: "Tanggal posting", kind: "date", required: true, value: today() },
@@ -1282,7 +1376,7 @@ function CreditNoteAllocationsPanel({ doc, opts, onDone }: { doc: Row; opts: Sal
               }),
             });
             setRefundOpen(false);
-            onDone("Refund nota kredit tersimpan.");
+            onDone("Kembalikan dana nota kredit tersimpan.");
           }}
         />
       )}

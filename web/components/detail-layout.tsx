@@ -9,7 +9,7 @@ import { DocumentContext, RelatedDocuments } from "./document-context";
 import { CommentsPanel } from "./comments-panel";
 
 export type DetailIdentity = {
-  entity: string; id: string; branchId?: string; updatedAt?: string; createdAt?: string;
+  entity: string; id: string; branchId?: string; updatedAt?: string; createdAt?: string; postedAt?: string;
 };
 
 export function DetailSection({ title, children, closed = false }: { title: string; children: ReactNode; closed?: boolean }) {
@@ -73,7 +73,7 @@ export function DetailLayout({ list, title, status, identity, children, actions,
         {entries.map(({ label, content }) => <div key={label} role={labels.length > 1 ? "tabpanel" : undefined} aria-label={label} hidden={label !== active}>
           {label === active && content}
         </div>)}
-        {context && <CommentsPanel entity={context.entity} entityId={context.id} branchId={context.branchId} />}
+        {context && <CommentsPanel entity={context.entity} entityId={context.id} branchId={context.branchId} postedAt={context.postedAt} updatedAt={context.updatedAt} />}
       </div>
       {context && panel && <aside className="detail-sidebar" aria-label="Panel dokumen">
         <div className="detail-avatar" aria-hidden="true">{title.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase()}</div>

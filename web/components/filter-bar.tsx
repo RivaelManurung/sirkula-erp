@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownUp, ListFilter, X } from "lucide-react";
+import { ArrowDownNarrowWide, ArrowDownUp, ArrowDownWideNarrow, ListFilter, X } from "lucide-react";
+import { QuickFilters, quickFields } from "./quick-filters";
 import { Select } from "@/components/select";
 import { MonthInput } from "./month-input";
 import { DateInput } from "@/components/date-input";
@@ -45,13 +46,14 @@ export function FilterBar({ filters, values, onChange, onClear, sort, onSort, ru
         : options ? <Select aria-label={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)}>
         <option value="">{label}</option>
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </Select> : /date$/i.test(key) ? <DateInput aria-label={label.replace(/ \(YYYY-MM-DD\)/, "")} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)} />
+      </Select> : /date$|^(validUntil|effectiveFrom|effectiveTo|startsOn|endsOn)$/i.test(key) ? <DateInput aria-label={label.replace(/ \(YYYY-MM-DD\)/, "")} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)} />
         : <input aria-label={label} placeholder={label} value={values[key] ?? ""} onChange={(event) => onChange(key, event.target.value)} />}
     </label>;
   }
 
   return <div ref={root} className="filters" aria-label="Filter daftar" role="group">
     {filters.filter((filter) => !filter.advanced && !filter.hidden).map(field)}
+    {ruleFields && onRules && <QuickFilters fields={quickFields(ruleFields, filters.filter((filter) => !filter.hidden).map((filter) => filter.key))} rules={rules} onRules={onRules} />}
     {(!!filters.length || !!ruleFields?.length) && <details className="menu" ref={filterMenu}>
       <summary className="button" onClick={() => { if (!filterMenu.current?.open) setDraft(rules); }}>
         <ListFilter /> Filter <span className="filter-count">{count}</span>
@@ -81,21 +83,24 @@ export function FilterBar({ filters, values, onChange, onClear, sort, onSort, ru
               <button className="button icon-button" type="button" aria-label="Hapus baris filter" onClick={() => setDraft(draft.filter((_, i) => index !== i))}><X /></button>
             </div>;
           })}
-          <div className="inline-actions">
+          <div className="inline-actions filter-panel-actions">
             <button type="button" disabled={draft.length >= 20} onClick={() => setDraft([...draft, { field: ruleFields[0].key, op: "eq" }])}>Tambah filter</button>
-            <button type="button" disabled={valid.length !== draft.length} onClick={() => { onRules?.(valid); filterMenu.current?.removeAttribute("open"); }}>Terapkan</button>
             <button type="button" onClick={() => { setDraft([]); onClear(); filterMenu.current?.removeAttribute("open"); }}>Hapus semua</button>
+            <button className="button primary" type="button" disabled={valid.length !== draft.length} onClick={() => { onRules?.(valid); filterMenu.current?.removeAttribute("open"); }}>Terapkan</button>
           </div>
         </> : count > 0 && <button type="button" onClick={onClear}><X /> Hapus filter</button>}
       </div>
     </details>}
-    {!!sortFields?.length && <label className="filter-field"><ArrowDownUp aria-hidden="true" /><Select aria-label="Kolom urutan" value={sortBy ?? ""} onChange={(event) => onColumnSort?.(event.target.value, sort || "asc")}>
-      <option value="">Urutan awal</option>
-      {sortFields.map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}
-    </Select></label>}
-    {!!sortBy && !!sortFields?.length && <Select aria-label="Arah urutan" value={sort || "asc"} onChange={(event) => onColumnSort?.(sortBy, event.target.value)}>
-      <option value="asc">Naik</option><option value="desc">Turun</option>
-    </Select>}
+    {!!sortFields?.length && <div className="sort-control">
+      <button type="button" className="button icon-button" disabled={!sortBy} aria-label={sort === "desc" ? "Urutan turun, ganti ke naik" : "Urutan naik, ganti ke turun"}
+        title={sort === "desc" ? "Turun" : "Naik"} onClick={() => sortBy && onColumnSort?.(sortBy, sort === "desc" ? "asc" : "desc")}>
+        {sort === "desc" ? <ArrowDownWideNarrow /> : <ArrowDownNarrowWide />}
+      </button>
+      <Select aria-label="Kolom urutan" value={sortBy ?? ""} onChange={(event) => onColumnSort?.(event.target.value, sort || "asc")}>
+        <option value="">Urutan awal</option>
+        {sortFields.map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}
+      </Select>
+    </div>}
     {onSort && <label className="filter-field"><ArrowDownUp aria-hidden="true" /><Select aria-label="Urutkan" value={sort} onChange={(event) => onSort(event.target.value)}>
       <option value="">Urutan awal</option>
       <option value="asc">Nama atau kode ↑</option>

@@ -3,6 +3,7 @@
 import { today } from "@/lib/business-date";
 import { useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Users } from "lucide-react";
+import { ActionMenu } from "@/components/action-menu";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
@@ -12,6 +13,12 @@ import { has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
 import { ActivityForm } from "./activity-form";
 import { leadStatusLabels, options, post, useList, type Lead, type Named } from "./shared";
+
+const leadSources: Record<string, string> = { canvassing: "Kunjungan langsung", referral: "Referensi", website: "Situs web", exhibition: "Pameran", instagram: "Instagram", other: "Lainnya" };
+
+function leadSourceLabel(value: string) {
+  return leadSources[value.trim().toLocaleLowerCase("id")] || value.replace(/^./, (letter) => letter.toLocaleUpperCase("id"));
+}
 
 export function LeadsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -34,10 +41,10 @@ export function LeadsScreen({ path }: { path: string }) {
 
   return <>
     <PageHeader title={screen.title}>
-      {canEdit && <button type="button" className="button primary" onClick={() => setForm({ kind: "edit" })}><Plus size={15} /> Tambah lead</button>}
+      {canEdit && <button type="button" className="button primary" onClick={() => setForm({ kind: "edit" })}><Plus size={15} /> Tambah calon pelanggan</button>}
     </PageHeader>
     <div className="filters">
-      <input type="search" aria-label="Cari lead" placeholder="Cari nama, telepon, email" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <input type="search" aria-label="Cari nama, telepon, atau email" placeholder="Cari calon pelanggan" value={search} onChange={(e) => setSearch(e.target.value)} />
       <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
         <option value="">Semua status</option>
         {Object.entries(leadStatusLabels).map(([value, s]) => <option key={value} value={value}>{s.label}</option>)}
@@ -46,27 +53,27 @@ export function LeadsScreen({ path }: { path: string }) {
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
 
-    {!rows ? <EmptyState icon={CircleAlert} title="Memuat lead…" />
-      : rows.length === 0 ? <EmptyState icon={Users} title="Belum ada lead" description="Catat calon pelanggan di sini." />
-      : <DataTable rows={rows} title="Daftar lead" columns={[
+    {!rows ? <EmptyState icon={CircleAlert} title="Memuat calon pelanggan…" />
+      : rows.length === 0 ? <EmptyState icon={Users} title="Belum ada calon pelanggan" description="Catat calon pelanggan di sini." />
+      : <DataTable listTools rows={rows} title="Daftar calon pelanggan" columns={[
         { key: "name", label: "Nama", render: (r) => r.name },
         { key: "companyName", label: "Perusahaan", render: (r) => r.companyName || "—" },
         { key: "phone", label: "Telepon", render: (r) => r.phone || "—" },
         { key: "email", label: "Email", render: (r) => r.email || "—" },
-        { key: "source", label: "Sumber", render: (r) => r.source || "—" },
+        { key: "source", label: "Sumber", render: (r) => leadSourceLabel(r.source || "") || "—" },
         { key: "ownerName", label: "Pemilik", render: (r) => r.ownerName },
         { key: "branchName", label: "Cabang", render: (r) => r.branchName },
         { key: "status", label: "Status", render: (r) => <Status tone={leadStatusLabels[r.status]?.tone}>{leadStatusLabels[r.status]?.label ?? r.status}</Status> },
-        { key: "actions", label: "Aksi", render: (r) => canEdit && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        { key: "actions", label: "Aksi", render: (r) => canEdit && <ActionMenu label="Aksi">
           <button type="button" className="button" onClick={() => setForm({ kind: "edit", lead: r })}>Ubah</button>
           {r.status !== "disqualified" && <button type="button" className="button" onClick={() => setForm({ kind: "opportunity", lead: r })}>Buat peluang</button>}
           {!r.partyId && r.status !== "disqualified" && <button type="button" className="button" onClick={() => setForm({ kind: "customer", lead: r })}>Jadikan pelanggan</button>}
           <button type="button" className="button" onClick={() => setForm({ kind: "activity", lead: r })}>Aktivitas</button>
-        </div> },
+        </ActionMenu> },
       ]} />}
 
     {form?.kind === "edit" && <DocumentForm
-      title={lead ? "Ubah lead" : "Tambah lead"}
+      title={lead ? "Ubah calon pelanggan" : "Tambah calon pelanggan"}
       fields={[
         ...(lead ? [] : [{ name: "branchId", label: "Cabang", kind: "select" as const, required: true, options: options(branches) }]),
         { name: "name", label: "Nama kontak", required: true, value: lead?.name },
@@ -74,7 +81,7 @@ export function LeadsScreen({ path }: { path: string }) {
         { name: "phone", label: "Telepon", value: lead?.phone },
         { name: "email", label: "Email", kind: "email", value: lead?.email },
         { name: "npwp", label: "NPWP", value: lead?.npwp },
-        { name: "source", label: "Sumber", value: lead?.source, hint: "Mis. pameran, referensi, situs web." },
+        { name: "source", label: "Sumber", kind: "select", value: lead?.source, options: Object.entries(leadSources).map(([value, label]) => ({ value, label })).concat(lead?.source && !leadSources[lead.source] ? [{ value: lead.source, label: leadSourceLabel(lead.source) }] : []) },
         { name: "ownerId", label: "Pemilik", kind: "select", value: lead?.ownerId, options: options(owners), hint: "Kosongkan untuk diri sendiri." },
         ...(lead && lead.status !== "converted" ? [
           { name: "status", label: "Status", kind: "select" as const, required: true, value: lead.status, options: Object.entries(leadStatusLabels).filter(([v]) => v !== "converted").map(([value, s]) => ({ value, label: s.label })) },
@@ -89,13 +96,13 @@ export function LeadsScreen({ path }: { path: string }) {
         if (phone && phone.replace(/[^0-9]/g, "").length < 6) throw new Error("Telepon harus memuat setidaknya 6 digit angka.");
         await post(lead ? `/crm/leads/${encodeURIComponent(lead.id)}` : "/crm/leads",
           { status: lead?.status, ...values, version: lead?.version }, lead ? "PUT" : "POST");
-        done("Lead disimpan.");
+        done("Calon pelanggan disimpan.");
       }}
     />}
 
     {form?.kind === "opportunity" && lead && <DocumentForm
       title="Buat peluang"
-      description={`${lead.companyName || lead.name}. Pelanggan, cabang, dan pemilik mengikuti lead.`}
+      description={`${lead.companyName || lead.name}. Pelanggan, cabang, dan pemilik mengikuti calon pelanggan.`}
       fields={[
         { name: "title", label: "Judul", required: true, value: lead.companyName || lead.name },
         { name: "value", label: "Nilai", kind: "decimal", required: true },
@@ -106,7 +113,7 @@ export function LeadsScreen({ path }: { path: string }) {
         const closeDate = String(values.expectedCloseDate ?? "");
         if (closeDate && closeDate < today()) throw new Error("Perkiraan tutup harus hari ini atau sesudahnya.");
         await post("/crm/opportunities", { ...values, leadId: lead.id });
-        done("Peluang dibuat di pipeline.");
+        done("Peluang dibuat.");
       }}
     />}
 
@@ -118,7 +125,7 @@ export function LeadsScreen({ path }: { path: string }) {
       onClose={() => setForm(null)}
       onSave={async (values) => {
         await post(`/crm/leads/${encodeURIComponent(lead.id)}/customer`, values);
-        done("Lead sudah menjadi pelanggan.");
+        done("Pelanggan berhasil dibuat.");
       }}
     />}
 

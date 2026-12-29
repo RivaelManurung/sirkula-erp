@@ -41,7 +41,7 @@ export function PostDatedChequesScreen({ path }: { path: string }) {
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat giro…" />
       : rows.length === 0 ? <EmptyState icon={CreditCard} title="Belum ada giro mundur" description="Pelunasan tetap dicatat lewat penerimaan atau pembayaran saat giro cair." />
-        : <DataTable rows={rows} title="Giro dan cek mundur" columns={[
+        : <DataTable listTools rows={rows} title="Giro dan cek mundur" columns={[
           { key: "number", label: "Nomor giro", render: (r) => text(r.number) },
           { key: "direction", label: "Arah", render: (r) => r.direction === "outgoing" ? "Keluar" : "Masuk" },
           { key: "partyName", label: "Pihak", render: (r) => text(r.partyName) },

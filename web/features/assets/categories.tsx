@@ -79,7 +79,7 @@ export function AssetCategoriesScreen({ path }: { path: string }) {
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat kategori aset…" />
       : rows.length === 0 ? <EmptyState icon={FolderTree} title="Belum ada kategori aset" description="Tambahkan kategori beserta akun dan kelompok penyusutan fiskalnya." />
-        : <DataTable
+        : <DataTable listTools
             rows={rows}
             title="Kategori Aset Tetap"
             columns={[

@@ -35,3 +35,6 @@ docs/
 research_notes/
 AGENTS.md
 *.xlsx
+
+# Sesi login dari tes browser
+state-*.json

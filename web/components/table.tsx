@@ -3,8 +3,10 @@
 import { displayDateValue } from "@/lib/business-date";
 import { Dialog } from "@/components/dialog";
 import Link from "next/link";
-import { Children, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
+import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Ellipsis, RefreshCw, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
+import { ActionMenu } from "./action-menu";
+import { workbook } from "@/lib/xlsx";
 import { Select } from "@/components/select";
 import { formatDecimal, sumDecimals } from "@/lib/decimal";
 
@@ -17,6 +19,7 @@ export type Column<T> = {
   /** Jumlahkan kolom ini di baris Total (hanya untuk tabel yang datanya sudah lengkap). */
   sum?: boolean;
   render: (row: T) => ReactNode;
+  exportText?: (row: T) => string | undefined;
   /** Hanya tampil di halaman rincian, tidak di tabel. */
   detailOnly?: boolean;
 };
@@ -27,10 +30,17 @@ function tableValue(value: ReactNode) {
 }
 
 /** Teks yang dicari saringan kolom: nilai asli, tanggal tampilan, angka berformat, dan teks yang dirender. */
+export function displayedCellText(value: ReactNode): string {
+  if (typeof value === "string") return displayDateValue(value);
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) return value.map(displayedCellText).join("");
+  if (isValidElement<{ children?: ReactNode }>(value)) return displayedCellText(value.props.children);
+  return "";
+}
+
 function searchText<T>(row: T, column: Column<T>) {
   const raw = (row as Record<string, unknown>)[column.key];
-  const rendered = column.render(row);
-  const parts = typeof rendered === "string" || typeof rendered === "number" ? [String(tableValue(String(rendered)))] : [];
+  const parts = [displayedCellText(column.render(row))];
   if (typeof raw === "string" || typeof raw === "number") {
     parts.push(String(raw), displayDateValue(String(raw)));
     if (column.numeric) parts.push(formatDecimal(String(raw)));
@@ -80,7 +90,12 @@ export function DataTable<T extends { id: string }>({
   onSelectionChange,
   bulkActions,
   detailHref,
+  detailLinkLabel = "Buka form lengkap",
+  detailTitle,
   grid = false,
+  hideColumnFilters = false,
+  listTools = false,
+  onRefresh,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -101,8 +116,13 @@ export function DataTable<T extends { id: string }>({
   onSelectionChange?: (ids: string[]) => void;
   bulkActions?: ReactNode;
   detailHref?: (row: T) => string | undefined;
+  detailLinkLabel?: string;
+  detailTitle?: (row: T) => string;
   /** Tampilan laporan: garis kotak, nomor baris, dan saringan di tiap kolom. */
   grid?: boolean;
+  hideColumnFilters?: boolean;
+  listTools?: boolean;
+  onRefresh?: () => void;
 }) {
   const selectAllRef = useRef<HTMLInputElement>(null);
   // Klik baris: pakai tautan/tombol di sel pertama bila ada, selain itu tampilkan rincian baris ini.
@@ -112,7 +132,7 @@ export function DataTable<T extends { id: string }>({
   const [localSize, setLocalSize] = useState(pageSizes[0]);
   const local = !onPage;
   const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
-  const needles = grid ? Object.entries(columnFilters).filter(([, value]) => value.trim()) : [];
+  const needles = grid || listTools ? Object.entries(columnFilters).filter(([, value]) => value.trim()) : [];
   if (needles.length) {
     rows = rows.filter((row) => needles.every(([key, value]) => {
       const column = columns.find((entry) => entry.key === key);
@@ -176,16 +196,48 @@ export function DataTable<T extends { id: string }>({
 
   // Rincian tampil sebagai dialog; tombol aksi ada di bagian bawahnya.
   const isAction = (column: Column<T>) => column.label === "Aksi";
-  const shownColumns = columns.filter((column) => !column.detailOnly && (!isAction(column) || rows.some((row) => Children.toArray(column.render(row)).length > 0)));
-  const cellClass = (column: Column<T>) => [column.numeric && "numeric", column.nowrap && "cell-nowrap"].filter(Boolean).join(" ") || undefined;
+  function hasAction(value: ReactNode): boolean {
+    return Children.toArray(value).some((part) => {
+      if (part === "—" || part === "") return false;
+      if (isValidElement<{ children?: ReactNode }>(part) && (part.type === "span" || part.type === "div")) return hasAction(part.props.children);
+      return true;
+    });
+  }
+  const shownColumns = columns.filter((column) => !column.detailOnly && (!isAction(column) || rows.some((row) => hasAction(column.render(row)))));
+  const dataColumns = shownColumns.filter((column) => !isAction(column) && !/(^id$|Id$)/.test(column.key));
+  const quickColumns = dataColumns.filter((column) => !column.numeric).slice(0, 4);
+  const cellClass = (column: Column<T>) => [column.numeric && "numeric", (column.nowrap ?? /^(code|sku|number|docNo|docNumber|[a-zA-Z]*[dD]ate|updatedAt|createdAt)$/.test(column.key)) && "cell-nowrap", isAction(column) && "cell-actions"].filter(Boolean).join(" ") || undefined;
+
+  function exportList() {
+    const data = allRows.map((row) => dataColumns.map((column) => (column.exportText?.(row) ?? displayedCellText(column.render(row)))));
+    const url = URL.createObjectURL(new Blob([workbook(dataColumns.map(({ label }) => ({ label })), data, {
+      title, filters: quickColumns.filter(({ key }) => columnFilters[key]).map(({ key, label }) => [label, columnFilters[key]]),
+    })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${title}.xlsx`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
 
   return <>
-    {opened && <Dialog className="row-dialog" title={rowName(opened)} onClose={() => setOpenedId(undefined)} closeOnBackdrop>
+    {listTools && <div className="filters table-list-tools">
+      {quickColumns.map(({ key, label }) => <input key={key} type="search" className="quick-filter" aria-label={`Saring ${label}`}
+        placeholder={label} value={columnFilters[key] ?? ""} onChange={(event) => {
+          setColumnFilters({ ...columnFilters, [key]: event.target.value }); setLocalOffset(0);
+        }} />)}
+      {!!needles.length && <button type="button" className="button" onClick={() => setColumnFilters({})}>Hapus filter</button>}
+      <button type="button" className="button icon-button" aria-label="Segarkan" title="Segarkan" onClick={onRefresh ?? (() => window.location.reload())}><RefreshCw /></button>
+      <ActionMenu label="Opsi daftar" icon={<Ellipsis />}>
+        <button type="button" disabled={!allRows.length} onClick={exportList}>Unduh Excel</button>
+      </ActionMenu>
+    </div>}
+    {opened && <Dialog className="row-dialog" title={detailTitle?.(opened) ?? rowName(opened)} onClose={() => setOpenedId(undefined)} closeOnBackdrop>
       <details className="detail-section" open><summary>Informasi baris</summary><dl className="detail-grid">
         {columns.filter((column) => !isAction(column)).map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{tableValue(column.render(opened))}</dd></div>)}
       </dl></details>
       {(shownColumns.some(isAction) || detailHref?.(opened)) && <footer className="form-footer" onClick={(event) => { if (event.target instanceof Element && event.target.closest("a, button")) setOpenedId(undefined); }}>
-        {detailHref?.(opened) && <Link className="button form-full-link" href={detailHref(opened)!}>Buka form lengkap</Link>}
+        {detailHref?.(opened) && <Link className="button form-full-link" href={detailHref(opened)!}>{detailLinkLabel}</Link>}
         {shownColumns.filter(isAction).map((column) => <span key={column.key} className="inline-actions">{column.render(opened)}</span>)}
       </footer>}
     </Dialog>}
@@ -240,7 +292,7 @@ export function DataTable<T extends { id: string }>({
               );
             })}
           </tr>
-          {grid && <tr className="filter-row">
+          {grid && !hideColumnFilters && <tr className="filter-row">
             {selectable && <th />}
             <th className="col-number" />
             {shownColumns.map((column) => <th key={column.key} className={cellClass(column)}>

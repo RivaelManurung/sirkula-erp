@@ -36,11 +36,13 @@ export function AssignmentsScreen({ path }: { path: string }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    void documentOptions().then(setDocuments);
+    const available = documentKinds.filter((kind) => has(user, kind.permissions));
+    void documentOptions(available.map((kind) => kind.entity)).then(setDocuments);
+    if (!canViewAll) { setUsers([{ value: user.id, label: user.name }]); return; }
     api<{ data: { id: string; name: string; email: string }[] }>("/users").then((r) => {
       setUsers((r.data ?? []).map((u) => ({ value: u.id, label: u.name || u.email })));
     }).catch(() => undefined);
-  }, []);
+  }, [canViewAll, user]);
 
   useEffect(() => {
     const qs = new URLSearchParams({ scope });
@@ -56,7 +58,7 @@ export function AssignmentsScreen({ path }: { path: string }) {
     <PageHeader title={screen.title}>
       <button type="button" className="button primary" onClick={() => setCreating(true)}><Plus /> Tugaskan dokumen</button>
     </PageHeader>
-    <div className="form-fields" style={{ maxWidth: 520, marginBottom: 16 }}>
+    <div className="report-filters inline-filters">
       <label className="form-field"><span>Cakupan</span>
         <Select value={scope} onChange={(e) => setScope(e.target.value as "mine" | "all")}>
           <option value="mine">Tugas saya</option>

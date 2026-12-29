@@ -174,7 +174,7 @@ export function RfqsScreen({ path }: { path: string }) {
             title="Harga per baris"
             columns={[
               { key: "itemName", label: "Barang", render: (r) => String(r.itemName ?? "—") },
-              { key: "qty", label: "Qty", numeric: true, render: (r) => `${formatDecimal(String(r.qty))} ${String(r.uomCode ?? "")}` },
+              { key: "qty", label: "Jumlah", numeric: true, render: (r) => `${formatDecimal(String(r.qty))} ${String(r.uomCode ?? "")}` },
               { key: "vendorName", label: "Pemasok", render: (r) => String(r.vendorName ?? "—") },
               { key: "unitPrice", label: "Harga satuan", numeric: true, render: (r) => formatDecimal(String(r.unitPrice)) },
               { key: "lineTotal", label: "Jumlah", numeric: true, render: (r) => formatDecimal(String(r.lineTotal)) },
@@ -187,7 +187,7 @@ export function RfqsScreen({ path }: { path: string }) {
             columns={[
               { key: "vendorName", label: "Pemasok", render: (r) => String(r.vendorName ?? "—") },
               { key: "totalAmount", label: "Total", numeric: true, render: (r) => formatDecimal(String(r.totalAmount)) },
-              { key: "leadTimeDays", label: "Lead time (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
+              { key: "leadTimeDays", label: "Waktu tunggu (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
               { key: "paymentTerms", label: "Syarat bayar", render: (r) => String(r.paymentTerms || "—") },
               { key: "id", label: "Pilih", render: (r) => canCreate && compareData.rfq.status === "sent" ? (
                 <button type="button" className="button primary" onClick={() => void awardVendor(compareData.rfq, String(r.vendorId))}>Pilih & Buat PO</button>
@@ -208,7 +208,7 @@ export function RfqsScreen({ path }: { path: string }) {
           { name: "docDate", label: "Tanggal", kind: "date", required: true, value: today() },
           { name: "itemId", label: "Barang utama", kind: "select", required: true, value: items[0]?.id ?? "", options: itemOptions(items) },
           { name: "uomId", label: "Satuan", kind: "select", value: "", options: [{ value: "", label: "Satuan dasar barang" }, ...uoms.map((u) => ({ value: u.id, label: u.code ? `${u.code} — ${u.name}` : u.name }))] },
-          { name: "qty", label: "Qty diminta", kind: "decimal", required: true, value: "10.00" },
+          { name: "qty", label: "Jumlah diminta", kind: "decimal", required: true, value: "10.00" },
           { name: "vendorIds", label: "Pemasok yang diundang", kind: "multi", value: [], options: vendors.map((p) => ({ value: p.id, label: p.name })) },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}
@@ -234,7 +234,7 @@ export function RfqsScreen({ path }: { path: string }) {
           ...(quoteTarget.lines ?? []).map((line) => ({
             name: `price_${line.id}`, label: `Harga satuan ${line.itemName ?? line.sku ?? "barang"} (${formatDecimal(line.qty)} ${line.uomCode ?? ""})`, kind: "decimal" as const, value: "",
           })),
-          { name: "leadTimeDays", label: "Lead time (hari)", kind: "integer", required: true, value: "7" },
+          { name: "leadTimeDays", label: "Waktu tunggu (hari)", kind: "integer", required: true, value: "7" },
           { name: "paymentTerms", label: "Syarat pembayaran", value: "NET 30" },
           { name: "notes", label: "Catatan", kind: "textarea", value: "" },
         ]}

@@ -60,7 +60,7 @@ export function CustomFieldsScreen({ path }: { path: string }) {
   return <>
     <PageHeader title={screen.title}>
       {has(user, `${entities[entity].permission}:export`) && <a className="button outline" href={`/api/custom-export/${entity}`} download><Download /> Ekspor CSV</a>}
-      {canEdit && <button type="button" className="button primary" onClick={() => setEditing("new")}><Plus /> Tambah field</button>}
+      {canEdit && <button type="button" className="button primary" onClick={() => setEditing("new")}><Plus /> Tambah isian</button>}
     </PageHeader>
     <div className="tabs" role="tablist">
       {(Object.keys(entities) as CustomEntity[]).map((key) => <button key={key} type="button" role="tab" aria-selected={entity === key} onClick={() => setEntity(key)}>{entities[key].label}</button>)}
@@ -120,7 +120,7 @@ function DefinitionDialog({ entity, current, nextOrder, onClose, onSaved }: {
     }
   }
 
-  return <Dialog title={current ? "Ubah field" : "Tambah field"} description="Atur isian tambahan dan cara menampilkannya." onClose={onClose} busy={busy}>
+  return <Dialog title={current ? "Ubah isian" : "Tambah isian"} description="Atur isian tambahan dan cara menampilkannya." onClose={onClose} busy={busy}>
     <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <div className="form-fields">
         {error && <div className="form-message" role="alert">{error}</div>}

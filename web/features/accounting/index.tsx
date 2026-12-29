@@ -237,11 +237,11 @@ export function FinanceOpeningsScreen() {
     detailEndpoint: (r) => idPath("/finance-openings", r),
     columns: [
       ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting", notes: "Catatan" }),
-      statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["cancelled"]),
+      statusColumn("status", "Status", journalStatuses, ["posted"], ["cancelled"], ["draft"]),
     ],
     details: [
       ...pairs({ number: "Nomor", branchName: "Cabang", postingDate: "Tanggal posting" }),
-      statusColumn("status", "Status", journalStatuses, ["posted"], ["draft"], ["cancelled"]),
+      statusColumn("status", "Status", journalStatuses, ["posted"], ["cancelled"], ["draft"]),
       ...pairs({ notes: "Catatan" }),
       { key: "lines", label: "Baris saldo awal", render: (r: Row) => <LineTable lines={r.lines} opening /> },
     ],
@@ -281,11 +281,19 @@ export function OpenItemsScreen() {
   const kinds = { receivable: "Piutang", payable: "Utang", advance: "Uang muka" };
   return <ResourceList screen={screen} config={{
     endpoint: "/open-items",
-    item: "Open item",
+    item: "Buku pembantu",
     enrich: outstandingItems,
     columns: [
       ...pairs({ targetDocNumber: "Dokumen", partyName: "Kontak", dueDate: "Jatuh tempo" }),
-      { key: "kind", label: "Jenis", render: (r: Row) => kinds[str(r, "kind") as keyof typeof kinds] ?? str(r, "kind") },
+      { key: "kind", label: "Jenis", render: (r: Row) => {
+        const kind = str(r, "kind");
+        if (kind === "advance") {
+          const types = [str(r, "sourceType"), str(r, "targetType")];
+          if (types.some((type) => /^(customer_receipt|sales_|ar_)/.test(type))) return "Uang muka pelanggan";
+          if (types.some((type) => /^(payment|purchase_|vendor_|ap_)/.test(type))) return "Uang muka pemasok";
+        }
+        return kinds[kind as keyof typeof kinds] ?? kind;
+      } },
       { key: "outstandingAmount", label: "Sisa", numeric: true, render: (r: Row) => formatDecimal(str(r, "outstandingAmount") || "0.00") },
     ],
     filters: [
@@ -302,6 +310,7 @@ export function GeneralLedgerReportScreen() {
   return <ResourceList screen={screen} config={{
     endpoint: "/reports/general-ledger",
     report: true,
+    hideColumnFilters: true,
     item: "Buku besar",
     read: (result) => {
       const payload = result as { data?: Row[] | { rows?: Row[] }; rows?: Row[] };

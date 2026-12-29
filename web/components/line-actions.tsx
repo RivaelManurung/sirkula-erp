@@ -14,8 +14,8 @@ export function useLineActions(count: number, add: (count: number) => void, remo
   const all = count > 0 && picked.length === count;
   return {
     clear: () => setSelected([]),
-    header: <th><input type="checkbox" aria-label="Pilih semua baris" checked={all} onChange={() => setSelected(all ? [] : Array.from({ length: count }, (_, index) => index))} /></th>,
-    checkbox: (index: number) => <td><input type="checkbox" aria-label={`Pilih baris ${index + 1}`}
+    header: <th className="col-check"><input type="checkbox" aria-label="Pilih semua baris" checked={all} onChange={() => setSelected(all ? [] : Array.from({ length: count }, (_, index) => index))} /></th>,
+    checkbox: (index: number) => <td className="col-check"><input type="checkbox" aria-label={`Pilih baris ${index + 1}`}
       checked={picked.includes(index)} onChange={() => setSelected(picked.includes(index) ? picked.filter((id) => id !== index) : [...picked, index])} /></td>,
     editButton: (index: number) => <button type="button" className="button icon-button" aria-label={`Ubah baris ${index + 1}`} onClick={() => setEditIndex(index)}><Pencil /></button>,
     toolbar: <div className="inline-actions">
@@ -40,7 +40,7 @@ export function useLineActions(count: number, add: (count: number) => void, remo
 export function LineSummary({ quantities, amounts }: { quantities?: string[]; amounts?: string[] }) {
   if (!quantities && !amounts) return null;
   return <div className="inline-actions line-summary">
-    {quantities && <span>Total qty <strong>{formatDecimal(sumDecimals(quantities, 6))}</strong></span>}
+    {quantities && <span>Total jumlah <strong>{formatDecimal(sumDecimals(quantities, 6))}</strong></span>}
     {amounts && <span>Total nilai <strong>{formatDecimal(sumDecimals(amounts))}</strong></span>}
   </div>;
 }

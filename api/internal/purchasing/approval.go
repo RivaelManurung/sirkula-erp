@@ -227,6 +227,10 @@ type ApprovalView struct {
 	CanDecide     bool   `json:"canDecide"`
 	RequesterName string `json:"requesterName,omitempty"`
 	BranchCode    string `json:"branchCode,omitempty"`
+	PartyName     string `json:"partyName,omitempty"`
+	DocDate       string `json:"docDate,omitempty"`
+	DocStatus     string `json:"docStatus,omitempty"`
+	Notes         string `json:"notes,omitempty"`
 }
 
 func isPurchaseApproval(docType string) bool {
@@ -294,6 +298,9 @@ func (s *Service) ListApprovals(ctx context.Context, actor *auth.Actor, f Approv
 	rows.Close()
 	for i := range out {
 		s.markDecidable(ctx, actor, &out[i])
+		if err := s.enrichApprovalDocInfo(ctx, &out[i]); err != nil {
+			return nil, 0, err
+		}
 		out[i].redactPurchaseAmount(actor)
 	}
 	return out, total, nil
@@ -318,8 +325,72 @@ func (s *Service) GetApproval(ctx context.Context, actor *auth.Actor, id string)
 	}
 	view := &ApprovalView{approvalInfo: *a, CanDecide: a.Status == "menunggu" && actorHasRole(actor, a.RequiredRoleID) && a.RequestedBy != actor.ID}
 	s.markDecidable(ctx, actor, view)
+	if err := s.enrichApprovalDocInfo(ctx, view); err != nil {
+		return nil, err
+	}
 	view.redactPurchaseAmount(actor)
 	return view, nil
+}
+
+// enrichApprovalDocInfo attaches partyName, docDate, docStatus, and short notes from the source document (B-02/A-18).
+// Query errors (other than ErrNoRows) are returned instead of swallowed.
+func (s *Service) enrichApprovalDocInfo(ctx context.Context, v *ApprovalView) error {
+	var q string
+	switch v.DocType {
+	case "purchase_order":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM purchase_order d LEFT JOIN party p ON p.id = d.vendor_id WHERE d.id = $1`
+	case "purchase_request":
+		q = `SELECT '', COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM purchase_request d WHERE d.id = $1`
+	case "goods_receipt":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM goods_receipt d LEFT JOIN party p ON p.id = d.vendor_id WHERE d.id = $1`
+	case "vendor_bill":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM vendor_bill d LEFT JOIN party p ON p.id = d.vendor_id WHERE d.id = $1`
+	case "purchase_return":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(NULLIF(d.reason,''), d.notes, '') FROM purchase_return d LEFT JOIN party p ON p.id = d.vendor_id WHERE d.id = $1`
+	case "debit_note":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(NULLIF(d.reason,''), d.notes, '') FROM debit_note d LEFT JOIN party p ON p.id = d.vendor_id WHERE d.id = $1`
+	case "payment":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM payment d LEFT JOIN party p ON p.id = d.vendor_id WHERE d.id = $1`
+	case "cash_transfer":
+		q = `SELECT '', COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.description,'') FROM cash_transfer d WHERE d.id = $1`
+	case "cash_transaction":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.description,'') FROM cash_transaction d LEFT JOIN party p ON p.id = d.party_id WHERE d.id = $1`
+	case "transfer_request":
+		q = `SELECT '', COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM transfer_request d WHERE d.id = $1`
+	case "quotation":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM quotation d LEFT JOIN party p ON p.id = d.customer_id WHERE d.id = $1`
+	case "sales_order":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM sales_order d LEFT JOIN party p ON p.id = d.customer_id WHERE d.id = $1`
+	case "sales_invoice":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM sales_invoice d LEFT JOIN party p ON p.id = d.customer_id WHERE d.id = $1`
+	case "customer_receipt":
+		q = `SELECT COALESCE(p.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM customer_receipt d LEFT JOIN party p ON p.id = d.customer_id WHERE d.id = $1`
+	case "stock_disposal":
+		q = `SELECT '', COALESCE(d.posting_date::text,''), COALESCE(d.status,''), COALESCE(NULLIF(d.reason,''), d.notes, '') FROM stock_disposal d WHERE d.id = $1`
+	case "stock_adjustment":
+		q = `SELECT '', COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(NULLIF(d.reason,''), d.notes, '') FROM stock_adjustment d WHERE d.id = $1`
+	case "stock_transfer":
+		q = `SELECT '', COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM stock_transfer d WHERE d.id = $1`
+	case "expense_claim":
+		q = `SELECT COALESCE(u.name,''), COALESCE(d.doc_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM expense_claim d LEFT JOIN app_user u ON u.id = d.claimant_id WHERE d.id = $1`
+	case "payment_batch":
+		q = `SELECT '', COALESCE(d.payment_date::text,''), COALESCE(d.status,''), COALESCE(d.notes,'') FROM payment_batch d WHERE d.id = $1`
+	default:
+		return nil
+	}
+	var partyName, docDate, docStatus, notes string
+	err := s.pool.QueryRow(ctx, q, v.DocID).Scan(&partyName, &docDate, &docStatus, &notes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return shared.Internal("Gagal membaca informasi dokumen persetujuan ("+v.DocType+").", err)
+	}
+	v.PartyName = partyName
+	v.DocDate = docDate
+	v.DocStatus = docStatus
+	v.Notes = notes
+	return nil
 }
 
 // markDecidable melengkapi CanDecide: delegasi (APR-05) menambah, pembuat dokumen selalu dikecualikan.
@@ -740,7 +811,7 @@ func (s *Service) RequestPartyBankAccountChange(ctx context.Context, actor *auth
 		return nil, err
 	}
 	if rule == nil {
-		return nil, shared.Conflict("Belum ada aturan persetujuan untuk perubahan rekening bank (APR-08).")
+		return nil, shared.Conflict("Belum ada aturan persetujuan untuk perubahan rekening bank.")
 	}
 	aprID := shared.NewID("apr")
 	docLabel := "Rekening bank " + in.BankName + " " + in.AccountNumber
@@ -856,7 +927,7 @@ func (s *Service) RequestDeactivatePartyBankAccount(ctx context.Context, actor *
 		return nil, err
 	}
 	if rule == nil {
-		return nil, shared.Conflict("Belum ada aturan persetujuan untuk perubahan rekening bank (APR-08).")
+		return nil, shared.Conflict("Belum ada aturan persetujuan untuk perubahan rekening bank.")
 	}
 	payloadBytes, _ := json.Marshal(map[string]any{"action": "deactivate", "partyId": partyID, "bankAccountId": bankAccountID})
 	aprID := shared.NewID("apr")

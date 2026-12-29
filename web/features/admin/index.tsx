@@ -31,9 +31,16 @@ export function CompanyScreen() {
   const canEdit = has(user, "admin_settings:create");
   const fullProfile = canEdit || has(user, "admin_settings:view");
   const columns = pairs({ name: "Nama", legalName: "Nama badan usaha", baseCurrency: "Mata uang dasar" });
+  const taxRegimes: Record<string, string> = {
+    umum: "PPh Umum",
+    final_umkm: "PPh Final UMKM",
+    pp55: "PPh Final PP 55",
+  };
+  const taxRegimeLabel = (value: unknown) => taxRegimes[String(value ?? "").toLowerCase()] ?? String(value || "—");
   const companyFields = [
     field("name", "Nama", { required: true }), field("legalName", "Nama badan usaha", { required: true }),
-    field("npwp", "NPWP"), field("isPkp", "Pengusaha Kena Pajak", { kind: "check" }), field("taxRegime", "Rezim PPh"),
+    field("npwp", "NPWP"), field("isPkp", "Pengusaha Kena Pajak", { kind: "check" }),
+    field("taxRegime", "Rezim PPh", { kind: "select", options: Object.entries(taxRegimes).map(([value, label]) => ({ value, label })) }),
     field("address", "Alamat", { kind: "textarea" }), field("phone", "Telepon"), field("email", "Email", { kind: "email" }),
     field("logoUrl", "URL logo"), field("letterhead", "Kop surat", { kind: "textarea" }),
     field("fiscalYearStartMonth", "Bulan awal tahun buku", { kind: "integer", min: 1, max: 12 }), reason(),
@@ -41,7 +48,9 @@ export function CompanyScreen() {
   return <ResourceList screen={company} config={{
     endpoint: "/company", item: "Profil perusahaan", single: true, columns,
     details: fullProfile ? [...columns, ...pairs({
-      npwp: "NPWP", isPkp: "PKP", taxRegime: "Rezim PPh", address: "Alamat", phone: "Telepon", email: "Email",
+      npwp: "NPWP", isPkp: "PKP",
+    }), { key: "taxRegime", label: "Rezim PPh", render: (row: Row) => taxRegimeLabel(row.taxRegime) }, ...pairs({
+      address: "Alamat", phone: "Telepon", email: "Email",
       fiscalYearStartMonth: "Bulan awal tahun buku", logoUrl: "URL logo", letterhead: "Kop surat",
     }), dateColumn("updatedAt", "Terakhir diubah (WIB)", true)] : columns,
     actions: (row) => canEdit ? [{ label: "Ubah profil", edit: () => ({
@@ -114,12 +123,17 @@ export function UsersScreen() {
         ...row, accountStatus: !row.active ? "inactive" : Date.parse(str(row, "lockedUntil")) > now ? "locked" : "active",
       })) };
     },
-    details: [...columns, dateColumn("lockedUntil", "Terkunci hingga (WIB)", true), ...pairs({ failedLoginAttempts: "Percobaan masuk gagal" }),
-      { key: "riskyPairs", label: "Pasangan hak berisiko", render: (row) => <RiskWarnings pairs={row.riskyPairs} /> }],
+    details: [
+      ...columns.filter((column) => column.key === "name" || column.key === "email").map((column) => ({ ...column, group: "Akun" })),
+      ...columns.filter((column) => column.key === "roles" || column.key === "branches").map((column) => ({ ...column, group: "Akses" })),
+      ...[dateColumn("lockedUntil", "Terkunci hingga (WIB)", true), ...pairs({ failedLoginAttempts: "Percobaan masuk gagal" })]
+        .map((column) => ({ ...column, group: "Akun" })),
+    ],
+    detailAlert: (row) => <RiskWarnings pairs={row.riskyPairs} empty={false} />,
     filters: [q("Cari nama atau email"), { key: "accountStatus", label: "Semua status", options: choices(accountStatuses) }],
     searchKeys: ["name", "email"],
     create: canEdit ? async () => ({
-      title: "Tambah pengguna", path: "/users", fields: [
+      title: "Tambah pengguna", path: "/users", dialogSize: "default" as const, fields: [
         field("name", "Nama", { required: true }), field("email", "Email", { kind: "email", required: true }),
         field("password", "Kata sandi awal", { kind: "password", required: true, hint: await passwordHint() }), ...await accessFields(),
       ],
@@ -129,7 +143,7 @@ export function UsersScreen() {
       return [
         { label: "Lihat hak efektif", href: `/settings/effective-permissions?${new URLSearchParams({ user: row.id })}` },
         ...(canManage(row) ? [{ label: "Ubah akses", edit: async () => ({
-          title: "Ubah akses pengguna", path: `${path}/access`, method: "PUT" as const,
+          title: "Ubah akses pengguna", path: `${path}/access`, method: "PUT" as const, dialogSize: "default" as const,
           fields: [
             ...(row.id !== user.id ? [field("active", "Akun aktif", { kind: "check", value: row.active === true })] : []),
             ...await accessFields(row),
@@ -159,7 +173,7 @@ export function NumberingScreen() {
   const canEdit = has(user, "admin_settings:create");
   const docTypes = Object.entries(docTypeLabels).map(([value, label]) => ({ value: value.toUpperCase(), label }));
   const columns = [{ key: "docType", label: "Jenis dokumen", render: (row: Row) => docLabel(row.docType) }, ...pairs({ branchCode: "Cabang", period: "Periode", prefix: "Awalan" }),
-    { key: "nextSeq", label: "Urutan berikutnya", numeric: true }, ...pairs({ format: "Format" })];
+    { key: "nextSeq", label: "Urutan berikutnya", numeric: true }, { key: "format", label: "Pola nomor", render: (row: Row) => str(row, "format").replaceAll("{PREFIX}", "Awalan").replaceAll("{SERIES}", "Seri").replaceAll("{PERIOD}", "Periode").replaceAll("{SEQ}", "Urutan") }];
   const fields = [
     field("docType", "Jenis dokumen", { kind: "select", options: [...docTypes, { value: "custom", label: "Jenis lainnya" }], required: true }),
     field("branchId", "Cabang", { kind: "select", options: branchOptions, required: true, value: branchOptions.length === 1 ? branchOptions[0].value : "" }),

@@ -484,7 +484,7 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 	_ = json.Unmarshal(colsRaw, &batch.Columns)
 
 	if batch.Status == "committed" {
-		return nil, shared.Conflict("Batch impor sudah pernah dikomit (AC-16).")
+		return nil, shared.Conflict("Batch impor sudah pernah dikomit.")
 	}
 	if batch.ErrorRows > 0 {
 		return nil, shared.BadRequest("Batch impor masih memiliki baris error dan tidak dapat dikomit.")
@@ -560,7 +560,7 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 	`, batch.ID, idsJSON, summaryJSON, actor.ID).Scan(&batch.Status, &batch.CommittedIDs, &batch.CommittedSummary, &batch.CommittedBy, &batch.CommittedAt, &batch.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
-			return nil, shared.Conflict("Berkas impor yang sama sudah pernah dikomit (AC-16).")
+			return nil, shared.Conflict("Berkas impor yang sama sudah pernah dikomit.")
 		}
 		return nil, shared.Internal("Gagal memperbarui status batch impor.", err)
 	}
@@ -578,7 +578,7 @@ func (s *Service) CommitImportBatch(ctx context.Context, actor *auth.Actor, batc
 
 	if err := tx.Commit(ctx); err != nil {
 		if isUniqueViolation(err) {
-			return nil, shared.Conflict("Berkas impor yang sama sudah pernah dikomit (AC-16).")
+			return nil, shared.Conflict("Berkas impor yang sama sudah pernah dikomit.")
 		}
 		return nil, shared.Internal("Gagal commit impor CSV.", err)
 	}
@@ -769,10 +769,10 @@ func commitStockOpeningTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, row
 			}
 			qty, err := parseImportDecimal(row["qty"])
 			if err != nil {
-				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty %s.", lineIdx+2, err.Error()))
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: jumlah %s.", lineIdx+2, err.Error()))
 			}
 			if isIntOnly && !qty.Equal(qty.Truncate(0)) {
-				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: qty pada satuan %s harus bilangan bulat.", lineIdx+2, row["uom_code"]))
+				return nil, shared.BadRequest(fmt.Sprintf("Baris %d: jumlah pada satuan %s harus bilangan bulat.", lineIdx+2, row["uom_code"]))
 			}
 			unitCost, err := parseImportDecimal(row["unit_cost"])
 			if err != nil {

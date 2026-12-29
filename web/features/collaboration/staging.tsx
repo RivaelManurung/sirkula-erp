@@ -26,7 +26,7 @@ export function StagingStatusScreen({ path }: { path: string }) {
   useEffect(() => {
     api<{ data: Record<string, unknown> }>("/system/staging-status")
       .then((r) => { setData(r.data ?? r); setProblem(""); })
-      .catch((e: unknown) => { setData(null); setProblem(e instanceof ApiError ? e.message : "Gagal memuat status staging."); });
+      .catch((e: unknown) => { setData(null); setProblem(e instanceof ApiError ? e.message : "Gagal memuat status lingkungan uji."); });
   }, []);
 
   if (!screen) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
@@ -43,7 +43,7 @@ export function StagingStatusScreen({ path }: { path: string }) {
       <div style={{ display: "grid", gap: 20, maxWidth: 820 }}>
         <section style={{ padding: 16, border: "1px solid var(--border)", borderRadius: 8 }}>
           <h2 style={{ marginBottom: 8 }}>Status lingkungan</h2>
-          <p>Lingkungan: <strong>{String(data.env ?? "unknown")}</strong> <Status tone={data.isStaging ? "warn" : "good"}>{data.isStaging ? "Staging" : "Operasional / Dev"}</Status></p>
+          <p>Lingkungan: <strong>{({ development: "Pengembangan", staging: "Uji", production: "Operasional", test: "Uji" } as Record<string, string>)[String(data.env)] ?? "Tidak diketahui"}</strong> <Status tone={data.isStaging ? "warn" : "good"}>{data.isStaging ? "Mode uji aktif" : "Mode biasa"}</Status></p>
           <p className="muted" style={{ marginTop: 4 }}>Cadangan terbaru tercatat: <strong>{String(data.backupCount ?? 0)}</strong></p>
         </section>
 
@@ -58,9 +58,9 @@ export function StagingStatusScreen({ path }: { path: string }) {
 
         {checklist.length > 0 && (
           <section style={{ padding: 16, border: "1px solid var(--border)", borderRadius: 8 }}>
-            <h2 style={{ marginBottom: 8 }}>Checklist uji sebelum pembaruan</h2>
+            <h2 style={{ marginBottom: 8 }}>Daftar periksa uji sebelum pembaruan</h2>
             <ul style={{ marginLeft: 18 }}>
-              {checklist.map((item) => <li key={item.id}>{item.label} <Status tone={item.done ? "good" : "warn"}>{item.done ? "Selesai" : "Belum"}</Status></li>)}
+              {checklist.map((item) => <li key={item.id}>{item.label.replace(/\binvariant ledger\b/gi, "konsistensi buku besar").replace(/\b(lingkungan )?staging\b/gi, "lingkungan uji")} <Status tone={item.done ? "good" : "warn"}>{item.done ? "Selesai" : "Belum"}</Status></li>)}
             </ul>
           </section>
         )}
@@ -68,7 +68,7 @@ export function StagingStatusScreen({ path }: { path: string }) {
         <section style={{ padding: 16, border: "1px solid var(--border)", borderRadius: 8 }}>
           <h2 style={{ marginBottom: 8 }}>Panduan pembersihan data uji</h2>
           <ul style={{ marginLeft: 18 }}>
-            {guidance.map((line) => <li key={line} className="muted">{line.replace(/\bdraft\b/g, "draf")}</li>)}
+            {guidance.map((line) => <li key={line} className="muted">{line.replace(/\bdraft\b/gi, "draf").replace(/\binvariant ledger\b/gi, "konsistensi buku besar").replace(/\b(lingkungan )?staging\b/gi, "lingkungan uji")}</li>)}
           </ul>
         </section>
       </div>

@@ -1,3 +1,4 @@
+import { documentHref } from "@/lib/document-links";
 import { displayDateValue } from "@/lib/business-date";
 
 export const docTypeLabels: Record<string, string> = {
@@ -7,7 +8,10 @@ export const docTypeLabels: Record<string, string> = {
   transfer_request: "Permintaan transfer", party_bank_account: "Rekening bank pemasok", stock_disposal: "Pemusnahan stok",
   quotation: "Penawaran", sales_order: "Pesanan penjualan", delivery_note: "Surat jalan", sales_invoice: "Faktur penjualan",
   ar_ap_offset: "Kompensasi piutang dan utang", doc_test: "Dokumen uji",
+  stock_transfer: "Transfer stok", stock_adjustment: "Penyesuaian stok", stock_count: "Stok opname",
+  expense_claim: "Klaim beban", mfg_material_issue: "Pemakaian bahan", mfg_production_output: "Hasil produksi",
   customer_receipt: "Penerimaan pelanggan", sales_return: "Retur penjualan", credit_note: "Nota kredit",
+  bdw: "Penghapusan piutang", cb: "Kas & bank",
 };
 
 export const printDocTypes = [
@@ -19,4 +23,10 @@ export const docLabel = (value: unknown) => docTypeLabels[String(value ?? "").to
 
 export function formatDate(value: unknown) {
   return value ? displayDateValue(String(value)) : "—";
+}
+
+
+export function approvalDocumentHref(row: Record<string, unknown>) {
+  const type = String(row.docType ?? "");
+  return documentHref(type === "vendor_bill_match" ? "vendor_bill" : type, String(row.docId ?? ""));
 }

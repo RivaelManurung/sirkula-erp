@@ -114,7 +114,7 @@ func (s *Service) ListUnificationSlips(ctx context.Context, period, branchID str
 			COALESCE(wt.code, ''),
 			COALESCE(wt.name, ''),
 			COALESCE(wt.rate_percent, 0)::numeric(10,4)::text,
-			'0.00',
+			CASE WHEN COALESCE(wt.rate_percent, 0) > 0 THEN round((pd.amount * 100) / wt.rate_percent, 2) ELSE 0 END::numeric(20,2)::text,
 			pd.amount::numeric(20,2)::text,
 			COALESCE(pd.description, '')
 		FROM payment_deduction pd

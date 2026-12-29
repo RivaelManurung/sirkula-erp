@@ -5,7 +5,7 @@ import { validateTaxIds } from "@/lib/tax-id-fields";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Calculator } from "lucide-react";
 import { api, apiAll, has, type Named } from "@/lib/api";
 import { formatDecimal } from "@/lib/decimal";
@@ -16,6 +16,9 @@ import { useSession } from "@/components/session";
 import { PageHeader } from "@/components/page-header";
 import { Status } from "@/components/table";
 import { DateInput } from "@/components/date-input";
+import { Dialog } from "@/components/dialog";
+import { Select } from "@/components/select";
+import { DecimalInput } from "@/features/purchasing/decimal-input";
 import { CustomFieldsInput, useCustomColumns, useHasCustomFields, withCustomValues } from "@/components/custom-fields";
 import { PartyDetails } from "./party-details";
 import { PartyPeople } from "./party-people";
@@ -235,9 +238,20 @@ export function TaxCodesScreen() {
   const user = useSession();
   const canEdit = has(user, ["tax:create", "accounting:create"]);
   const screen = findScreen("/tax/codes");
+  const [showCalc, setShowCalc] = useState(false);
   const [calcResult, setCalcResult] = useState<Record<string, unknown> | null>(null);
   const [calcError, setCalcError] = useState("");
   const treatments = { taxable: "Kena pajak", zero_rated: "Tarif 0%", exempt: "Dibebaskan", non_object: "Bukan objek" };
+
+  const [calcAmount, setCalcAmount] = useState("1000000.00");
+  const [taxCodes, setTaxCodes] = useState<Row[]>([]);
+  const [codesRevision, setCodesRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    apiAll<Row>("/tax-codes", { signal: controller.signal }).then((result) => setTaxCodes(result.data))
+      .catch((error: Error) => { if (!controller.signal.aborted) setCalcError(error.message); });
+    return () => controller.abort();
+  }, [codesRevision]);
 
   async function runCalc(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -250,7 +264,7 @@ export function TaxCodesScreen() {
         body: JSON.stringify({
           taxCode: String(fd.get("taxCode") ?? "").trim(),
           referenceDate: String(fd.get("referenceDate") ?? "").trim(),
-          amount: String(fd.get("amount") ?? "").trim(),
+          amount: calcAmount,
           priceInclusive: fd.has("priceInclusive"),
         }),
       });
@@ -263,9 +277,11 @@ export function TaxCodesScreen() {
   return <>
     <ResourceList screen={screen} config={{
       endpoint: "/tax-codes", item: "Kode pajak",
+      toolbar: <div className="filters"><button type="button" className="button" onClick={() => setShowCalc(true)}><Calculator /> Simulasi pajak</button></div>,
       columns: [
         { key: "code", label: "Kode", render: (row) => displayCode(str(row, "code")) },
-        ...pairs({ name: "Nama", taxKind: "Jenis" }),
+        ...pairs({ name: "Nama" }),
+        { key: "taxKind", label: "Jenis", render: (r: Row) => str(r, "taxKind").toLocaleUpperCase("id") },
         { key: "treatment", label: "Perlakuan", render: (r: Row) => treatments[str(r, "treatment") as keyof typeof treatments] ?? str(r, "treatment") },
         { key: "verified", label: "Verifikasi", render: (r: Row) => <Status tone={r.verified ? "good" : "warn"}>{r.verified ? "Terverifikasi" : "Belum diverifikasi"}</Status> },
         statusColumn("active", "Status", activeStatuses, ["true"], [], ["false"]),
@@ -303,12 +319,15 @@ export function TaxCodesScreen() {
         },
       ] : [],
     }} />
-    <section className="panel" style={{ maxWidth: 880 }} aria-label="Simulasi mesin pajak bertanggal">
-      <div className="form-header"><h2><Calculator style={{ verticalAlign: "middle" }} /> Simulasi mesin pajak bertanggal (TAX-01)</h2></div>
+    {showCalc && <Dialog title="Simulasi pajak" onClose={() => setShowCalc(false)}>
       <form onSubmit={runCalc} className="form-fields">
-        <label className="form-field"><span>Kode pajak *</span><input name="taxCode" required placeholder="Masukkan kode pajak" /></label>
+        <label className="form-field" onFocus={() => setCodesRevision((current) => current + 1)}><span>Kode pajak *</span>
+          <Select name="taxCode" required defaultValue="">
+            <option value="">Pilih kode pajak</option>
+            {taxCodes.filter((row) => row.active !== false).map((row) => <option key={str(row, "code")} value={str(row, "code")}>{`${displayCode(str(row, "code"))} — ${str(row, "name")}`}</option>)}
+          </Select></label>
         <label className="form-field"><span>Tanggal acuan *</span><DateInput name="referenceDate" required /></label>
-        <label className="form-field"><span>Nilai dasar (format API, mis. 1000000.00) *</span><input name="amount" required placeholder="1000000.00" /></label>
+        <label className="form-field"><span>Nilai dasar *</span><DecimalInput label="Nilai dasar" value={calcAmount} onChange={setCalcAmount} /></label>
         <label className="form-field"><span>Termasuk harga</span><input name="priceInclusive" type="checkbox" /></label>
         <div className="wide inline-actions" style={{ justifyContent: "flex-end" }}>
           <button type="submit" className="button primary">Hitung pajak</button>
@@ -324,7 +343,7 @@ export function TaxCodesScreen() {
           <div><dt>Total</dt><dd className="numeric"><strong>{formatDecimal(String(calcResult.totalAmount ?? "0.00"))}</strong></dd></div>
         </dl>
       )}
-    </section>
+    </Dialog>}
   </>;
 }
 
@@ -492,7 +511,7 @@ export function ItemsScreen() {
       const uomOptions = options(uomsRes.data ?? []);
       const catOptions = options(catRes.data ?? []);
       return {
-        title: "Tambah barang / jasa", path: "/items", fullHref: "/inventory/items/new",
+        title: "Tambah barang / jasa", path: "/items", dialogSize: "default" as const, fullHref: "/inventory/items/new",
         fields: [
           field("sku", "SKU", { required: true }),
           field("name", "Nama", { required: true }),
@@ -647,7 +666,7 @@ export function PartiesScreen() {
               title: `Pengaturan pelanggan — ${str(row, "name")}`,
               path: `${idPath("/parties", row)}/customer-setting`,
               method: "PUT" as const,
-              description: "Atur wajib SO/surat jalan, limit kredit, sisa umur minimum, dan pembekuan pelanggan (SAL-23, SAL-29, INV-26).",
+              description: "Atur wajib SO/surat jalan, limit kredit, sisa umur minimum, dan pembekuan pelanggan.",
               fields: [
                 field("requireSo", "Wajib SO sebelum faktur", { kind: "check", value: current.requireSo !== false }),
                 field("requireDelivery", "Wajib surat jalan sebelum faktur", { kind: "check", value: current.requireDelivery !== false }),
@@ -672,7 +691,7 @@ export function PartiesScreen() {
               title: `Pengaturan pemasok — ${str(row, "name")}`,
               path: `${idPath("/parties", row)}/supplier-setting`,
               method: "PUT" as const,
-              description: "Atur wajib PO/penerimaan, toleransi selisih, dan blokir transaksi pemasok (PUR-16, PUR-18).",
+              description: "Atur wajib PO/penerimaan, toleransi selisih, dan blokir transaksi pemasok.",
               fields: [
                 field("requirePo", "Wajib PO sebelum tagihan barang", { kind: "check", value: current.requirePo !== false }),
                 field("requireReceipt", "Wajib penerimaan sebelum tagihan barang", { kind: "check", value: current.requireReceipt !== false }),

@@ -29,7 +29,7 @@ export function QuoteForm({ opportunity, onClose, onSaved }: { opportunity: Oppo
             <option value="">Pilih barang</option>
             {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
           </Select>
-          <input aria-label={`Kuantitas baris ${index + 1}`} placeholder="Qty" inputMode="decimal" value={line.qty} onChange={(e) => patch(line.key, { qty: e.target.value })} />
+          <input aria-label={`Kuantitas baris ${index + 1}`} placeholder="Jumlah" inputMode="decimal" value={line.qty} onChange={(e) => patch(line.key, { qty: e.target.value })} />
           <input aria-label={`Harga satuan baris ${index + 1}`} placeholder="Harga satuan" inputMode="decimal" value={line.price} onChange={(e) => patch(line.key, { price: e.target.value })} />
           <button type="button" className="button icon-button" aria-label="Hapus baris" disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((l) => l.key !== line.key))}><Trash2 size={14} /></button>
         </div>)}

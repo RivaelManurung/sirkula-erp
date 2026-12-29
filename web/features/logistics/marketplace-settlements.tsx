@@ -79,15 +79,15 @@ export function MarketplaceSettlementsScreen({ path }: { path: string }) {
       : <DataTable rows={rows} title="Settlement marketplace" columns={[
         { key: "number", label: "Nomor", nowrap: true, render: (r) => r.number },
         { key: "platform", label: "Platform", render: (r) => r.platform },
-        { key: "period", label: "Periode", nowrap: true, render: (r) => r.period },
+        { key: "period", label: "Periode", nowrap: true, render: (r) => /^\d{4}-\d{2}$/.test(r.period) ? new Intl.DateTimeFormat("id-ID", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${r.period}-01T00:00:00Z`)) : r.period },
         { key: "payoutDate", label: "Tanggal cair", nowrap: true, render: (r) => r.payoutDate },
-        { key: "branchName", label: "Cabang", render: (r) => r.branchName },
-        money("grossAmount", "Bruto"), money("feeAmount", "Fee"), money("shippingAmount", "Ongkir"),
-        money("taxAmount", "Pajak"), money("pph22Amount", "PPh 22"), money("netPayout", "Dana cair"),
+        { key: "branchName", label: "Cabang", nowrap: true, render: (r) => r.branchName },
+        money("grossAmount", "Bruto"), { ...money("feeAmount", "Biaya"), detailOnly: true }, { ...money("shippingAmount", "Ongkir"), detailOnly: true },
+        { ...money("taxAmount", "Pajak"), detailOnly: true }, { ...money("pph22Amount", "PPh 22"), detailOnly: true }, money("netPayout", "Dana cair"),
         { key: "status", label: "Status", render: (r) => <Status tone={settlementStatusLabels[r.status]?.tone}>{settlementStatusLabels[r.status]?.label ?? r.status}</Status> },
         { key: "journalNumber", label: "Jurnal", nowrap: true, render: (r) => r.journalNumber || "—" },
         { key: "actions", label: "Aksi", render: (r) => canPost && r.status === "draft"
-          ? <button type="button" className="button primary" onClick={() => setConfirm(r)}><CheckCircle2 size={14} /> Rekonsiliasi</button> : "—" },
+          ? <button type="button" className="button primary" onClick={() => setConfirm(r)}><CheckCircle2 size={14} /> Rekonsiliasi</button> : null },
       ]} />}
 
     {showCreate && <DocumentForm

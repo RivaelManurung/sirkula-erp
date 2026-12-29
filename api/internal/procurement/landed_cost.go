@@ -762,7 +762,7 @@ func (s *Service) PostLandedCost(ctx context.Context, actor *auth.Actor, id stri
 		}
 		balQty, _ := decimal.NewFromString(balQtyStr)
 		if !balQty.IsPositive() && !t.allocated.IsZero() {
-			return nil, shared.Conflict("Stok barang di gudang sudah habis (qty = 0), tidak dapat menambahkan nilai landed cost.")
+			return nil, shared.Conflict("Stok barang di gudang sudah habis (jumlah = 0), tidak dapat menambahkan nilai landed cost.")
 		}
 
 		allocID := shared.NewID("lca")

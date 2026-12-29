@@ -13,7 +13,7 @@ import { formatDecimal } from "@/lib/decimal";
 import { pivotDimLabels, pivotMetricLabels, pivotSourceLabels } from "@/lib/asset-budget-labels";
 import { screens } from "@/lib/navigation";
 
-type Pivot = {
+type Pivot = { metricLabel?: string; basisNote?: string;
   columns: { key: string; label: string }[];
   rows: { key: string; label: string; values: Record<string, string>; total: string }[];
   columnTotals: Record<string, string>;
@@ -35,6 +35,14 @@ const notes: Record<string, string> = {
 };
 
 const rootTypes: Record<string, string> = { asset: "Aset", liability: "Liabilitas", equity: "Ekuitas", income: "Pendapatan", revenue: "Pendapatan", expense: "Beban" };
+
+const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+function formatPivotLabel(label: string) {
+  const match = /^(\d{4})-(\d{2})$/.exec(label);
+  if (!match) return label;
+  const idx = Number.parseInt(match[2], 10) - 1;
+  return idx >= 0 && idx < 12 ? `${monthNames[idx]} ${match[1]}` : label;
+}
 
 export function PivotScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -75,11 +83,11 @@ export function PivotScreen({ path }: { path: string }) {
 
   if (!screen || !config) return <EmptyState icon={ShieldAlert} title="Halaman tidak tersedia" />;
 
-  const header = (label: string) => colDim === "rootType" ? rootTypes[label] ?? label : label;
+  const header = (label: string) => colDim === "rootType" ? rootTypes[label] ?? label : colDim === "month" ? formatPivotLabel(label) : label;
   const cell = (value: string | undefined) => value === undefined ? "—" : formatDecimal(value);
   const set = (key: keyof typeof choice, value: string) => setChoice({ source, rowDim, colDim, metric, [key]: value });
   const table = data ? [
-    ...data.rows.map((r) => ({ id: `row:${r.key}`, label: r.label, values: r.values, total: r.total })),
+    ...data.rows.map((r) => ({ id: `row:${r.key}`, label: rowDim === "month" ? formatPivotLabel(r.label) : r.label, values: r.values, total: r.total })),
     { id: "total", label: "Total", values: data.columnTotals, total: data.grandTotal },
   ] : [];
   const picker = (label: string, key: keyof typeof choice, value: string, options: string[], names: Record<string, string>) =>
@@ -103,14 +111,14 @@ export function PivotScreen({ path }: { path: string }) {
       <label className="filter-field"><span>Dari</span><DateInput aria-label="Dari tanggal" required value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} /></label>
       <label className="filter-field"><span>Sampai</span><DateInput aria-label="Sampai tanggal" required value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} /></label>
     </div>
-    <p className="muted" style={{ margin: "0 16px 8px" }}>{notes[source]}</p>
+    <p className="muted" style={{ margin: "0 16px 8px" }}>{data?.basisNote || notes[source]}</p>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {!data ? <EmptyState icon={CircleAlert} title="Menghitung…" />
       : data.rows.length === 0 ? <EmptyState icon={Table2} title="Tidak ada data" description="Ubah rentang tanggal atau cabang." />
         : <DataTable rows={table} title="Hasil pivot" compact pageSizes={[100, 200]} columns={[
           { key: "label", label: pivotDimLabels[rowDim] ?? "Baris", render: (r) => r.id === "total" ? <strong>{r.label}</strong> : r.label },
           ...data.columns.map((c) => ({ key: `col:${c.key}`, label: header(c.label), numeric: true, render: (r: typeof table[number]) => cell(r.values[c.key]) })),
-          { key: "total", label: "Total", numeric: true, render: (r) => <strong>{cell(r.total)}</strong> },
+          { key: "total", label: data.metricLabel || "Total", numeric: true, render: (r) => <strong>{cell(r.total)}</strong> },
         ]} />}
   </>;
 }

@@ -46,8 +46,12 @@ func (s *Service) bumpSalesPrintCount(ctx context.Context, table, id string) {
 
 func (s *Service) renderSalesPrintHTML(ctx context.Context, branchID string, d salesPrintDoc) (string, error) {
 	var companyName, companyAddr, branchName string
-	_ = s.pool.QueryRow(ctx, `SELECT name, COALESCE(address, '') FROM company LIMIT 1`).Scan(&companyName, &companyAddr)
-	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM branch WHERE id = $1`, branchID).Scan(&branchName)
+	if err := s.pool.QueryRow(ctx, `SELECT name, COALESCE(address, '') FROM company LIMIT 1`).Scan(&companyName, &companyAddr); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", shared.Internal("Gagal membaca data perusahaan untuk cetak.", err)
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM branch WHERE id = $1`, branchID).Scan(&branchName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", shared.Internal("Gagal membaca data cabang untuk cetak.", err)
+	}
 	status := strings.ToLower(d.Status)
 	watermark := ""
 	statusLabel := ""
@@ -353,9 +357,13 @@ func (s *Service) PrintCustomerStatement(ctx context.Context, actor *auth.Actor,
 		return "", err
 	}
 	var companyName, companyAddr, branchName string
-	_ = s.pool.QueryRow(ctx, `SELECT name, COALESCE(address,'') FROM company LIMIT 1`).Scan(&companyName, &companyAddr)
+	if err := s.pool.QueryRow(ctx, `SELECT name, COALESCE(address,'') FROM company LIMIT 1`).Scan(&companyName, &companyAddr); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", shared.Internal("Gagal membaca data perusahaan untuk cetak.", err)
+	}
 	if branchID != "" {
-		_ = s.pool.QueryRow(ctx, `SELECT COALESCE(name,'') FROM branch WHERE id = $1`, branchID).Scan(&branchName)
+		if err := s.pool.QueryRow(ctx, `SELECT COALESCE(name,'') FROM branch WHERE id = $1`, branchID).Scan(&branchName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return "", shared.Internal("Gagal membaca data cabang untuk cetak.", err)
+		}
 	}
 	var b strings.Builder
 	b.WriteString(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Rekening Koran Pelanggan</title>`)

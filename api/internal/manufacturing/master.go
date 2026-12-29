@@ -988,7 +988,9 @@ func (s *Service) UpdateBOM(ctx context.Context, actor *auth.Actor, id string, i
 		return nil, shared.Conflict("Versi BOM sudah berubah. Muat ulang data terbaru.")
 	}
 	var usedCount int
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM mfg_work_order WHERE bom_id = $1 AND status <> 'draft'`, id).Scan(&usedCount)
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mfg_work_order WHERE bom_id = $1 AND status <> 'draft'`, id).Scan(&usedCount); err != nil {
+		return nil, shared.Internal("Gagal memeriksa pemakaian BOM pada work order.", err)
+	}
 	if usedCount > 0 && len(in.Lines) > 0 {
 		return nil, shared.Conflict("BOM sudah dipakai oleh work order yang dirilis. Buat versi baru BOM.")
 	}

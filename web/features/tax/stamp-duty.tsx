@@ -54,7 +54,7 @@ export function StampDutyScreen({ path }: { path: string }) {
           <option value="payment">Bukti pembayaran</option>
         </Select></label>
       <label className="form-field"><span>Tanggal acuan</span><DateInput value={referenceDate} onChange={(e) => setReferenceDate(e.target.value)} /></label>
-      <button type="submit" className="button primary">Periksa</button>
+      <button type="submit" className="button primary" style={{ justifySelf: "start" }}>Periksa</button>
     </form>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {result && (

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { Select } from "@/components/select";
+import { today } from "@/lib/business-date";
 import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { DocumentForm } from "@/components/document-form";
@@ -9,6 +11,8 @@ import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
 
+const calendarLabels: Record<string, string> = { pph_deposit: "Setor PPh", pph_report: "Lapor SPT Masa PPh", ppn_report: "Setor dan lapor PPN" };
+const strCode = (r: Rec) => String(r.code ?? r.label);
 type Rec = Record<string, unknown> & { id: string };
 const txt = (r: Rec, k: string, fallback = "—") => (r[k] == null || r[k] === "" ? fallback : String(r[k]));
 
@@ -19,7 +23,7 @@ function findScreen(path: string) {
 export function TaxCalendarScreen({ path }: { path: string }) {
   const screen = findScreen(path);
   const user = useSession();
-  const [year, setYear] = useState(() => String(new Date().getFullYear()));
+  const [year, setYear] = useState(() => today().slice(0, 4));
   const [events, setEvents] = useState<Rec[]>();
   const [holidays, setHolidays] = useState<Rec[]>([]);
   const [addHoliday, setAddHoliday] = useState(false);
@@ -57,10 +61,10 @@ export function TaxCalendarScreen({ path }: { path: string }) {
       )}
     </PageHeader>
     <p className="muted" style={{ marginBottom: 12 }}>
-      <Status tone="warn">Belum diverifikasi (Lampiran A V-24)</Status> — verifikasi ulang jatuh tempo PMK 81/2024 terhadap ketentuan terbaru.
+      <Status tone="warn">Belum diverifikasi</Status> — verifikasi ulang jatuh tempo PMK 81/2024 terhadap ketentuan terbaru.
     </p>
-    <div className="form-fields" style={{ maxWidth: 220, marginBottom: 16 }}>
-      <label className="form-field"><span>Tahun</span><input type="number" min={2020} max={2035} value={year} onChange={(e) => setYear(e.target.value)} /></label>
+    <div className="report-filters inline-filters">
+      <label className="form-field"><span>Tahun</span><Select value={year} onChange={(e) => setYear(e.target.value)}>{Array.from({ length: 16 }, (_, index) => 2020 + index).map((option) => <option key={option} value={option}>{option}</option>)}</Select></label>
     </div>
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
@@ -70,7 +74,7 @@ export function TaxCalendarScreen({ path }: { path: string }) {
       {!events ? <EmptyState icon={CircleAlert} title="Memuat jadwal…" />
         : events.length === 0 ? <p className="muted">Tidak ada jadwal pajak untuk tahun ini.</p>
           : <DataTable rows={events} title="Kalender pajak" columns={[
-            { key: "label", label: "Kewajiban", render: (r) => txt(r, "label") },
+            { key: "label", label: "Kewajiban", render: (r) => (calendarLabels[strCode(r)] ?? txt(r, "label")) },
             { key: "originalDueDate", label: "Jadwal asli", render: (r) => txt(r, "originalDueDate") },
             { key: "dueDate", label: "Jatuh tempo", render: (r) => txt(r, "dueDate") },
             { key: "status", label: "Status", render: (r) => r.adjusted ? <Status tone="warn">Digeser hari kerja</Status> : <Status tone="good">Sesuai jadwal</Status> },

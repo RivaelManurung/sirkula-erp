@@ -523,7 +523,9 @@ func (s *Service) RenderBranchPrintHTML(ctx context.Context, actor *auth.Actor, 
 		return "", err
 	}
 	var docCount int
-	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM doc_record WHERE branch_id = $1`, branchID).Scan(&docCount)
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM doc_record WHERE branch_id = $1`, branchID).Scan(&docCount); err != nil {
+		return "", shared.Internal("Gagal menghitung dokumen cabang.", err)
+	}
 	if err := WriteAuditPool(ctx, s.pool, actor, "branch_print", "branch", &b.ID, &b.ID, nil, map[string]any{"code": b.Code}, "Cetak ringkasan cabang", meta); err != nil {
 		return "", shared.Internal("Gagal mencatat audit cetak cabang.", err)
 	}

@@ -194,6 +194,33 @@ export function sumDecimals(values: string[], scale = 2): string {
   return fromScaledBigInt(total, scale);
 }
 
+export function validateDiscountPercent(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const scaled = toScaledBigInt(trimmed, 6);
+  if (scaled === null) return "Masukkan diskon persen yang valid.";
+  if (scaled < ZERO) return "Diskon tidak boleh negatif.";
+  if (scaled > BigInt(100) * pow10(6)) return "Diskon persen maksimal 100%.";
+  return null;
+}
+
+export function validateDiscountAmount(amount: string, gross: string): string | null {
+  const trimmed = amount.trim();
+  if (!trimmed) return null;
+  const discScaled = toScaledBigInt(trimmed, 2);
+  if (discScaled === null) return "Masukkan nominal diskon yang valid.";
+  if (discScaled < ZERO) return "Diskon tidak boleh negatif.";
+  const grossScaled = toScaledBigInt(gross.trim() || "0", 2) ?? ZERO;
+  if (grossScaled < ZERO || discScaled > grossScaled) return "Diskon tidak boleh melebihi nilai baris.";
+  return null;
+}
+
+export function clampNonNegative(value: string, scale = 2): string {
+  const scaled = toScaledBigInt(value, scale);
+  if (scaled === null || scaled < ZERO) return fromScaledBigInt(ZERO, scale);
+  return fromScaledBigInt(scaled, scale);
+}
+
 export function calculateLineAmounts({
   qty,
   price,
@@ -203,42 +230,63 @@ export function calculateLineAmounts({
   price: string;
   discountPercent?: string;
 }): { gross: string; discount: string; net: string } {
-  const gross = mulDecimal(qty, price, 2);
-  const discount = isZeroDecimal(discountPercent) ? "0.00" : percentOfDecimal(gross, discountPercent, 2);
-  const net = subDecimal(gross, discount, 2);
+  const rawGross = mulDecimal(qty, price, 2);
+  const gross = clampNonNegative(rawGross, 2);
+  const pctScaled = toScaledBigInt(discountPercent || "0", 6);
+  let effectivePct = "0";
+  if (pctScaled !== null && pctScaled > ZERO) {
+    effectivePct = pctScaled > BigInt(100) * pow10(6) ? "100" : discountPercent;
+  }
+  const discount = isZeroDecimal(effectivePct) ? "0.00" : percentOfDecimal(gross, effectivePct, 2);
+  const rawNet = subDecimal(gross, discount, 2);
+  const net = clampNonNegative(rawNet, 2);
   return { gross, discount, net };
 }
 
 export function calculateDocumentTotals(
-  lines: { gross: string; discount: string; net: string; taxRate?: string; taxInclusive?: boolean }[],
+  lines: {
+    gross: string; discount: string; net: string;
+    taxRate?: string; taxInclusive?: boolean; dppNumerator?: number; dppDenominator?: number;
+  }[],
 ): { subtotal: string; discount: string; dpp: string; tax: string; total: string } {
   let subtotal = ZERO;
   let discount = ZERO;
   let dpp = ZERO;
   let tax = ZERO;
+  let total = ZERO;
   for (const line of lines) {
-    subtotal += toScaledBigInt(line.gross, 2) ?? ZERO;
-    discount += toScaledBigInt(line.discount, 2) ?? ZERO;
-    const netScaled = toScaledBigInt(line.net, 2) ?? ZERO;
-    const rate = line.taxRate && !isZeroDecimal(line.taxRate) ? line.taxRate : "0";
-    if (rate === "0") {
-      dpp += netScaled;
-    } else if (line.taxInclusive) {
-      const rateScaled = toScaledBigInt(rate, 2) ?? ZERO; // e.g. 11.00 -> 1100
-      const lineDpp = roundDivHalfAwayFromZero(netScaled * TEN_THOUSAND, TEN_THOUSAND + rateScaled);
-      dpp += lineDpp;
-      tax += netScaled - lineDpp;
-    } else {
-      dpp += netScaled;
-      tax += toScaledBigInt(percentOfDecimal(line.net, rate, 2), 2) ?? ZERO;
+    const lineGross = toScaledBigInt(line.gross, 2) ?? ZERO;
+    const safeGross = lineGross < ZERO ? ZERO : lineGross;
+    const rawLineDiscount = toScaledBigInt(line.discount, 2) ?? ZERO;
+    const safeDiscount = rawLineDiscount < ZERO ? ZERO : (rawLineDiscount > safeGross ? safeGross : rawLineDiscount);
+    const rawNet = toScaledBigInt(line.net, 2) ?? ZERO;
+    const net = rawNet < ZERO ? ZERO : rawNet;
+    subtotal += safeGross;
+    discount += safeDiscount;
+    const rate = line.taxRate ?? "0";
+    const rateScale = (rate.split(".")[1] ?? "").length;
+    const percent = toScaledBigInt(rate, rateScale) ?? ZERO;
+    if (percent === ZERO) {
+      dpp += net;
+      total += net;
+      continue;
     }
+    const numerator = BigInt(Math.max(1, line.dppNumerator ?? 1));
+    const denominator = BigInt(Math.max(1, line.dppDenominator ?? 1));
+    const taxNumerator = numerator * percent;
+    const taxDenominator = denominator * pow10(rateScale + 2);
+    const base = line.taxInclusive ? roundDivHalfAwayFromZero(net * taxDenominator, taxDenominator + taxNumerator) : net;
+    const lineTax = line.taxInclusive ? net - base : roundDivHalfAwayFromZero(base * taxNumerator, taxDenominator);
+    dpp += roundDivHalfAwayFromZero(base * numerator, denominator);
+    tax += lineTax;
+    total += base + lineTax;
   }
   return {
-    subtotal: fromScaledBigInt(subtotal, 2),
-    discount: fromScaledBigInt(discount, 2),
-    dpp: fromScaledBigInt(dpp, 2),
-    tax: fromScaledBigInt(tax, 2),
-    total: fromScaledBigInt(dpp + tax, 2),
+    subtotal: fromScaledBigInt(subtotal < ZERO ? ZERO : subtotal, 2),
+    discount: fromScaledBigInt(discount < ZERO ? ZERO : discount, 2),
+    dpp: fromScaledBigInt(dpp < ZERO ? ZERO : dpp, 2),
+    tax: fromScaledBigInt(tax < ZERO ? ZERO : tax, 2),
+    total: fromScaledBigInt(total < ZERO ? ZERO : total, 2),
   };
 }
 

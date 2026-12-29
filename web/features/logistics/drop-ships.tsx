@@ -1,5 +1,6 @@
 "use client";
 
+import { today } from "@/lib/business-date";
 import { useEffect, useState } from "react";
 import { CircleAlert, Plus, ShieldAlert, Trash2, Truck } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -63,12 +64,13 @@ export function DropShipsScreen({ path }: { path: string }) {
   const patch = (key: number, part: Partial<Line>) => setLines((all) => all.map((l) => l.key === key ? { ...l, ...part } : l));
   const lineEditor: Field = {
     name: "lines", label: "Barang", render: () => <div role="group" aria-label="Barang">
-      {lines.map((line, index) => <div key={line.key} style={{ display: "flex", gap: 8, marginBottom: 8, alignItems: "center" }}>
+      <div className="drop-ship-row muted"><span>Barang</span><span>Jumlah dasar</span></div>
+      {lines.map((line, index) => <div key={line.key} className="drop-ship-row">
         <Select aria-label={`Barang baris ${index + 1}`} value={line.itemId} onChange={(e) => patch(line.key, { itemId: e.target.value })}>
           <option value="">Pilih barang</option>
           {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
         </Select>
-        <input aria-label={`Kuantitas baris ${index + 1}`} placeholder="Qty (satuan dasar)" inputMode="decimal" value={line.qty} onChange={(e) => patch(line.key, { qty: e.target.value })} />
+        <input aria-label={`Jumlah dalam satuan dasar, baris ${index + 1}`} placeholder="Jumlah dasar" inputMode="decimal" value={line.qty} onChange={(e) => patch(line.key, { qty: e.target.value })} />
         <button type="button" className="button icon-button" aria-label="Hapus baris" disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((l) => l.key !== line.key))}><Trash2 size={14} /></button>
       </div>)}
       <button type="button" className="button" onClick={() => setLines((all) => [...all, { key: Date.now(), itemId: "", qty: "" }])}><Plus size={14} /> Tambah baris</button>
@@ -78,6 +80,7 @@ export function DropShipsScreen({ path }: { path: string }) {
   const done = (message: string) => { setShowCreate(false); setAction(null); setNotice(message); setRevision((x) => x + 1); };
 
   return <>
+    {!showCreate && <>
     <PageHeader title={screen.title}>
       {canCreate && <button type="button" className="button primary" onClick={() => { setLines([{ key: 1, itemId: "", qty: "" }]); setShowCreate(true); }}>
         <Plus size={15} /> Buat drop-ship
@@ -104,12 +107,13 @@ export function DropShipsScreen({ path }: { path: string }) {
         </div> : null },
       ]} />}
 
-    {showCreate && <DocumentForm
-      title="Buat drop-ship"
+    </>}
+    {showCreate && <DocumentForm page pageList={{ label: screen.title, href: path }}
+      title="Buat pengiriman langsung"
       submitLabel="Simpan draf"
       fields={[
-        { name: "branchId", label: "Cabang", kind: "select", required: true, options: options(branches) },
-        { name: "docDate", label: "Tanggal", kind: "date", required: true },
+        { name: "branchId", label: "Cabang", kind: "select", required: true, value: user.branches[0]?.id ?? "", options: options(branches) },
+        { name: "docDate", label: "Tanggal", kind: "date", value: today(), required: true },
         { name: "vendorId", label: "Pemasok", kind: "select", required: true, options: options(vendors) },
         { name: "customerId", label: "Pelanggan", kind: "select", required: true, options: options(customers) },
         { name: "salesOrderId", label: "Pesanan penjualan (opsional)", kind: "select", options: orderOptions(salesOrders) },

@@ -709,7 +709,9 @@ func (s *Service) VoidSale(ctx context.Context, actor *auth.Actor, saleID string
 
 	// Adjust session expected_cash.
 	var cashSumStr string
-	_ = tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount), 0)::text FROM pos_payment WHERE sale_id = $1 AND method = 'cash'`, saleID).Scan(&cashSumStr)
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount), 0)::text FROM pos_payment WHERE sale_id = $1 AND method = 'cash'`, saleID).Scan(&cashSumStr); err != nil {
+		return nil, shared.Internal("Gagal menghitung total pembayaran tunai POS.", err)
+	}
 	cashSum, _ := decimal.NewFromString(cashSumStr)
 	changeAmt, _ := decimal.NewFromString(changeStr)
 	expectedCash, _ := decimal.NewFromString(expectedCashStr)

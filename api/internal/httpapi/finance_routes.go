@@ -46,6 +46,14 @@ func (s *Server) registerFinanceRoutes(prot *gin.RouterGroup) {
 	col := s.collaboration
 
 	// --- 21.1 Beban, Kas Kecil & Reimbursement (FIN-09) ---
+	prot.GET("/petty-cash-funds/custodian-options", func(c *gin.Context) {
+		data, err := ops.ListPettyCashCustodianOptions(c.Request.Context(), currentActor(c), c.Query("branchId"))
+		if err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
 	prot.GET("/petty-cash-funds", func(c *gin.Context) {
 		data, err := ops.ListPettyCashFunds(c.Request.Context(), currentActor(c), c.Query("branchId"))
 		if err != nil {
@@ -205,6 +213,13 @@ func (s *Server) registerFinanceRoutes(prot *gin.RouterGroup) {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"data": data})
+	})
+	prot.DELETE("/expense-claims/:id", func(c *gin.Context) {
+		if err := ops.DeleteExpenseClaim(c.Request.Context(), currentActor(c), c.Param("id"), auditMeta(c)); err != nil {
+			writeErr(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"id": c.Param("id"), "deleted": true}})
 	})
 
 	// --- 21.2 Rekonsiliasi Bank (FIN-10) ---

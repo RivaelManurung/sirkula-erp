@@ -316,7 +316,7 @@ func writeErr(c *gin.Context, err error) {
 		c.JSON(appErr.HTTPStatus, gin.H{
 			"error": gin.H{
 				"code":    appErr.Code,
-				"message": appErr.Message,
+				"message": shared.PublicMessage(appErr.Message),
 			},
 		})
 		return

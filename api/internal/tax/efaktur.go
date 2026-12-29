@@ -41,6 +41,7 @@ type EFakturRow struct {
 	Period               string     `json:"period"`
 	Subtotal             string     `json:"subtotal"`
 	DiscountTotal        string     `json:"discountTotal"`
+	NetAmount            string     `json:"netAmount"`
 	DPP                  string     `json:"dpp"`
 	TaxTotal             string     `json:"taxTotal"`
 	GrandTotal           string     `json:"grandTotal"`
@@ -143,6 +144,7 @@ func (s *Service) ListEFaktur(ctx context.Context, filter EFakturFilter) ([]EFak
 			si.subtotal::text,
 			si.discount_total::text,
 			(si.subtotal - si.discount_total)::text,
+			COALESCE((SELECT sum(l.tax_base) FROM sales_invoice_line l WHERE l.sales_invoice_id = si.id), si.subtotal - si.discount_total)::numeric(20,2)::text,
 			si.tax_total::text,
 			si.grand_total::text,
 			si.efaktur_status,
@@ -171,7 +173,7 @@ func (s *Service) ListEFaktur(ctx context.Context, filter EFakturFilter) ([]EFak
 		if err := rows.Scan(
 			&r.InvoiceID, &r.DocNumber, &r.BranchID, &r.CustomerID, &r.CustomerName, &r.CustomerNPWP,
 			&r.DocDate, &r.PostingDate, &r.Period,
-			&r.Subtotal, &r.DiscountTotal, &r.DPP, &r.TaxTotal, &r.GrandTotal,
+			&r.Subtotal, &r.DiscountTotal, &r.NetAmount, &r.DPP, &r.TaxTotal, &r.GrandTotal,
 			&r.EFakturStatus, &r.EFakturNumber, &r.TaxTransactionCode,
 			&r.EFakturReplacementOf, &r.EFakturReason,
 			&r.EFakturExportedAt, &r.EFakturApprovedAt, &r.StampDutyRequired,
@@ -319,6 +321,7 @@ func (s *Service) UpdateEFakturStatus(ctx context.Context, actorID, invoiceID st
 			si.subtotal::text,
 			si.discount_total::text,
 			(si.subtotal - si.discount_total)::text,
+			COALESCE((SELECT sum(l.tax_base) FROM sales_invoice_line l WHERE l.sales_invoice_id = si.id), si.subtotal - si.discount_total)::numeric(20,2)::text,
 			si.tax_total::text,
 			si.grand_total::text,
 			si.efaktur_status,

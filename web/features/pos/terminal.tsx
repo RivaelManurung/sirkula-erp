@@ -199,9 +199,9 @@ export function PosTerminalScreen({ path }: { path: string }) {
           const unitPrice = parseIdrQty(line.unitPrice, 6);
           const discountAmount = parseIdrAmount(line.discountAmount);
           const label = `Baris ${index + 1} (${line.sku})`;
-          if (qty === null || compareDecimal(qty, "0") <= 0) throw new Error(`${label}: isi qty yang lebih dari nol.`);
+          if (qty === null || compareDecimal(qty, "0") <= 0) throw new Error(`${label}: isi jumlah yang lebih dari nol.`);
           if (line.manualPrice && (unitPrice === null || compareDecimal(unitPrice, "0") <= 0)) throw new Error(`${label}: isi harga yang lebih dari nol.`);
-          if (discountAmount === null || (line.manualPrice && compareDecimal(subtotals[index], "0") <= 0)) throw new Error(`${label}: diskon tidak valid.`);
+          if (discountAmount === null || compareDecimal(subtotals[index], "0") < 0 || (line.manualPrice && compareDecimal(subtotals[index], "0") <= 0)) throw new Error(`${label}: diskon tidak boleh melebihi nilai baris.`);
           if (line.hasSerial && (!line.serialNo.trim() || compareDecimal(qty, "1") !== 0)) {
             throw new Error(`${label}: masukkan satu nomor seri untuk setiap unit.`);
           }
@@ -297,7 +297,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
           <thead>
             <tr>
               <th>Barang</th>
-              <th style={{ textAlign: "right" }}>Qty</th>
+              <th style={{ textAlign: "right" }}>Jumlah</th>
               <th style={{ textAlign: "right" }}>Harga</th>
               <th style={{ textAlign: "right" }}>Diskon</th>
               <th style={{ textAlign: "right" }}>Subtotal</th>
@@ -316,7 +316,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
                     onChange={(event) => setCart((current) => current.map((entry) => entry.key === line.key ? { ...entry, serialNo: event.target.value } : entry))} />}
                 </td>
                 <td style={{ textAlign: "right" }}>
-                  <input aria-label={`Qty baris ${idx + 1}`} inputMode="decimal" value={line.qty} style={{ width: 68, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, qty: value } : x)); }} />
+                  <input aria-label={`Jumlah baris ${idx + 1}`} inputMode="decimal" value={line.qty} style={{ width: 68, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, qty: value } : x)); }} />
                 </td>
                 <td style={{ textAlign: "right" }}>
                   <input aria-label={`Harga baris ${idx + 1}`} inputMode="decimal" value={line.unitPrice} readOnly={!canOverridePrice} style={{ width: 92, textAlign: "right" }} onChange={(e) => { groupTyping(e.currentTarget, e.nativeEvent); const value = e.currentTarget.value; setCart((p) => p.map((x, i) => i === idx ? { ...x, unitPrice: value, manualPrice: true } : x)); }} />
@@ -460,7 +460,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
     {returnTarget && (
       <DocumentForm
         title={`Retur Struk POS: ${String(returnTarget.sale.number ?? "")}`}
-        description="Isi qty yang diretur. Dana dikembalikan tunai dari sesi kasir."
+        description="Isi jumlah yang diretur. Dana dikembalikan tunai dari sesi kasir."
         submitLabel="Proses Retur"
         fields={[
           ...returnTarget.lines.map((line) => ({
@@ -473,7 +473,7 @@ export function PosTerminalScreen({ path }: { path: string }) {
           // Pakai sesi aktif cabang yang sama; tanpa itu API memakai sesi asal.
           const sessionForReturn = activeSession?.branchId === returnTarget.sale.branchId ? sessionId : "";
           const body = returnBody(v, returnTarget.lines, sessionForReturn);
-          if (!body.lines.length) throw new Error("Isi qty retur minimal satu barang.");
+          if (!body.lines.length) throw new Error("Isi jumlah retur minimal satu barang.");
           await api(`/pos/sales/${encodeURIComponent(returnTarget.sale.id)}/return`, {
             method: "POST",
             headers: { "Idempotency-Key": makeF5IdempotencyKey("pos-return") },

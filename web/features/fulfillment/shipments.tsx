@@ -107,7 +107,7 @@ export function ShipmentsScreen({ path }: { path: string }) {
         title="Catat Pengiriman & Ekspedisi"
         submitLabel="Simpan"
         fields={[
-          { name: "deliveryNoteId", label: "Surat jalan", kind: "select", required: true, value: deliveries[0]?.id ?? "", options: deliveries.map((d) => ({ value: d.id, label: [d.docNumber || "Draf", d.customerName].filter(Boolean).join(" — ") })) },
+          { name: "deliveryNoteId", label: "Surat jalan", kind: "select", required: true, options: deliveries.map((d) => ({ value: d.id, label: [d.docNumber || "Draf", d.customerName].filter(Boolean).join(" — ") })) },
           { name: "courierName", label: "Nama ekspedisi", required: true, value: "Armada Sendiri" },
           { name: "driverName", label: "Nama sopir", value: "" },
           { name: "vehicleNo", label: "Nomor polisi kendaraan", value: "" },

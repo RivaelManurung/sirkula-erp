@@ -19,7 +19,7 @@ import { workspaceOf, workspacePath } from "@/lib/workspaces";
 const sidebarGroups = [
   { title: "Organisasi", icon: Building2, items: ["Cabang", "Penomoran", "Custom Field", "Template Cetak"] },
   { title: "Akses", icon: ShieldCheck, items: ["Hak Efektif", "Default & Sandi", "Audit"] },
-  { title: "Sistem", icon: Server, items: ["Pengaturan Sistem", "Sistem", "Staging & Kesiapan", "Token API", "Webhook"] },
+  { title: "Sistem", icon: Server, items: ["Pengaturan Sistem", "Sistem", "Lingkungan Uji & Kesiapan", "Token API", "Webhook"] },
   { title: "Laporan", icon: Table2, items: reportTitles },
   { title: "Pengaturan", icon: Settings2, items: ["Gudang", "Satuan", "Kategori Barang", "Bagan Akun", "Periode", "Tahun Buku", "Dimensi", "Pemetaan Akun", "Rekening Kas & Bank", "Jenis Potongan PPh", "Template Jurnal", "Template Syarat & Ketentuan", "Aturan Persetujuan", "Daftar Harga", "Pengaturan Penjualan", "Dana Kas Kecil", "Tutup Periode & Tahun", "Kategori Aset", "Delegasi Persetujuan", "Lokasi Bin/Rak", "Pengaturan SDM", "Pengaturan Payroll", "Pusat Kerja", "Urutan Operasi"] },
 ];

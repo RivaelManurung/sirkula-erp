@@ -480,13 +480,13 @@ func (s *Service) CreateSalesReturn(ctx context.Context, actor *auth.Actor, in S
 		}
 		var isIntOnly bool
 		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
-			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat (A-10).", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat.", i+1))
 		}
 		baseQty := qty.Mul(factor).Round(6)
 		rem := mustDec(dnBaseStr).Sub(mustDec(dnRetStr)).Sub(asked[l.DeliveryNoteLineID])
 		asked[l.DeliveryNoteLineID] = asked[l.DeliveryNoteLineID].Add(baseQty)
 		if baseQty.GreaterThan(rem) {
-			return nil, shared.Conflict(fmt.Sprintf("Baris %d: qty retur (%s) melebihi sisa yang dapat diretur (%s) (BR-06).", i+1, qtyStr(baseQty), qtyStr(rem)))
+			return nil, shared.Conflict(fmt.Sprintf("Baris %d: jumlah retur (%s) melebihi sisa yang dapat diretur (%s).", i+1, qtyStr(baseQty), qtyStr(rem)))
 		}
 		unitCost := mustDec(dnCostStr)
 		totalCost := shared.RoundMoney(baseQty.Mul(unitCost))
@@ -577,13 +577,13 @@ func (s *Service) UpdateSalesReturn(ctx context.Context, actor *auth.Actor, id s
 		}
 		var isIntOnly bool
 		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, l.UomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
-			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat (A-10).", i+1))
+			return nil, shared.BadRequest(fmt.Sprintf("Baris %d: satuan ini hanya menerima jumlah bilangan bulat.", i+1))
 		}
 		baseQty := qty.Mul(factor).Round(6)
 		rem := mustDec(dnBaseStr).Sub(mustDec(dnRetStr)).Sub(asked[l.DeliveryNoteLineID])
 		asked[l.DeliveryNoteLineID] = asked[l.DeliveryNoteLineID].Add(baseQty)
 		if baseQty.GreaterThan(rem) {
-			return nil, shared.Conflict(fmt.Sprintf("Baris %d: qty retur melebihi sisa (BR-06).", i+1))
+			return nil, shared.Conflict(fmt.Sprintf("Baris %d: jumlah retur melebihi sisa.", i+1))
 		}
 		unitCost := mustDec(dnCostStr)
 		totalCost := shared.RoundMoney(baseQty.Mul(unitCost))
@@ -730,10 +730,13 @@ func (s *Service) PostSalesReturn(ctx context.Context, actor *auth.Actor, id str
 	totalCostIn := decimal.Zero
 	postingAt := parsePostingAt(postingDate)
 	asked := map[string]decimal.Decimal{}
-	for _, rl := range lines {
+	for i, rl := range lines {
+		if !rl.baseQty.IsPositive() {
+			return nil, shared.BadRequest(fmt.Sprintf("Jumlah pada baris %d harus lebih dari 0.", i+1))
+		}
 		asked[rl.dnLineID] = asked[rl.dnLineID].Add(rl.baseQty)
 		if asked[rl.dnLineID].GreaterThan(rl.dnBase.Sub(rl.dnRet)) {
-			return nil, shared.Conflict("Jumlah retur melebihi sisa qty surat jalan (BR-06).")
+			return nil, shared.Conflict("Jumlah retur melebihi sisa jumlah surat jalan.")
 		}
 		lineCost := shared.RoundMoney(rl.baseQty.Mul(rl.unitCost))
 		if rl.itemType == "stock" {
@@ -942,7 +945,7 @@ func reverseReturnStockTx(ctx context.Context, tx pgx.Tx, actor *auth.Actor, id,
 		}
 		d := mv.ValueDelta.Abs().Sub(e.value.Abs())
 		if d.IsNegative() && mv.NewQty.IsPositive() {
-			return "", shared.Conflict("Pembatalan retur ditolak: nilai stok akan menjadi negatif (BR-16).")
+			return "", shared.Conflict("Pembatalan retur ditolak: nilai stok akan menjadi negatif.")
 		}
 		diff = diff.Add(d)
 	}
@@ -1427,7 +1430,7 @@ func (s *Service) UpdateCreditNote(ctx context.Context, actor *auth.Actor, id st
 	for i, l := range in.Lines {
 		qty, err := parseStrictQty(l.Qty, fmt.Sprintf("Baris %d qty", i+1))
 		if err != nil || !qty.IsPositive() {
-			return nil, shared.BadRequest("Qty harus lebih dari 0.")
+			return nil, shared.BadRequest("Jumlah harus lebih dari 0.")
 		}
 		up, err := shared.ParseMoney(l.UnitPrice)
 		if err != nil || up.IsNegative() {
@@ -1526,6 +1529,33 @@ func (s *Service) PostCreditNote(ctx context.Context, actor *auth.Actor, id stri
 		return nil, err
 	}
 
+	// Re-validate credit/debit note line qty and unit price before posting.
+	cnCheckRows, qerr := tx.Query(ctx, `
+		SELECT line_no, qty::text, unit_price::text
+		FROM credit_note_line
+		WHERE credit_note_id = $1
+		ORDER BY line_no ASC
+	`, id)
+	if qerr != nil {
+		return nil, shared.Internal("Gagal memvalidasi baris nota kredit/debit.", qerr)
+	}
+	for cnCheckRows.Next() {
+		var lnNo int
+		var qStr, upStr string
+		if err := cnCheckRows.Scan(&lnNo, &qStr, &upStr); err != nil {
+			cnCheckRows.Close()
+			return nil, shared.Internal("Gagal memindai baris nota kredit/debit.", err)
+		}
+		if err := validateSalesLineValues(lnNo, mustDec(qStr), mustDec(upStr), decimal.Zero, decimal.Zero); err != nil {
+			cnCheckRows.Close()
+			return nil, err
+		}
+	}
+	cnCheckRows.Close()
+	if err := cnCheckRows.Err(); err != nil {
+		return nil, shared.Internal("Gagal membaca baris nota kredit/debit.", err)
+	}
+
 	// B-13: guard atomik agar total qty yang dikreditkan tidak melebihi qty retur penjualan terposting.
 	if direction == "credit" {
 		retRows, qerr := tx.Query(ctx, `
@@ -1561,16 +1591,18 @@ func (s *Service) PostCreditNote(ctx context.Context, actor *auth.Actor, id stri
 			if retStatus != "posted" {
 				return nil, shared.Conflict("Retur penjualan yang dirujuk belum berstatus terposting.")
 			}
-			_ = tx.QueryRow(ctx, `
+			if err := tx.QueryRow(ctx, `
 				SELECT COALESCE(SUM(cnl.qty), 0)::text
 				FROM credit_note_line cnl
 				JOIN credit_note cn ON cn.id = cnl.credit_note_id
 				WHERE cnl.sales_return_line_id = $1
 				  AND cn.status = 'posted'
 				  AND cn.id <> $2
-			`, r.lineID, id).Scan(&usedQtyStr)
+			`, r.lineID, id).Scan(&usedQtyStr); err != nil {
+				return nil, shared.Internal("Gagal menghitung kuantitas nota kredit yang sudah terpakai.", err)
+			}
 			if mustDec(usedQtyStr).Add(r.qty).GreaterThan(mustDec(maxQtyStr)) {
-				return nil, shared.Conflict("Total kuantitas nota kredit melebihi sisa kuantitas retur penjualan yang dapat dikreditkan (B-13).")
+				return nil, shared.Conflict("Total kuantitas nota kredit melebihi sisa kuantitas retur penjualan yang dapat dikreditkan.")
 			}
 		}
 	}
@@ -1843,7 +1875,7 @@ func (s *Service) AllocateCreditNote(ctx context.Context, actor *auth.Actor, id 
 			return nil, shared.Conflict("Faktur penjualan tidak valid untuk alokasi.")
 		}
 		if amt.GreaterThan(inv.outstanding) {
-			return nil, shared.Conflict("Jumlah alokasi melebihi sisa piutang faktur (BR-07).")
+			return nil, shared.Conflict("Jumlah alokasi melebihi sisa piutang faktur.")
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO credit_note_allocation (id, credit_note_id, invoice_id, amount, status, created_by) VALUES ($1,$2,$3,$4::numeric,'aktif',$5)`,
 			shared.NewID("cna"), id, a.InvoiceID, moneyStr(amt), actor.ID); err != nil {
@@ -2009,7 +2041,9 @@ func (s *Service) ListArApOffsets(ctx context.Context, actor *auth.Actor, branch
 		idx++
 	}
 	var total int
-	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM ar_ap_offset o `+where, args...).Scan(&total)
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM ar_ap_offset o `+where, args...).Scan(&total); err != nil {
+		return nil, 0, shared.Internal("Gagal menghitung daftar kompensasi AR/AP.", err)
+	}
 	args = append(args, limit, offset)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT o.id, o.doc_number, o.branch_id, COALESCE(b.name,''), o.party_id, COALESCE(p.name,''),

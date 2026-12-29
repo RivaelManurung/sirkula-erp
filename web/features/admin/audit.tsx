@@ -1,6 +1,8 @@
+import { docTypeLabels } from "@/features/workflow/labels";
 import { StructuredValue } from "@/components/structured-value";
 
 export const auditEntities: Record<string, string> = {
+  ...docTypeLabels,
   accounting_period: "Periode akuntansi",
   app_user: "Pengguna",
   audit_log: "Audit",
@@ -10,8 +12,12 @@ export const auditEntities: Record<string, string> = {
   company: "Perusahaan",
   doc_counter: "Penomoran",
   doc_record: "Dokumen",
-  job_record: "Antrean job",
+  expense_claim: "Klaim beban",
+  job_record: "Antrean pekerjaan",
+  journal_entry: "Jurnal umum",
+  payment_batch: "Batch pembayaran",
   role: "Peran",
+  system_setting: "Pengaturan sistem",
 };
 
 

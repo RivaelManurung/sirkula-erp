@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CircleAlert, ShieldAlert, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -10,9 +11,9 @@ import { showDate } from "@/lib/business-date";
 import { formatDecimal } from "@/lib/decimal";
 import { computeBulkApprovalTotal } from "@/lib/asset-budget-labels";
 import { screens } from "@/lib/navigation";
-import { docLabel } from "./labels";
+import { approvalDocumentHref, docLabel } from "./labels";
 
-type Approval = { id: string; docType: string; docNumber: string | null; amount: string; requiredRole: string; requestedAt: string; canDecide: boolean };
+type Approval = { id: string; docType: string; docNumber: string | null; amount: string; requiredRole: string; requestedAt: string; docId?: string; partyName?: string; docDate?: string; canDecide: boolean };
 type BulkResult = {
   totalAmount: string; successCount: number; failedCount: number;
   results: { id: string; docNumber: string | null; amount: string; ok: boolean; message: string }[];
@@ -81,10 +82,16 @@ export function BulkApprovalsScreen({ path }: { path: string }) {
             <button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => void decide("tolak")}>Tolak</button>
           </>}
           columns={[
-            { key: "docNumber", label: "Nomor", render: (r) => r.docNumber || "Belum bernomor" },
+            { key: "docNumber", label: "Nomor", render: (r) => {
+              const href = approvalDocumentHref(r);
+              const label = r.docNumber || "Belum bernomor";
+              return href ? <Link href={href}>{label}</Link> : label;
+            } },
+            { key: "partyName", label: "Pihak terkait", render: (r) => r.partyName || "—" },
+            { key: "docDate", label: "Tanggal dokumen", nowrap: true, render: (r) => showDate(r.docDate ?? "") },
             { key: "requestedAt", label: "Diajukan", render: (r) => showDate(r.requestedAt, true) },
             { key: "requiredRole", label: "Peran penyetuju", render: (r) => r.requiredRole },
-            { key: "amount", label: "Nilai", numeric: true, render: (r) => formatDecimal(r.amount) },
+            { key: "amount", label: "Nilai", numeric: true, render: (r) => r.amount ? formatDecimal(r.amount) : "—" },
           ]} />}
   </>;
 }

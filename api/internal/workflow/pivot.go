@@ -95,12 +95,54 @@ type PivotResult struct {
 	RowDim       string            `json:"rowDim"`
 	ColDim       string            `json:"colDim"`
 	Metric       string            `json:"metric"`
+	MetricLabel  string            `json:"metricLabel,omitempty"`
+	BasisNote    string            `json:"basisNote,omitempty"`
 	From         string            `json:"from"`
 	To           string            `json:"to"`
 	Columns      []PivotColumn     `json:"columns"`
 	Rows         []PivotRow        `json:"rows"`
 	ColumnTotals map[string]string `json:"columnTotals"`
 	GrandTotal   string            `json:"grandTotal"`
+}
+
+func pivotBasis(source, metric string) (string, string) {
+	switch source {
+	case "sales":
+		switch metric {
+		case "amount":
+			return "Penjualan termasuk PPN", "Berdasarkan faktur penjualan terposting (termasuk PPN, tidak termasuk transaksi POS maupun retur)."
+		case "qty":
+			return "Jumlah terjual (satuan dasar)", "Berdasarkan faktur penjualan terposting (tidak termasuk transaksi POS maupun retur)."
+		case "count":
+			return "Jumlah faktur penjualan", "Faktur penjualan terposting (tidak termasuk transaksi POS)."
+		}
+	case "purchases":
+		switch metric {
+		case "amount":
+			return "Pembelian termasuk PPN", "Berdasarkan tagihan pemasok terposting (termasuk PPN, tidak termasuk retur)."
+		case "qty":
+			return "Jumlah dibeli (satuan dasar)", "Berdasarkan tagihan pemasok terposting (tidak termasuk retur)."
+		case "count":
+			return "Jumlah tagihan pemasok", "Tagihan pemasok terposting."
+		}
+	case "stock":
+		switch metric {
+		case "amount":
+			return "Nilai mutasi stok", "Berdasarkan buku besar stok (masuk positif, keluar negatif)."
+		case "qty":
+			return "Kuantitas mutasi stok", "Berdasarkan buku besar stok (satuan dasar)."
+		case "count":
+			return "Jumlah dokumen mutasi", "Dokumen unik pada buku besar stok."
+		}
+	case "gl":
+		switch metric {
+		case "amount":
+			return "Neto debit dikurangi kredit", "Berdasarkan jurnal terposting (tidak termasuk jurnal penutup)."
+		case "count":
+			return "Jumlah entri jurnal", "Jurnal terposting (tidak termasuk jurnal penutup)."
+		}
+	}
+	return "", ""
 }
 
 // Pivot menghitung silang dua dimensi; total dihitung database (GROUPING SETS)
@@ -157,7 +199,9 @@ func (s *Service) Pivot(ctx context.Context, actor *auth.Actor, q PivotQuery) (*
 		return nil, shared.Internal("Gagal menghitung pivot.", err)
 	}
 	defer rows.Close()
-	out := &PivotResult{Source: q.Source, RowDim: q.RowDim, ColDim: q.ColDim, Metric: q.Metric, From: q.From, To: q.To,
+	metricLabel, basisNote := pivotBasis(q.Source, q.Metric)
+	out := &PivotResult{Source: q.Source, RowDim: q.RowDim, ColDim: q.ColDim, Metric: q.Metric,
+		MetricLabel: metricLabel, BasisNote: basisNote, From: q.From, To: q.To,
 		Columns: []PivotColumn{}, Rows: []PivotRow{}, ColumnTotals: map[string]string{}, GrandTotal: "0"}
 	byRow := map[string]*PivotRow{}
 	get := func(key string) *PivotRow {

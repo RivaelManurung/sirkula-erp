@@ -1180,6 +1180,22 @@ func (s *Service) PostQuotation(ctx context.Context, actor *auth.Actor, id strin
 	if version > 0 && q.Version != version {
 		return nil, shared.Conflict("Versi dokumen tidak cocok; silakan muat ulang.")
 	}
+	grossSum := decimal.Zero
+	lineDiscSum := decimal.Zero
+	for i, ln := range q.Lines {
+		qty := mustDec(ln.Qty)
+		up := mustDec(ln.UnitPrice)
+		dp := mustDec(ln.DiscountPercent)
+		da := mustDec(ln.DiscountAmount)
+		if err := validateSalesLineValues(i+1, qty, up, dp, da); err != nil {
+			return nil, err
+		}
+		grossSum = grossSum.Add(shared.RoundMoney(qty.Mul(up)))
+		lineDiscSum = lineDiscSum.Add(da)
+	}
+	if err := validateSalesDocDiscount(mustDec(q.DocDiscountPercent), mustDec(q.DocDiscountAmount), grossSum.Sub(lineDiscSum)); err != nil {
+		return nil, err
+	}
 	docNo := ptrStr(q.DocNumber)
 	if docNo == "" {
 		docNo, err = nextDocNumberTx(ctx, tx, "QT", q.BranchID, q.DocDate, "QT")
@@ -2343,6 +2359,22 @@ func (s *Service) PostSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 	if in.Version > 0 && so.Version != in.Version {
 		return nil, shared.Conflict("Versi dokumen tidak cocok; silakan muat ulang.")
 	}
+	grossSum := decimal.Zero
+	lineDiscSum := decimal.Zero
+	for i, ln := range so.Lines {
+		qty := mustDec(ln.Qty)
+		up := mustDec(ln.UnitPrice)
+		dp := mustDec(ln.DiscountPercent)
+		da := mustDec(ln.DiscountAmount)
+		if err := validateSalesLineValues(i+1, qty, up, dp, da); err != nil {
+			return nil, err
+		}
+		grossSum = grossSum.Add(shared.RoundMoney(qty.Mul(up)))
+		lineDiscSum = lineDiscSum.Add(da)
+	}
+	if err := validateSalesDocDiscount(mustDec(so.DocDiscountPercent), mustDec(so.DocDiscountAmount), grossSum.Sub(lineDiscSum)); err != nil {
+		return nil, err
+	}
 
 	// 1. Frozen customer check (SAL-29)
 	cs, err := loadCustomerSettingTx(ctx, tx, so.CustomerID)
@@ -2350,7 +2382,7 @@ func (s *Service) PostSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 		return nil, err
 	}
 	if cs.Frozen {
-		msg := "Pelanggan sedang dibekukan; pesanan tidak dapat diposting (SAL-29)."
+		msg := "Pelanggan sedang dibekukan; pesanan tidak dapat diposting."
 		if cs.FrozenReason != nil && *cs.FrozenReason != "" {
 			msg += " Alasan: " + *cs.FrozenReason
 		}
@@ -2405,7 +2437,7 @@ func (s *Service) PostSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 		if discOverrideReason != "" && canOverrideSalesControls(actor) {
 			discOverrideBy = actor.ID
 		} else {
-			return nil, shared.Conflict(fmt.Sprintf("Diskon %s%% melebihi batas peran Anda (%s%%) (SAL-04).", maxDisc.StringFixed(2), limit.StringFixed(2)))
+			return nil, shared.Conflict(fmt.Sprintf("Diskon %s%% melebihi batas peran Anda (%s%%).", maxDisc.StringFixed(2), limit.StringFixed(2)))
 		}
 	}
 
@@ -2437,7 +2469,7 @@ func (s *Service) PostSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 			}
 		}
 		if len(belowItems) > 0 {
-			msg := "Harga jual di bawah HPP untuk barang: " + strings.Join(belowItems, ", ") + " (SAL-27)."
+			msg := "Harga jual di bawah HPP untuk barang: " + strings.Join(belowItems, ", ") + "."
 			if ss.BelowCostPolicy == "block" {
 				if priceOverrideReason != "" && canOverrideSalesControls(actor) {
 					priceOverrideBy = actor.ID
@@ -2451,11 +2483,11 @@ func (s *Service) PostSalesOrder(ctx context.Context, actor *auth.Actor, id stri
 		}
 	}
 
-	// 5. Assign document number & update status
+	// 5. Assign document number & update status (A-31: number follows docDate, matching quotation)
 	docNo := ptrStr(so.DocNumber)
 	postingDate := defaultDate("")
 	if docNo == "" {
-		docNo, err = nextDocNumberTx(ctx, tx, "SO", so.BranchID, postingDate, "SO")
+		docNo, err = nextDocNumberTx(ctx, tx, "SO", so.BranchID, so.DocDate, "SO")
 		if err != nil {
 			return nil, err
 		}
@@ -2534,8 +2566,12 @@ func (s *Service) CancelSalesOrder(ctx context.Context, actor *auth.Actor, id st
 		return nil, shared.Conflict("Versi dokumen tidak cocok; silakan muat ulang.")
 	}
 	var dnCount, invCount int
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM delivery_note WHERE sales_order_id = $1 AND status = 'posted'`, id).Scan(&dnCount)
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM sales_invoice WHERE sales_order_id = $1 AND status = 'posted'`, id).Scan(&invCount)
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM delivery_note WHERE sales_order_id = $1 AND status = 'posted'`, id).Scan(&dnCount); err != nil {
+		return nil, shared.Internal("Gagal memeriksa surat jalan terkait pesanan.", err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM sales_invoice WHERE sales_order_id = $1 AND status = 'posted'`, id).Scan(&invCount); err != nil {
+		return nil, shared.Internal("Gagal memeriksa faktur terkait pesanan.", err)
+	}
 	if dnCount > 0 || invCount > 0 {
 		return nil, shared.Conflict("Pesanan penjualan tidak dapat dibatalkan karena sudah memiliki surat jalan atau faktur terposting.")
 	}
@@ -2792,10 +2828,10 @@ func (s *Service) ReviseSalesOrderLines(ctx context.Context, actor *auth.Actor, 
 			deliv := mustDec(old.QtyDeliveredBase)
 			inv := mustDec(old.QtyInvoicedBase)
 			if ln.BaseQty.LessThan(deliv) {
-				return nil, shared.Conflict(fmt.Sprintf("Qty baris %d (%s) tidak boleh kurang dari qty terkirim (%s).", i+1, qtyStr(ln.BaseQty), qtyStr(deliv)))
+				return nil, shared.Conflict(fmt.Sprintf("Jumlah baris %d (%s) tidak boleh kurang dari jumlah terkirim (%s).", i+1, qtyStr(ln.BaseQty), qtyStr(deliv)))
 			}
 			if ln.BaseQty.LessThan(inv) {
-				return nil, shared.Conflict(fmt.Sprintf("Qty baris %d (%s) tidak boleh kurang dari qty difakturkan (%s).", i+1, qtyStr(ln.BaseQty), qtyStr(inv)))
+				return nil, shared.Conflict(fmt.Sprintf("Jumlah baris %d (%s) tidak boleh kurang dari jumlah difakturkan (%s).", i+1, qtyStr(ln.BaseQty), qtyStr(inv)))
 			}
 		}
 	}

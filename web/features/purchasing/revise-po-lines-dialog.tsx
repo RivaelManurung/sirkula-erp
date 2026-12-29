@@ -46,7 +46,7 @@ export function RevisePOLinesDialog({ doc, lines, warehouses, onClose, onSaved }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!lineId || !qty.trim()) { setError("Pilih baris PO dan isi qty baru."); return; }
+    if (!lineId || !qty.trim()) { setError("Pilih baris PO dan isi jumlah baru."); return; }
     if (!priceLocked && !unitPrice.trim()) { setError("Harga satuan baru wajib diisi."); return; }
     if (!reason.trim()) { setError("Alasan revisi wajib diisi."); return; }
     setBusy(true); setError("");
@@ -70,7 +70,7 @@ export function RevisePOLinesDialog({ doc, lines, warehouses, onClose, onSaved }
     }
   }
 
-  return <Dialog title="Revisi baris PO" description="Qty tidak boleh di bawah jumlah yang diterima atau ditagih. Jika melewati ambang, persetujuan diulang." onClose={onClose} busy={busy}>
+  return <Dialog title="Revisi baris PO" description="Jumlah tidak boleh di bawah jumlah yang diterima atau ditagih. Jika melewati ambang, persetujuan diulang." onClose={onClose} busy={busy}>
     <form onSubmit={(e) => void submit(e)}>
       <div className="form-fields">
         {error && <div className="form-message wide" role="alert">{error}</div>}
@@ -79,8 +79,8 @@ export function RevisePOLinesDialog({ doc, lines, warehouses, onClose, onSaved }
             {lines.map((l, i) => <option key={String(l.id)} value={String(l.id)}>{i + 1}. {String(l.itemName ?? "Barang")} ({formatDecimal(String(l.qty ?? "0"))})</option>)}
           </Select>
         </label>
-        <label className="form-field"><span>Qty baru *</span>
-          <DecimalInput value={qty} qty label="Qty baru" onChange={setQty} />
+        <label className="form-field"><span>Jumlah baru *</span>
+          <DecimalInput value={qty} qty label="Jumlah baru" onChange={setQty} />
         </label>
         <div className="form-field"><span>Harga satuan baru{priceLocked ? "" : " *"}</span>
           {priceLocked ? <>

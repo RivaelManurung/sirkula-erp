@@ -461,6 +461,16 @@ func (c *client) seedMasters(t team) masters {
 		{"Warung Modern Sejahtera", "Bogor", "JABAR", "GR-RITEL", 0, "25000000"},
 		{"Minimarket Kartika", "Bandung", "JABAR", "GR-MT", 0, "65000000"},
 	}
+	// Lookup sales demo user ID so demo customers are owned by sales (C-07).
+	var salesOwnerID string
+	if users, err := t.admin.tryList("/api/users"); err == nil {
+		for _, u := range users {
+			if str(u, "email") == "sales@demo.sirkula.local" {
+				salesOwnerID = str(u, "id")
+				break
+			}
+		}
+	}
 	for i, cu := range custData {
 		branch := m.branches[cu.branchIdx]
 		body := obj{
@@ -471,6 +481,9 @@ func (c *client) seedMasters(t team) masters {
 			"creditLimit":   cu.limit,
 			"addresses":     []obj{{"label": "Toko Utama", "addressType": "shipping", "address": fmt.Sprintf("Jl. Niaga Utama No. %d", 20+i*3), "city": cu.city, "isDefault": true}},
 			"contacts":      []obj{{"name": fmt.Sprintf("PIC Pembelian %d", i+1), "isPrimary": true, "email": fmt.Sprintf("beli%d@pelanggan.example", i+1), "phone": fmt.Sprintf("08120000%04d", i+1)}},
+		}
+		if salesOwnerID != "" {
+			body["ownerId"] = salesOwnerID
 		}
 		if gid := m.partyGroups[cu.group]; gid != "" {
 			body["groupId"] = gid

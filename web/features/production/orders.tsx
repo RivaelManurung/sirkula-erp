@@ -333,7 +333,7 @@ export function WorkOrdersScreen() {
     money("finishedGoodsCost", "Nilai hasil"), money("wipBalance", "Saldo WIP"), money("varianceCost", "Selisih produksi"),
   ];
   return <ProductionList path="/production/work-orders" config={{
-    endpoint: orders, item: "perintah kerja", columns, filters: [q("Cari nomor atau barang"), orderStateFilter],
+    endpoint: orders, item: "perintah kerja", titleOf: (row) => str(row, "docNo") || "Draf perintah kerja", columns, filters: [q("Cari nomor atau barang"), orderStateFilter],
     details: [...columns, ...pairs({ branchName: "Cabang", fromWarehouseCode: "Gudang bahan", notes: "Catatan" }),
       { key: "consumptionMode", label: "Pemakaian bahan", render: (row) => modes[row.consumptionMode as keyof typeof modes] ?? "—" },
       dateColumn("postingDate", "Tanggal posting"), dateColumn("plannedStartDate", "Rencana mulai"), dateColumn("plannedEndDate", "Rencana selesai"),

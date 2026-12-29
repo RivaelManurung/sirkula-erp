@@ -31,7 +31,7 @@ export function PriceItemsEditor({ initial, items, uoms, onChange }: {
       <div className="table-wrap">
         <table className="data-table">
           <thead>
-            <tr><th style={{ minWidth: 260 }}>Barang</th><th style={{ minWidth: 130 }}>Satuan</th><th>Qty minimum</th><th>Harga</th><th /></tr>
+            <tr><th style={{ minWidth: 260 }}>Barang</th><th style={{ minWidth: 130 }}>Satuan</th><th>Jumlah minimum</th><th>Harga</th><th /></tr>
           </thead>
           <tbody>
             {rows.map(({ key, row }) => (
@@ -52,7 +52,7 @@ export function PriceItemsEditor({ initial, items, uoms, onChange }: {
                   </Select>
                 </td>
                 <td className="numeric">
-                  <DecimalInput qty label="Qty minimum" value={row.minQty ?? ""} onChange={(minQty) => update(key, (r) => ({ ...r, minQty }))} />
+                  <DecimalInput qty label="Jumlah minimum" value={row.minQty ?? ""} onChange={(minQty) => update(key, (r) => ({ ...r, minQty }))} />
                 </td>
                 <td className="numeric">
                   <DecimalInput label="Harga" value={row.unitPrice ?? ""} onChange={(unitPrice) => update(key, (r) => ({ ...r, unitPrice }))} />

@@ -8,7 +8,8 @@
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  table-layout: auto;
+  table-layout: fixed;
+  min-width: 720px;
 }
 
 .line-grid th {
@@ -42,11 +43,11 @@
 }
 
 .line-grid .col-item {
-  min-width: 200px;
+  overflow-wrap: anywhere;
 }
 
 .line-grid .col-qty {
-  width: 92px;
+  width: 108px;
 }
 
 .line-grid .col-unit {
@@ -54,11 +55,11 @@
 }
 
 .line-grid .col-price {
-  width: 128px;
+  width: 144px;
 }
 
 .line-grid .col-discount {
-  width: 78px;
+  width: 88px;
 }
 
 .line-grid .col-tax {
@@ -85,6 +86,7 @@
 
 .line-grid .grid-input {
   width: 100%;
+  min-width: 0;
   min-height: 26px;
   height: 26px;
   padding: 2px 6px;

@@ -34,7 +34,7 @@ export function PartyPeople({ quick = false }: { quick?: boolean }) {
   return <>
     <input type="hidden" name="addresses" value={JSON.stringify(addresses)} />
     <input type="hidden" name="contacts" value={JSON.stringify(contacts)} />
-    {addresses.map((entry, index) => <fieldset key={index} className="form-fields">
+    {addresses.map((entry, index) => <fieldset key={index} className="form-fields row-card">
       <legend>Alamat {index + 1}</legend>
       <label className="form-field"><span>Nama alamat *</span><input required value={entry.label} onChange={(event) => changeAddress(index, { label: event.target.value })} /></label>
       <label className="form-field"><span>Jenis alamat</span><Select value={entry.addressType} onChange={(event) => changeAddress(index, { addressType: event.target.value })}>
@@ -46,7 +46,7 @@ export function PartyPeople({ quick = false }: { quick?: boolean }) {
       <label className="form-field form-check"><input type="checkbox" checked={entry.isDefault} onChange={(event) => changeAddress(index, { isDefault: event.target.checked })} /><span>Alamat bawaan</span></label>
       <button type="button" className="button" onClick={() => setAddresses((current) => current.filter((_, at) => at !== index))}>Hapus alamat</button>
     </fieldset>)}
-    {contacts.map((entry, index) => <fieldset key={index} className="form-fields">
+    {contacts.map((entry, index) => <fieldset key={index} className="form-fields row-card">
       <legend>Narahubung {index + 1}</legend>
       <label className="form-field"><span>Nama *</span><input required value={entry.name} onChange={(event) => changeContact(index, { name: event.target.value })} /></label>
       <label className="form-field"><span>Jabatan</span><input value={entry.roleTitle} onChange={(event) => changeContact(index, { roleTitle: event.target.value })} /></label>

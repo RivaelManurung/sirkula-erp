@@ -28,6 +28,7 @@
 .document-tabs .button { min-height: 32px; border-radius: 0; background: transparent; color: var(--muted); }
 .document-tabs .button[aria-pressed="true"] { border-bottom-color: var(--text); color: var(--text); }
 .document-section { padding: 16px 0; border-bottom: 1px solid var(--border); }
+.cash-document-section { border-bottom: 0; }
 .document-section h2 { margin-bottom: 8px; font-size: 14px; font-weight: 620; }
 .document-section .table-region { margin: 0; }
 .document-fields {

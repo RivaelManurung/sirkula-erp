@@ -89,7 +89,7 @@ export function BalanceSheetScreen({ path }: { path: string }) {
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data neraca" />
         : <><Totals items={[["Total aset", data.totalAssets], ["Total liabilitas", data.totalLiabilities], ["Total ekuitas", data.totalEquity], ["Liabilitas + ekuitas", data.totalLiabilitiesAndEquity],
           ...(compareAsOf ? [["Total aset pembanding", data.compareTotalAssets], ["Total liabilitas pembanding", data.compareTotalLiabilities], ["Total ekuitas pembanding", data.compareTotalEquity]] as [string, unknown][] : [])]} />
-        <DataTable grid paginate={false} rows={rows} title="Neraca" columns={[
+        <DataTable grid hideColumnFilters paginate={false} rows={rows} title="Neraca" columns={[
           { key: "section", label: "Kategori", render: (r) => String(r.section) },
           { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
           { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },
@@ -148,9 +148,9 @@ export function IncomeStatementScreen({ path }: { path: string }) {
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {!data ? <EmptyState icon={CircleAlert} title="Memuat laba rugi…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data laba rugi" />
-        : <><Totals items={[["Total pendapatan", data.totalRevenue], ["Total beban", data.totalExpense], ["Laba bersih", data.netIncome],
-          ...(compareFrom && compareTo ? [["Pendapatan pembanding", data.compareTotalRevenue], ["Beban pembanding", data.compareTotalExpense], ["Laba bersih pembanding", data.compareNetIncome]] as [string, unknown][] : [])]} />
-        <DataTable grid paginate={false} rows={rows} title="Laba rugi" columns={[
+        : <><Totals items={[["Total pendapatan", data.totalRevenue], ["Total beban", data.totalExpense], [String(data.netIncome).startsWith("-") ? "Rugi bersih" : "Laba bersih", data.netIncome],
+          ...(compareFrom && compareTo ? [["Pendapatan pembanding", data.compareTotalRevenue], ["Beban pembanding", data.compareTotalExpense], [String(data.compareNetIncome).startsWith("-") ? "Rugi bersih pembanding" : "Laba bersih pembanding", data.compareNetIncome]] as [string, unknown][] : [])]} />
+        <DataTable grid hideColumnFilters paginate={false} rows={rows} title="Laba rugi" columns={[
           { key: "section", label: "Kategori", render: (r) => String(r.section) },
           { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
           { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },
@@ -192,7 +192,7 @@ export function CashFlowScreen({ path }: { path: string }) {
       </span>
     </PageHeader>
     <p className="muted" style={{ marginBottom: 12 }}>
-      <Status tone="warn">Belum diverifikasi akuntan (Lampiran A V-02)</Status> — metode penyusunan arus kas menunggu persetujuan akuntan.
+      <Status tone="warn">Belum diverifikasi akuntan</Status> — metode penyusunan arus kas menunggu persetujuan akuntan.
     </p>
     <div className="report-filters">
       <label className="form-field"><span>Dari tanggal</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
@@ -215,7 +215,7 @@ export function CashFlowScreen({ path }: { path: string }) {
     )}
     {!data ? <EmptyState icon={CircleAlert} title="Memuat arus kas…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Belum ada data arus kas" />
-        : <DataTable grid paginate={false} rows={rows} title="Arus kas" columns={[
+        : <DataTable grid hideColumnFilters paginate={false} rows={rows} title="Arus kas" columns={[
           { key: "section", label: "Aktivitas", render: (r) => String(r.section) },
           { key: "accountCode", label: "Kode", render: (r) => String(r.accountCode ?? "—") },
           { key: "accountName", label: "Akun", render: (r) => String(r.accountName ?? "—") },

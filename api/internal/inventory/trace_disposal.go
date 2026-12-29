@@ -695,7 +695,7 @@ func ReleaseReservationsOnShortageTx(
 	impacts := []ShortageImpact{}
 	totalReleased := decimal.Zero
 	remaining := excess
-	reason := "Dilepas otomatis akibat kekurangan stok (AC-39)"
+	reason := "Dilepas otomatis akibat kekurangan stok"
 
 	for _, c := range candidates {
 		if !remaining.IsPositive() {
@@ -908,7 +908,7 @@ func insertDisposalLinesTx(ctx context.Context, tx pgx.Tx, disposalID, branchID 
 	for i, in := range inputs {
 		qty, err := shared.ParseQty(in.Qty)
 		if err != nil || !qty.IsPositive() {
-			return shared.BadRequest(fmt.Sprintf("Qty baris %d harus lebih dari 0.", i+1))
+			return shared.BadRequest(fmt.Sprintf("Jumlah baris %d harus lebih dari 0.", i+1))
 		}
 		whBranch, _, err := resolveWarehouseBranchTx(ctx, tx, in.WarehouseID)
 		if err != nil {
@@ -1095,7 +1095,7 @@ func (s *Service) CreateStockDisposal(ctx context.Context, actor *auth.Actor, in
 	}
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
-		return nil, shared.BadRequest("Alasan pemusnahan stok wajib diisi (INV-25).")
+		return nil, shared.BadRequest("Alasan pemusnahan stok wajib diisi.")
 	}
 	postingDate := defaultDate(in.PostingDate)
 
@@ -1314,7 +1314,7 @@ func (s *Service) PostStockDisposal(ctx context.Context, actor *auth.Actor, id s
 		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
 	}
 	if strings.TrimSpace(prev.Reason) == "" {
-		return nil, shared.BadRequest("Alasan pemusnahan stok wajib diisi (INV-25).")
+		return nil, shared.BadRequest("Alasan pemusnahan stok wajib diisi.")
 	}
 	if prev.Status != "draft" && prev.Status != "approved" {
 		if prev.Status == "pending_approval" {

@@ -13,7 +13,7 @@ import { formatDecimal } from "@/lib/decimal";
 import { isPositiveDecimalString } from "@/lib/distribution-labels";
 
 type Rec = Record<string, unknown> & { id: string };
-type Option = { id: string; code?: string; name: string };
+type Option = { id: string; code?: string; name: string; active?: boolean; type?: string; branchId?: string };
 
 export function RestockSuggestionsScreen({ path }: { path: string }) {
   const screen = screens.find((item) => item.path === path);
@@ -31,7 +31,7 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
 
   useEffect(() => {
     api<{ data: Option[] }>("/branches").then((r) => setBranches(r.data ?? [])).catch(() => undefined);
-    api<{ data: Option[] }>("/warehouses").then((r) => setWarehouses(r.data ?? [])).catch(() => undefined);
+    api<{ data: Option[] }>("/warehouses").then((r) => setWarehouses((r.data ?? []).filter((warehouse) => warehouse.active !== false && !["transit", "quarantine"].includes(warehouse.type ?? "")))).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -71,9 +71,9 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
       )}
     </PageHeader>
 
-    <div className="form-fields" style={{ maxWidth: 560, marginBottom: 16 }}>
+    <div className="report-filters inline-filters">
       <label className="form-field"><span>Cabang</span>
-        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} aria-label="Filter cabang">
+        <Select value={branchId} onChange={(e) => { setBranchId(e.target.value); setWarehouseId(""); }} aria-label="Filter cabang">
           <option value="">Semua cabang</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </Select>
@@ -81,7 +81,7 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
       <label className="form-field"><span>Gudang</span>
         <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} aria-label="Filter gudang">
           <option value="">Semua gudang</option>
-          {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          {warehouses.filter((w) => !branchId || branchId === w.branchId).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         </Select>
       </label>
     </div>
@@ -100,7 +100,7 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
             columns={[
               { key: "sku", label: "SKU", render: (r) => String(r.sku ?? r.itemCode ?? "—") },
               { key: "itemName", label: "Nama barang", render: (r) => String(r.itemName ?? r.name ?? "—") },
-              { key: "warehouseName", label: "Gudang", render: (r) => String(r.warehouseName ?? "—") },
+              { key: "scope", label: "Cakupan", render: (r) => r.scope === "global" ? "Semua gudang reguler" : String(r.warehouseName || "—") },
               { key: "onHandQty", label: "Stok fisik", numeric: true, render: (r) => formatDecimal(String(r.onHandQty ?? "0")) },
               { key: "reservedQty", label: "Reservasi", numeric: true, render: (r) => formatDecimal(String(r.reservedQty ?? "0")) },
               { key: "incomingQty", label: "Dipesan", numeric: true, render: (r) => formatDecimal(String(r.incomingQty ?? "0")) },
@@ -109,8 +109,9 @@ export function RestockSuggestionsScreen({ path }: { path: string }) {
                 return <Status tone={isPositiveDecimalString(String(r.suggestedQty ?? "0")) ? "warn" : "good"}>{formatDecimal(proj)}</Status>;
               } },
               { key: "minStockQty", label: "Min", numeric: true, render: (r) => formatDecimal(String(r.minStockQty ?? "0")) },
-              { key: "maxStockQty", label: "Max", numeric: true, render: (r) => formatDecimal(String(r.maxStockQty ?? "0")) },
-              { key: "leadTimeDays", label: "Lead time (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
+              { key: "maxStockQty", label: "Max", numeric: true, render: (r) => isPositiveDecimalString(String(r.maxStockQty ?? "0")) ? formatDecimal(String(r.maxStockQty)) : "—" },
+              { key: "reorderQty", label: "Jumlah pesan ulang", numeric: true, render: (r) => isPositiveDecimalString(String(r.reorderQty ?? "0")) ? formatDecimal(String(r.reorderQty)) : "—" },
+              { key: "leadTimeDays", label: "Waktu tunggu (hari)", numeric: true, render: (r) => String(r.leadTimeDays ?? 0) },
               { key: "suggestedQty", label: "Saran beli", numeric: true, render: (r) => <strong>{formatDecimal(String(r.suggestedQty ?? "0"))}</strong> },
             ]}
           />}

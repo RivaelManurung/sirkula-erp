@@ -50,7 +50,7 @@ export function AtpScreen({ path }: { path: string }) {
       setResult(res.data ?? null);
     } catch (e: unknown) {
       setResult(null);
-      setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa ATP.");
+      setProblem(e instanceof ApiError ? e.message : "Gagal memeriksa ketersediaan kirim.");
     } finally {
       setLoading(false);
     }
@@ -78,7 +78,7 @@ export function AtpScreen({ path }: { path: string }) {
             {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </Select>
         </label>
-        <label className="form-field"><span>Qty dibutuhkan</span>
+        <label className="form-field"><span>Jumlah dibutuhkan</span>
           <input value={requiredQty} onChange={(e) => setRequiredQty(e.target.value)} inputMode="decimal" />
         </label>
       </div>
@@ -93,7 +93,7 @@ export function AtpScreen({ path }: { path: string }) {
 
     {result && (
       <section style={{ borderTop: "1px solid var(--border)", paddingTop: 16, maxWidth: 680 }}>
-        <h2 style={{ marginTop: 0, fontSize: 15 }}>Hasil Available to Promise (ATP)</h2>
+        <h2 style={{ marginTop: 0, fontSize: 15 }}>Ketersediaan kirim</h2>
         <dl className="detail-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px 24px" }}>
           <div><dt className="muted">Stok fisik</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>{formatDecimal(String(result.onHandQty ?? "0"))}</dd></div>
           <div><dt className="muted">Reservasi aktif</dt><dd style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>{formatDecimal(String(result.reservedQty ?? "0"))}</dd></div>

@@ -110,9 +110,9 @@ export function ClosingScreen({ path }: { path: string }) {
             { key: "name", label: "Nama periode", render: (r) => txt(r, "name") },
             { key: "startDate", label: "Mulai", render: (r) => showDate(txt(r, "startDate", "")) },
             { key: "endDate", label: "Sampai", render: (r) => showDate(txt(r, "endDate", "")) },
-            { key: "status", label: "Status", render: (r) => <Status tone={r.status === "locked" ? "good" : "warn"}>{r.status === "locked" ? "Terkunci" : "Terbuka"}</Status> },
+            { key: "status", label: "Status", render: (r) => <Status tone={r.status === "locked" ? undefined : "good"}>{r.status === "locked" ? "Terkunci" : "Terbuka"}</Status> },
             { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
-              <button type="button" className="button" disabled={checkingPeriod} onClick={() => void checkPeriod(r)}>Checklist</button>
+              <button type="button" className="button" disabled={checkingPeriod} onClick={() => void checkPeriod(r)}>Periksa kesiapan</button>
               {r.status !== "locked" && canPost && <button type="button" className="button primary" onClick={() => setClosing({ row: r, kind: "period" })}>Tutup &amp; kunci</button>}
             </span> },
           ]} />}
@@ -130,9 +130,9 @@ export function ClosingScreen({ path }: { path: string }) {
             { key: "name", label: "Nama", render: (r) => txt(r, "name") },
             { key: "startDate", label: "Mulai", render: (r) => showDate(txt(r, "startDate", "")) },
             { key: "endDate", label: "Sampai", render: (r) => showDate(txt(r, "endDate", "")) },
-            { key: "status", label: "Status", render: (r) => <Status tone={r.status === "closed" ? "good" : "warn"}>{r.status === "closed" ? "Ditutup" : "Terbuka"}</Status> },
+            { key: "status", label: "Status", render: (r) => <Status tone={r.status === "closed" ? undefined : "good"}>{r.status === "closed" ? "Ditutup" : "Terbuka"}</Status> },
             { key: "id", label: "Aksi", render: (r) => <span className="inline-actions">
-              <button type="button" className="button" disabled={checkingYear} onClick={() => void checkYear(r)}>Checklist</button>
+              <button type="button" className="button" disabled={checkingYear} onClick={() => void checkYear(r)}>Periksa kesiapan</button>
               {r.status !== "closed" && canPost && <button type="button" className="button primary" onClick={() => setClosing({ row: r, kind: "year" })}>Tutup tahun</button>}
               {r.status === "closed" && canCancel && <button type="button" className="button" onClick={() => setReopenYear(r)}>Buka kembali</button>}
             </span> },

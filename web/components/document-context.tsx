@@ -6,6 +6,8 @@ import { documentStatuses } from "@/lib/screen-fields";
 import { displayDateValue, showDate } from "@/lib/business-date";
 import { auditActionLabel } from "@/lib/audit-actions";
 import { api, apiAll, has } from "@/lib/api";
+import { docTypeLabels } from "@/features/workflow/labels";
+import { formatDecimal } from "@/lib/decimal";
 import { documentHref, documentWritePermissions } from "@/lib/document-links";
 import type { DetailIdentity } from "./detail-layout";
 import { DocumentForm } from "./document-form";
@@ -18,7 +20,7 @@ type History = { id: string; action: string; at: string; actorName?: string; act
 type Related = { groups: { entity: string; label: string; count: number; items: { id: string; number?: string; date?: string }[] }[] };
 type Result<T> = { path: string; data?: T; error?: string };
 
-function useDocumentData<T>(path: string, revision = 0) {
+function useDocumentData<T>(path: string, revision: string | number = 0) {
   const [result, setResult] = useState<Result<T>>();
   useEffect(() => {
     const controller = new AbortController();
@@ -48,7 +50,9 @@ export function RelatedDocuments({ identity }: { identity: DetailIdentity }) {
           const href = documentHref(group.entity, item.id) ?? (identity.entity === "item" && group.entity === "stock_ledger"
             ? `/inventory/stock-card?itemId=${encodeURIComponent(identity.id)}` : identity.entity === "item" && group.entity === "stock_balance"
               ? `/inventory/stock?itemId=${encodeURIComponent(identity.id)}` : undefined);
-          const label = item.number || group.label;
+          const stock = group.entity === "stock_ledger" && /^([a-z_]+) (-?\d+(?:\.\d+)?)$/i.exec(item.number ?? "");
+          const source = stock && stock[1].toLowerCase();
+          const label = stock && source ? `${docTypeLabels[source] || group.label} · ${formatDecimal(stock[2].replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""))}` : item.number || group.label;
           return <li key={item.id}>{href ? <Link href={href}>{label}</Link> : label}{item.date && <span className="muted"> · {showDate(item.date)}</span>}</li>;
         })}</ul>
       </details>)}
@@ -57,7 +61,7 @@ export function RelatedDocuments({ identity }: { identity: DetailIdentity }) {
 
 const fieldLabels: Record<string, string> = {
   name: "Nama", code: "Kode", sku: "SKU", status: "Status", active: "Aktif", email: "Email", phone: "Telepon",
-  docdate: "Tanggal dokumen", duedate: "Jatuh tempo", grandtotal: "Total", qty: "Qty", notes: "Catatan",
+  docdate: "Tanggal dokumen", duedate: "Jatuh tempo", grandtotal: "Total", qty: "Jumlah", notes: "Catatan",
   number: "Nomor", docnumber: "Nomor dokumen", description: "Keterangan", unitprice: "Harga satuan",
 };
 function safeChanges(changes: History["changes"]) {
@@ -73,15 +77,19 @@ function useHistory(entity: string, id: string) {
   return useDocumentData<History[]>(`/history/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`);
 }
 
-export function DocumentHistory({ entity, id }: { entity: string; id: string }) {
-  const result = useHistory(entity, id);
+export function DocumentHistory({ entity, id, postedAt, updatedAt }: { entity: string; id: string; postedAt?: string; updatedAt?: string }) {
+  const result = useDocumentData<History[]>(`/history/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`, updatedAt);
+  const entries = result?.data ?? [];
+  const addPosting = !!postedAt && !!result && !result.error && !entries.some((entry) => /(^|[_.])post$/.test(entry.action));
+  const posting: History | undefined = addPosting ? { id: "posting", at: postedAt!, action: "doc_post" } : undefined;
+  const timeline = posting ? [...entries, posting].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) : entries;
   return <section className="detail-context">
     <h2>Riwayat</h2>
     {!result ? <p className="muted">Memuat riwayat…</p> : result.error ? <p role="alert">{result.error}</p>
-      : !result.data?.length ? <p className="muted">Belum ada riwayat.</p>
-      : <ul>{result.data.map((entry) => <li key={entry.id}>
+      : !timeline.length ? <p className="muted">Belum ada riwayat.</p>
+      : <ul>{timeline.map((entry) => <li key={entry.id}>
         <strong>{auditActionLabel(entry.action)}</strong>
-        <span className="muted"> · {entry.actorName || entry.actorEmail || "Sistem"} · {displayTime(entry.at)}</span>
+        <span className="muted">{entry.id !== "posting" && ` · ${entry.actorName || entry.actorEmail || "Sistem"}`} · {displayTime(entry.at)}</span>
         {entry.reason && <p>{entry.reason.replace(/\bdraft\b/g, "draf")}</p>}
         {safeChanges(entry.changes).map((change) => <p key={change.field}>{change.label} · {change.from} → {change.to}</p>)}
       </li>)}</ul>}

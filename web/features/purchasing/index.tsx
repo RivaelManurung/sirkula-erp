@@ -5,8 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { docPerms, routeToSlug } from "./model";
 import { useSession } from "@/components/session";
-import { chainTypeToHref } from "@/lib/purchasing";
-import { salesChainTypeToHref } from "@/lib/sales";
+import { approvalDocumentHref } from "@/features/workflow/labels";
 import { useEffect, useState } from "react";
 import { CircleAlert, ShieldAlert } from "lucide-react";
 import { ResourceList, type Edit, type ListConfig, type Pair, type Row, str } from "@/components/resource-list";
@@ -14,10 +13,11 @@ import { PageHeader } from "@/components/page-header";
 import { DataTable, EmptyState, Status } from "@/components/table";
 import { api, apiAll, ApiError, has } from "@/lib/api";
 import { screens } from "@/lib/navigation";
-import { formatDecimal, sumDecimals } from "@/lib/decimal";
+import { formatDecimal, isZeroDecimal, sumDecimals } from "@/lib/decimal";
 import { statusColumn } from "@/lib/screen-fields";
 import { Select } from "@/components/select";
 import { DateInput } from "@/components/date-input";
+import { ActionMenu } from "@/components/action-menu";
 import { PurchaseOrderImportScreen } from "@/features/admin/access-import";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -25,7 +25,7 @@ type Rec = Record<string, unknown> & { id: string };
 const money = (key: string, label: string): Pair => ({ key, label, numeric: true, render: (r) => str(r, key) ? formatDecimal(sumDecimals([str(r, key)])) : "—" });
 const docStatus = statusColumn("status", "Status", {
   draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", posted: "Diposting", cancelled: "Dibatalkan",
-}, ["posted"], ["cancelled"], ["pending_approval", "approved"]);
+}, ["posted", "approved"], ["cancelled"], ["pending_approval"]);
 const payStatus = statusColumn("paymentStatus", "Pembayaran", { belum: "Belum", sebagian: "Sebagian", lunas: "Lunas" }, ["lunas"], [], ["sebagian"]);
 const matchStatus = statusColumn("matchStatus", "Cocok 3 arah", { cocok: "Cocok", selisih: "Selisih", tidak_berlaku: "Tidak berlaku" }, ["cocok"], ["selisih"]);
 
@@ -57,11 +57,11 @@ export function PurchaseListScreen({ path }: { path: string }) {
   }, [kind]);
   const configs: Record<string, ListConfig> = {
     "requests": listConfig("requests", "/purchase-requests", [
-      { key: "number", label: "Nomor", render: (row) => str(row, "number") || "Belum bernomor" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "status", label: "Status", render: docStatus.render },
+      { key: "number", label: "Nomor", render: (row) => str(row, "number") || "Draf" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "status", label: "Status", render: docStatus.render },
       statusColumn("orderStatus", "Dipesan", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draf" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "orders": listConfig("orders", "/purchase-orders", [
-      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) },
+      { key: "number", label: "Nomor", render: (row) => str(row, "number") || (row.status === "cancelled" ? "—" : "Draf") }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) },
       { key: "neededDate", label: "Dibutuhkan", render: (r: Row) => str(r, "neededDate") ? showDate(str(r, "neededDate")) : "—" }, { ...docStatus, render: (r: Row) => r.onHold === true ? <Status tone="warn">Ditahan</Status> : docStatus.render?.(r) },
       statusColumn("receiveStatus", "Diterima", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh", ditutup: "Ditutup" }, ["penuh"], [], ["sebagian"]),
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
@@ -80,15 +80,15 @@ export function PurchaseListScreen({ path }: { path: string }) {
       ],
     }),
     "receipts": listConfig("receipts", "/goods-receipts", [
-      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
+      { key: "number", label: "Nomor", render: (row) => str(row, "number") || (row.status === "cancelled" ? "—" : "Draf") }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       statusColumn("billStatus", "Ditagih", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ]),
     "bills": listConfig("bills", "/vendor-bills", [
       { key: "vendorBillNo", label: "Nomor tagihan" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus, matchStatus,
-      money("amountPayable", "Jumlah dibayar"), money("outstandingAmount", "Sisa utang"), payStatus,
+      money("amountPayable", "Total tagihan"), money("outstandingAmount", "Sisa utang"), payStatus,
     ], { filters: [{ key: "status", label: "Status", options: [{ value: "draft", label: "Draf" }, { value: "posted", label: "Diposting" }, { value: "pending_approval", label: "Menunggu persetujuan" }] }] }),
     "payments": listConfig("payments", "/payments", [
-      { key: "number", label: "Nomor" }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
+      { key: "number", label: "Nomor", render: (row) => str(row, "number") || (row.status === "cancelled" ? "—" : "Draf") }, { key: "vendorName", label: "Pemasok" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       { key: "kind", label: "Jenis", render: (r) => r.kind === "advance" ? "Uang muka" : "Pembayaran" },
       money("amount", "Jumlah"), money("bankAmount", "Kas/bank keluar"),
     ]),
@@ -100,7 +100,7 @@ export function PurchaseListScreen({ path }: { path: string }) {
       { key: "direction", label: "Arah", render: (r) => r.direction === "credit" ? "Kredit" : "Debit" }, docStatus, money("grandTotal", "Total"),
     ]),
     "transfer-requests": listConfig("transfer-requests", "/transfer-requests", [
-      { key: "number", label: "Nomor", render: (row) => str(row, "number") || "Belum bernomor" }, { key: "fromWarehouseName", label: "Gudang asal" }, { key: "toWarehouseName", label: "Gudang tujuan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
+      { key: "number", label: "Nomor", render: (row) => str(row, "number") || (row.status === "approved" ? "Menunggu posting" : row.status === "cancelled" ? "—" : "Draf") }, { key: "fromWarehouseName", label: "Gudang asal" }, { key: "toWarehouseName", label: "Gudang tujuan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, docStatus,
       statusColumn("dispatchStatus", "Dikirim", { belum: "Belum", sebagian: "Sebagian", penuh: "Penuh" }, ["penuh"], [], ["sebagian"]),
     ]),
     "cash-transfers": listConfig("cash-transfers", "/cash-transfers", [
@@ -160,7 +160,10 @@ export function WithholdingTypesScreen({ path }: { path: string }) {
   const config: ListConfig = {
     endpoint: "/withholding-types", item: "jenis potongan pajak",
     columns: [
-      { key: "code", label: "Kode" }, { key: "name", label: "Nama" }, { key: "ratePercent", label: "Tarif %" },
+      { key: "code", label: "Kode" }, { key: "name", label: "Nama" }, { key: "ratePercent", label: "Tarif", numeric: true, render: (row) => {
+        const value = str(row, "ratePercent");
+        return value ? formatDecimal(value.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")) + "%" : "—";
+      } },
       { key: "accountId", label: "Akun utang pajak", render: (r) => accounts.find((a) => a.value === r.accountId)?.label ?? "—" },
       { key: "effectiveFrom", label: "Berlaku mulai" },
       { key: "verified", label: "Terverifikasi", render: (r) => r.verified ? "Ya" : "Belum diverifikasi" },
@@ -345,7 +348,7 @@ export function ApprovalsScreen({ path }: { path: string }) {
     <PageHeader title={screen.title} />
     {problem && <div className="form-message" role="alert"><p>{problem}</p></div>}
     {notice && <p className="notice" role="status">{notice}</p>}
-    <div className="form-fields" style={{ maxWidth: 820, marginBottom: 12 }}>
+    <div className="report-filters inline-filters">
       <label className="form-field"><span>Status</span>
         <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="menunggu">Menunggu</option>
@@ -357,34 +360,34 @@ export function ApprovalsScreen({ path }: { path: string }) {
           {docTypeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select></label>
       <label className="form-field"><span>Alasan / catatan keputusan</span>
-        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Wajib untuk tolak / kembalikan" /></label>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Wajib jika ditolak" /></label>
     </div>
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat data…" />
       : rows.length === 0 ? <EmptyState icon={ShieldAlert} title="Tidak ada persetujuan" description="Tidak ada permintaan persetujuan pada filter ini." />
-        : <DataTable rows={rows.map((r): Rec => ({ ...r, id: String(r.id) }))} title="Daftar persetujuan" columns={[
+        : <DataTable rows={rows.map((r): Rec => ({ ...r, id: String(r.id) }))} title="Daftar persetujuan" detailHref={approvalDocumentHref} detailLinkLabel="Buka dokumen" detailTitle={(row) => str(row, "docNumber") || approvalDocLabel(str(row, "docType"))} columns={[
           { key: "docType", label: "Jenis dokumen", render: (r) => docTypeNames[String(r.docType)] ?? String(r.docType ?? "—") }, { key: "docNumber", label: "Nomor", render: (r) => {
-            const type = String(r.docType === "vendor_bill_match" ? "vendor_bill" : r.docType);
-            const id = str(r, "docId");
-            const href = id && (chainTypeToHref(type, id) || salesChainTypeToHref(type, id));
-            const label = String(r.docNumber ?? "Belum bernomor");
+            const href = approvalDocumentHref(r);
+            const label = str(r, "docNumber") || (r.docStatus === "cancelled" ? "—" : "Draf");
             return href ? <Link href={href}>{label}</Link> : label;
           } },
-          { key: "branchCode", label: "Cabang", render: (r) => str(r, "branchCode") || user.branches.find((branch) => branch.id === r.branchId)?.name || "—" },
-          { key: "partyName", label: "Pelanggan / pemasok", render: (r) => str(r, "partyName") || "—" },
+          { key: "branchCode", label: "Cabang", render: (r) => user.branches.find((branch) => branch.id === r.branchId)?.name || str(r, "branchCode") || "—" },
+          { key: "partyName", label: "Pihak terkait", render: (r) => str(r, "partyName") || "—" },
           { key: "requesterName", label: "Pengaju", render: (r) => str(r, "requesterName") || "—" },
-          { key: "docDate", label: "Tanggal dokumen", render: (r) => showDate(str(r, "docDate")) },
-          { key: "amount", label: "Nilai", numeric: true, render: (r) => str(r, "amount") ? formatDecimal(str(r, "amount")) : "—" },
+          { key: "docDate", label: "Tanggal dokumen", nowrap: true, render: (r) => showDate(str(r, "docDate")) },
+          { key: "docStatus", label: "Status dokumen", detailOnly: true, render: (r) => docStatus.render?.({ ...r, status: r.docStatus === "submitted" ? "pending_approval" : r.docStatus }) ?? "—" },
+          { key: "notes", label: "Catatan dokumen", detailOnly: true, render: (r) => str(r, "notes") || "—" },
+          { key: "amount", label: "Nilai", numeric: true, render: (r) => str(r, "amount") && !(r.docType === "stock_disposal" && isZeroDecimal(str(r, "amount"))) ? formatDecimal(str(r, "amount")) : "—" },
           { key: "requiredRole", label: "Peran penyetuju", render: (r) => String(r.requiredRole || "—") },
           { key: "status", label: "Status", render: (r) => {
             const info = approvalStatusLabel[String(r.status ?? "menunggu")] ?? { label: String(r.status ?? "—") };
             return <Status tone={info.tone}>{info.label}</Status>;
           } },
           { key: "id", label: "Aksi", render: (r) => r.status === "menunggu" && r.canDecide
-            ? <span className="inline-actions">
-              <button className="button primary" onClick={() => void decide(String(r.id), "setujui")}>Setujui</button>
+            ? <ActionMenu label="Keputusan">
+              <button className="button" onClick={() => void decide(String(r.id), "setujui")}>Setujui</button>
               <button className="button" onClick={() => void decide(String(r.id), "kembalikan")}>Kembalikan</button>
               <button className="button" onClick={() => void decide(String(r.id), "tolak")}>Tolak</button>
-            </span> : <span className="muted">{r.status === "menunggu" ? "Bukan penyetuju" : String(r.reason || "—")}</span> },
+            </ActionMenu> : <span className="muted">{r.status === "menunggu" ? "Bukan penyetuju" : String(r.reason || "—")}</span> },
         ]} />}
   </>;
 }
@@ -456,7 +459,7 @@ export function PurchasingReportScreen({ path }: { path: string }) {
   if (branchId) bQs.set("branchId", branchId);
   return <>
     <PageHeader title={screen.title} />
-    <div className="form-fields" style={{ maxWidth: 680, marginBottom: 16 }}>
+    <div className="report-filters inline-filters">
       <label className="form-field"><span>Dari tanggal</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
       <label className="form-field"><span>Sampai tanggal</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
       <label className="form-field"><span>Cabang</span>
@@ -471,12 +474,12 @@ export function PurchasingReportScreen({ path }: { path: string }) {
     ]} />
     <ReportTable title="Diterima belum ditagih (GRNI)" endpoint={`/reports/received-not-billed${bQs.size ? `?${bQs}` : ""}`} columns={[
       { key: "docNumber", label: "Penerimaan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "vendorName", label: "Pemasok" },
-      { key: "itemName", label: "Barang" }, { key: "qty", label: "Qty belum ditagih", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
+      { key: "itemName", label: "Barang" }, { key: "qty", label: "Jumlah belum ditagih", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
       money("value", "Nilai"),
     ]} />
     <ReportTable title="Dipesan belum diterima" endpoint={`/reports/ordered-not-received${bQs.size ? `?${bQs}` : ""}`} columns={[
       { key: "docNumber", label: "Pesanan" }, { key: "docDate", label: "Tanggal", render: (r: Row) => showDate(str(r, "docDate")) }, { key: "vendorName", label: "Pemasok" },
-      { key: "itemName", label: "Barang" }, { key: "qty", label: "Qty belum diterima", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
+      { key: "itemName", label: "Barang" }, { key: "qty", label: "Jumlah belum diterima", numeric: true, render: (r) => formatDecimal(String(r.qty ?? "0")) },
       money("value", "Nilai"),
     ]} />
   </>;

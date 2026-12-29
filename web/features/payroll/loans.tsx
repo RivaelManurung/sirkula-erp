@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { HandCoins, Plus } from "lucide-react";
 import { Status } from "@/components/table";
+import { sumDecimals } from "@/lib/decimal";
 import { has } from "@/lib/api";
 import { BranchFilter, Denied, Header, Table, post, todayIso, useHr, useList, type FormState } from "@/features/hr/shared";
 import { enc, money, showPeriod } from "./shared";
@@ -62,8 +63,9 @@ export function LoansScreen({ path }: { path: string }) {
       { key: "amount", label: "Nilai", numeric: true, render: (r) => money(r.amount) },
       ...(hr.allowed ? [
         { key: "installment", label: "Cicilan", numeric: true, render: (r: Loan) => money(r.installment) },
-        { key: "startPeriod", label: "Mulai", render: (r: Loan) => showPeriod(r.startPeriod) },
-        { key: "outstanding", label: "Sisa", numeric: true, render: (r: Loan) => money(r.outstanding) },
+        { key: "startPeriod", label: "Mulai", render: (r: Loan) => ["requested", "approved", "disbursing"].includes(r.status) && r.startPeriod < todayIso().slice(0, 7)
+          ? <Status tone="warn">{showPeriod(r.startPeriod)} · Lewat</Status> : showPeriod(r.startPeriod) },
+        { key: "outstanding", label: "Sisa", numeric: true, render: (r: Loan) => money(sumDecimals([r.outstanding])) },
       ] : []),
       { key: "status", label: "Status", render: (r) => <Status tone={statuses[r.status]?.[1]}>{statuses[r.status]?.[0] ?? r.status}</Status> },
       { key: "actions", label: "Aksi", render: (r) => <span className="inline-actions">

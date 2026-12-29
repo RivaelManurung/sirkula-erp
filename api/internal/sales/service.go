@@ -183,6 +183,39 @@ func parseOptionalQty(s string) (decimal.Decimal, error) {
 	return decimal.NewFromString(s)
 }
 
+func validateSalesLineValues(lineNo int, qty, unitPrice, discPct, discAmt decimal.Decimal) error {
+	if !qty.IsPositive() {
+		return shared.BadRequest(fmt.Sprintf("Jumlah pada baris %d harus lebih dari 0.", lineNo))
+	}
+	if unitPrice.IsNegative() {
+		return shared.BadRequest(fmt.Sprintf("Harga satuan pada baris %d tidak boleh negatif.", lineNo))
+	}
+	if discPct.IsNegative() || discPct.GreaterThan(decimal.NewFromInt(100)) {
+		return shared.BadRequest(fmt.Sprintf("Persen diskon pada baris %d harus antara 0 dan 100.", lineNo))
+	}
+	if discAmt.IsNegative() {
+		return shared.BadRequest(fmt.Sprintf("Nominal diskon pada baris %d tidak boleh negatif.", lineNo))
+	}
+	gross := shared.RoundMoney(qty.Mul(unitPrice))
+	if discAmt.GreaterThan(gross) {
+		return shared.BadRequest(fmt.Sprintf("Diskon baris %d melebihi subtotal baris.", lineNo))
+	}
+	return nil
+}
+
+func validateSalesDocDiscount(docDiscPct, docDiscAmt, netAfterLines decimal.Decimal) error {
+	if docDiscPct.IsNegative() || docDiscPct.GreaterThan(decimal.NewFromInt(100)) {
+		return shared.BadRequest("Persen diskon dokumen harus antara 0 dan 100.")
+	}
+	if docDiscAmt.IsNegative() {
+		return shared.BadRequest("Nominal diskon dokumen tidak boleh negatif.")
+	}
+	if docDiscAmt.GreaterThan(netAfterLines) {
+		return shared.BadRequest("Diskon dokumen melebihi subtotal setelah diskon baris.")
+	}
+	return nil
+}
+
 func mustDec(s string) decimal.Decimal {
 	d, _ := decimal.NewFromString(strings.TrimSpace(s))
 	return d
@@ -394,7 +427,7 @@ func resolveUomFactorTx(ctx context.Context, tx pgx.Tx, itemID, uomID string) (d
 	`, itemID, uomID).Scan(&factorStr)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return decimal.Zero, shared.BadRequest("Konversi satuan belum terdaftar untuk barang ini (MD-04).")
+			return decimal.Zero, shared.BadRequest("Konversi satuan belum terdaftar untuk barang ini.")
 		}
 		return decimal.Zero, shared.Internal("Gagal membaca konversi satuan.", err)
 	}
@@ -409,7 +442,7 @@ func ensureDefaultQuarantineWarehouseTx(ctx context.Context, tx pgx.Tx, branchID
 	if err == nil && id != "" {
 		return id, nil
 	}
-	return "", shared.Conflict("Gudang karantina aktif belum tersedia untuk cabang ini (D-10).")
+	return "", shared.Conflict("Gudang karantina aktif belum tersedia untuk cabang ini.")
 }
 
 type taxSnapshot struct {
@@ -467,7 +500,7 @@ func computeLineTaxTx(ctx context.Context, tx pgx.Tx, taxCodeID string, refDate 
 	`, taxCodeID, refDate).Scan(&rateID, &ratePctStr, &dppNum, &dppDen)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return snap, shared.BadRequest("Tidak ada tarif pajak aktif pada tanggal " + refDate + " (TAX-01).")
+			return snap, shared.BadRequest("Tidak ada tarif pajak aktif pada tanggal " + refDate + ".")
 		}
 		return snap, shared.Internal("Gagal membaca tarif pajak.", err)
 	}

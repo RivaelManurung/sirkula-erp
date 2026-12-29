@@ -9,7 +9,7 @@ import { DocumentForm } from "@/components/document-form";
 import { api, ApiError, has } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { screens } from "@/lib/navigation";
-import { formatDecimal } from "@/lib/decimal";
+import { compareDecimal, formatDecimal } from "@/lib/decimal";
 import { promiseStatusLabels, reminderChannelLabels } from "@/lib/distribution-labels";
 
 type Rec = Record<string, unknown> & { id: string };
@@ -72,27 +72,32 @@ export function CollectionsScreen({ path }: { path: string }) {
               <button type="button" className="button" onClick={() => setRemindTarget(r)}><BellRing size={13} /> Pengingat</button>
               <button type="button" className="button" onClick={() => setPromiseTarget(r)}><CalendarClock size={13} /> Janji bayar</button>
             </div>
-          ) : "—" },
+          ) : null },
         ]} />}
 
     {promises.length > 0 && (
-      <section style={{ marginTop: 24, borderTop: "1px solid var(--border)", paddingTop: 16 }}>
+      <section className="report-section">
         <h2 style={{ marginTop: 0, fontSize: 15 }}>Catatan Janji Bayar</h2>
         <DataTable rows={promises} title="Daftar janji bayar" columns={[
           { key: "customerName", label: "Pelanggan", render: (r) => String(r.customerName ?? "—") },
           { key: "invoiceNumber", label: "Faktur", render: (r) => String(r.invoiceNumber ?? "—") },
           { key: "promisedDate", label: "Tanggal janji", render: (r) => String(r.promisedDate ?? "—") },
-          { key: "promisedAmount", label: "Nominal janji", numeric: true, render: (r) => formatDecimal(String(r.promisedAmount ?? "0")) },
+          { key: "promisedAmount", label: "Nominal janji", numeric: true, render: (r) => {
+            const amount = String(r.promisedAmount ?? "0");
+            const invoice = overdue?.find((entry) => entry.docNumber === r.invoiceNumber);
+            return r.status === "open" && invoice?.outstandingAmount && compareDecimal(amount, String(invoice.outstandingAmount)) > 0
+              ? <Status tone="warn">{formatDecimal(amount)} · Melebihi sisa</Status> : formatDecimal(amount);
+          } },
           { key: "status", label: "Status", render: (r) => {
             const st = promiseStatusLabels[String(r.status ?? "open")] ?? { label: String(r.status ?? "open") };
             return <Status tone={st.tone}>{st.label}</Status>;
           } },
-          { key: "id", label: "Tindak lanjut", render: (r) => canCreate && r.status === "open" ? (
+          { key: "id", label: "Aksi", render: (r) => canCreate && r.status === "open" ? (
             <div style={{ display: "flex", gap: 6 }}>
               <button type="button" className="button" onClick={() => void updatePromiseStatus(r, "kept")}>Ditepati</button>
               <button type="button" className="button" onClick={() => void updatePromiseStatus(r, "broken")}>Terlewat</button>
             </div>
-          ) : "—" },
+          ) : null },
         ]} />
       </section>
     )}
@@ -136,6 +141,9 @@ export function CollectionsScreen({ path }: { path: string }) {
         ]}
         onClose={() => setPromiseTarget(null)}
         onSave={async (v) => {
+          if (compareDecimal(String(v.promisedAmount), String(promiseTarget.outstandingAmount ?? "0")) > 0) {
+            throw new Error("Nominal janji bayar melebihi sisa piutang.");
+          }
           await api("/collections/promises", {
             method: "POST",
             body: JSON.stringify({

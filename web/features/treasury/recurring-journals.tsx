@@ -37,7 +37,7 @@ export function RecurringJournalsScreen({ path }: { path: string }) {
 
     {!rows ? <EmptyState icon={CircleAlert} title="Memuat jurnal berulang…" />
       : rows.length === 0 ? <EmptyState icon={CalendarClock} title="Belum ada jurnal berulang" description="Template menghasilkan draft jurnal per periode." />
-        : <DataTable rows={rows} title="Jurnal berulang dan akrual" columns={[
+        : <DataTable listTools rows={rows} title="Jurnal berulang dan akrual" columns={[
           { key: "name", label: "Nama", render: (r) => text(r.name) },
           { key: "kind", label: "Jenis", render: (r) => recurringKindLabels[String(r.kind)] ?? text(r.kind) },
           { key: "frequency", label: "Frekuensi", render: (r) => recurringFrequencyLabels[String(r.frequency)] ?? text(r.frequency) },

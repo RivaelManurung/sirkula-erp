@@ -1154,7 +1154,7 @@ func savePOLinesTx(ctx context.Context, tx pgx.Tx, poID, vendorID, branchID, war
 		// A-10: reject fractional quantity for integer-only UOMs.
 		var isIntOnly bool
 		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
-			return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Baris " + itoa(lineNo) + ": satuan ini hanya menerima jumlah bilangan bulat (A-10).")
+			return subtotal, discountTotal, taxTotal, chargesTotal, grandTotal, shared.BadRequest("Baris " + itoa(lineNo) + ": satuan ini hanya menerima jumlah bilangan bulat.")
 		}
 		unitPrice := decimal.Zero
 		if strings.TrimSpace(in.UnitPrice) != "" {
@@ -1355,7 +1355,7 @@ func validatePRLineQuantitiesTx(ctx context.Context, tx pgx.Tx, prID, excludePOI
 			if rem.IsNegative() {
 				rem = decimal.Zero
 			}
-			return shared.Conflict("Baris " + itoa(i+1) + ": qty dipesan melebihi sisa permintaan pembelian (" + shared.FormatQty(rem) + ").")
+			return shared.Conflict("Baris " + itoa(i+1) + ": jumlah dipesan melebihi sisa permintaan pembelian (" + shared.FormatQty(rem) + ").")
 		}
 	}
 	return nil
@@ -1703,9 +1703,12 @@ func (s *Service) PostPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 			return &out, nil
 		}
 	}
-	d, err := scanPO(tx.QueryRow(ctx, poSelect()+` WHERE p.id = $1 FOR UPDATE OF p`, id))
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM purchase_order WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci PO.", err)
+	}
+	d, err := s.loadPOTx(ctx, tx, id)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca PO.", err)
 	}
 	if d.Version != version {
 		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
@@ -1715,6 +1718,35 @@ func (s *Service) PostPurchaseOrder(ctx context.Context, actor *auth.Actor, id s
 	}
 	if d.Status != "draft" && d.Status != "approved" {
 		return nil, shared.Conflict("PO tidak dapat diposting pada status saat ini.")
+	}
+	var poNetSum decimal.Decimal
+	for _, ln := range d.Lines {
+		qty := mustDec(ln.Qty)
+		up := mustDec(ln.UnitPrice)
+		dp := mustDec(ln.DiscountPercent)
+		ld := mustDec(ln.LineDiscount)
+		ls := mustDec(ln.LineSubtotal)
+		if !qty.IsPositive() {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": jumlah harus lebih dari 0.")
+		}
+		if up.IsNegative() {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": harga satuan tidak boleh negatif.")
+		}
+		if dp.IsNegative() || dp.GreaterThan(decimal.NewFromInt(100)) {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": persen diskon harus antara 0 dan 100.")
+		}
+		if ld.IsNegative() || ld.GreaterThan(ls) {
+			return nil, shared.BadRequest("Baris " + itoa(ln.LineNo) + ": diskon melebihi nilai baris.")
+		}
+		poNetSum = poNetSum.Add(mustDec(ln.LineNet))
+	}
+	hdrPct := mustDec(d.HeaderDiscountPercent)
+	hdrAmt := mustDec(d.HeaderDiscountAmount)
+	if hdrPct.IsNegative() || hdrPct.GreaterThan(decimal.NewFromInt(100)) {
+		return nil, shared.BadRequest("Persen diskon total harus di antara 0 dan 100.")
+	}
+	if hdrAmt.IsNegative() || hdrAmt.GreaterThan(poNetSum) {
+		return nil, shared.BadRequest("Diskon total melebihi jumlah neto baris PO.")
 	}
 	amount, err := purchaseOrderApprovalAmount(ctx, tx, id, d.BranchID)
 	if err != nil {
@@ -1775,9 +1807,12 @@ func (s *Service) CancelPurchaseOrder(ctx context.Context, actor *auth.Actor, id
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	d, err := scanPO(tx.QueryRow(ctx, poSelect()+` WHERE p.id = $1 FOR UPDATE OF p`, id))
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM purchase_order WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci PO.", err)
+	}
+	d, err := s.loadPOTx(ctx, tx, id)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca PO.", err)
 	}
 	if d.Version != version {
 		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
@@ -1840,9 +1875,12 @@ func (s *Service) setPOShortClose(ctx context.Context, actor *auth.Actor, id str
 		return nil, shared.Internal("Gagal memulai transaksi.", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	d, err := scanPO(tx.QueryRow(ctx, poSelect()+` WHERE p.id = $1 FOR UPDATE OF p`, id))
-	if err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM purchase_order WHERE id = $1 FOR UPDATE`, id); err != nil {
 		return nil, shared.Internal("Gagal mengunci PO.", err)
+	}
+	d, err := s.loadPOTx(ctx, tx, id)
+	if err != nil {
+		return nil, shared.Internal("Gagal membaca PO.", err)
 	}
 	if d.Version != version {
 		return nil, shared.Conflict("Konflik versi dokumen. Muat ulang halaman.")
@@ -1960,7 +1998,7 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 		// A-10: reject fractional quantity for integer-only UOMs.
 		var isIntOnly bool
 		if err := tx.QueryRow(ctx, `SELECT is_integer_only FROM uom WHERE id = $1`, uomID).Scan(&isIntOnly); err == nil && isIntOnly && !qty.Equal(qty.Truncate(0)) {
-			return nil, shared.BadRequest("Baris " + itoa(lineNo) + ": satuan ini hanya menerima jumlah bilangan bulat (A-10).")
+			return nil, shared.BadRequest("Baris " + itoa(lineNo) + ": satuan ini hanya menerima jumlah bilangan bulat.")
 		}
 		newBase := qty.Mul(factor)
 		var old *POLine
@@ -1980,7 +2018,7 @@ func (s *Service) RevisePurchaseOrderLines(ctx context.Context, actor *auth.Acto
 				floor = billed
 			}
 			if newBase.LessThan(floor) {
-				return nil, shared.Conflict("Qty baris " + itoa(old.LineNo) + " tidak boleh di bawah qty diterima/ditagih (" + floor.StringFixed(6) + ").")
+				return nil, shared.Conflict("Jumlah baris " + itoa(old.LineNo) + " tidak boleh di bawah jumlah diterima/ditagih (" + floor.StringFixed(6) + ").")
 			}
 			if recv.IsPositive() || billed.IsPositive() {
 				if in.ItemID != old.ItemID {
